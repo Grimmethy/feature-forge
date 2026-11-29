@@ -52,6 +52,17 @@ class Base(unittest.TestCase):
         return str(ctx.exception)
 
 
+class AddPieceTests(Base):
+    def test_empty_pieces_list_is_refused_with_clear_text(self):
+        """An add op with pieces=[] must raise ChecklistError that says to leave the key out."""
+        text = "# C\n\n- [ ] FF-1 One <!-- deps: -->\n"
+        store.write_file(self.slug, "checklist.md", text, self.root)
+        err = self.refused({"op": "add", "id": "FF-1", "title": "X", "pieces": []})
+        self.assertIn("pieces must be a non-empty list", err)
+        self.assertIn("leave the pieces key out", err)
+        self.assertNotIn("pieces=[]", err)
+
+
 class DropPieceTests(Base):
     def test_drops_an_untagged_piece_and_ticks_the_step_when_every_other_piece_is_done(self):
         res = self.apply({"op": "remove", "id": "FF-4", "piece": "4c"})

@@ -157,7 +157,7 @@ PIECE_LETTERS = "abcdefghijklmnopqrstuvwxyz"
 def _piece_lines(item_id: str, specs, taken: set[str]) -> list[str]:
     """Body lines for new pieces labelled <item number><letter> (4a, 4b...), skipping labels already taken; each spec is a title or {title, body}."""
     if not isinstance(specs, list) or not specs:
-        raise ChecklistError("pieces must be a non-empty list")
+        raise ChecklistError("pieces must be a non-empty list; to have no pieces, leave the pieces key out instead of sending an empty list")
     num = item_id.split("-")[1]
     lines: list[str] = []
     free = (f"{num}{c}" for c in PIECE_LETTERS if f"{num}{c}" not in taken)

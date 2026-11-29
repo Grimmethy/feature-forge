@@ -298,6 +298,10 @@ def start(slug: str, node: str = "feature", account: str | None = None, root: Pa
     return meta
 
 
+LOCAL_ANSWER_LEAD_IN = ("These are the owner's answers to the previous round. Do not repeat the previous round. "
+                        "The next step is the next round of questions, or the plan if nothing is left to ask.")
+
+
 def stream_turn(slug: str, sid: str, message: str | None, root: Path | None = None, repos: Path | None = None):
     """Yield the chat plugin's server-sent-event lines. message=None sends the seed (the first turn)."""
     meta = load_meta(slug, sid, root)
@@ -305,6 +309,8 @@ def stream_turn(slug: str, sid: str, message: str | None, root: Path | None = No
         text = build_seed(slug, root, repos, node=meta.get("node") or "feature")
         meta["seeded"] = True
         save_meta(slug, meta, root)
+    elif meta.get("provider") == "local":
+        text = LOCAL_ANSWER_LEAD_IN + "\n\n" + message
     else:
         text = message
     turn = int(meta.get("turns") or 0) + 1      # a retried turn reuses its number: the count only advances after the model accepts it

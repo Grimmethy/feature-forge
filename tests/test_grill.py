@@ -173,6 +173,45 @@ class SessionTests(GrillTestBase):
         list(grill.stream_turn(slug, "chat-1-abc", "yes, repo alpha", self.root))
         self.assertEqual([c for c in self.fake.calls if c[1].endswith("/message")][1][2], {"message": "yes, repo alpha"})
 
+    def test_local_session_wraps_owner_answer_with_lead_in(self):
+        """Round 2 of a local session must include the owner's answer framed by a lead-in, not just the bare text."""
+        from server.core import grill_model as gm
+        saved = gm.gather
+        gm.gather = lambda override=None: {"local": {"ok": True, "why": "test"}, "cloud": {"ok": False, "why": "none"}}
+        self.addCleanup(lambda: setattr(gm, "gather", saved))
+        slug = self.feature()
+        grill.start(slug, root=self.root)
+        list(grill.stream_turn(slug, "chat-1-abc", None, self.root, self.repos))  # seed turn
+        list(grill.stream_turn(slug, "chat-1-abc", "yes, alpha, skip Q3", self.root))
+        sent = [c for c in self.fake.calls if c[1].endswith("/message")][1][2]["message"]
+        self.assertIn(grill.LOCAL_ANSWER_LEAD_IN, sent)
+        self.assertIn("yes, alpha, skip Q3", sent)
+        self.assertTrue(sent.startswith(grill.LOCAL_ANSWER_LEAD_IN))
+        self.assertIn("\n\n", sent)
+
+    def test_local_session_seed_has_no_lead_in(self):
+        """The seed turn (message=None) must not contain the answer lead-in."""
+        from server.core import grill_model as gm
+        saved = gm.gather
+        gm.gather = lambda override=None: {"local": {"ok": True, "why": "test"}, "cloud": {"ok": False, "why": "none"}}
+        self.addCleanup(lambda: setattr(gm, "gather", saved))
+        slug = self.feature()
+        grill.start(slug, root=self.root)
+        lines = list(grill.stream_turn(slug, "chat-1-abc", None, self.root, self.repos))
+        sent = [c for c in self.fake.calls if c[1].endswith("/message")][0][2]["message"]
+        self.assertNotIn(grill.LOCAL_ANSWER_LEAD_IN, sent)
+        self.assertIn("Feature Forge grill session", sent)
+
+    def test_non_local_session_sends_bare_message(self):
+        """Non-local sessions must not wrap the message with the lead-in."""
+        slug = self.feature()
+        grill.start(slug, root=self.root)  # claude (default in conftest)
+        list(grill.stream_turn(slug, "chat-1-abc", None, self.root, self.repos))
+        list(grill.stream_turn(slug, "chat-1-abc", "yes, repo alpha", self.root))
+        sent = [c for c in self.fake.calls if c[1].endswith("/message")][1][2]
+        self.assertEqual(sent, {"message": "yes, repo alpha"})
+        self.assertNotIn(grill.LOCAL_ANSWER_LEAD_IN, str(sent))
+
     def test_a_dead_chat_plugin_mid_turn_becomes_an_error_event(self):
         slug = self.feature()
         grill.start(slug, root=self.root)
