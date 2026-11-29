@@ -302,7 +302,8 @@ def create_app(root: Path | None = None) -> Flask:
     @app.post("/api/grill/start")
     def grill_start():
         body = request.get_json(silent=True) or {}
-        return jsonify(grill.start(str(body.get("feature", "")), str(body.get("node") or "feature"), root=froot())), 201
+        provider = body.get("provider") if body.get("provider") in ("local", "claude") else None      # the owner's override for this session
+        return jsonify(grill.start(str(body.get("feature", "")), str(body.get("node") or "feature"), root=froot(), provider=provider)), 201
 
     @app.get("/api/grill/<slug>/sessions")
     def grill_sessions(slug):

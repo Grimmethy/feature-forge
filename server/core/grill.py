@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import checklist, store
+from . import checklist, grill_model, store
 
 PROTOCOL_PATH = Path(__file__).resolve().parents[2] / "Docs" / "GRILL_PROTOCOL.md"
 DEFAULT_ACCOUNT = "claude-main"
@@ -273,14 +273,26 @@ def list_sessions(slug: str, root: Path | None = None) -> list[dict]:
                   key=lambda m: m.get("started", ""), reverse=True)
 
 
-def start(slug: str, node: str = "feature", account: str | None = None, root: Path | None = None) -> dict:
-    """Open a read-only Claude chat session for this feature (node: 'feature' or a checklist item id like FF-3)."""
+def start(slug: str, node: str = "feature", account: str | None = None, root: Path | None = None,
+          provider: str | None = None) -> dict:
+    """Open a read-only chat session for this feature (node: 'feature' or a checklist item id like FF-3).
+    The model is chosen by grill_model: local first, a cloud lane only when one is available; `provider`
+    ('local' or 'claude') is the owner's override for this session. A refusal is a GrillError before any chat call."""
     store.feature_dir(slug, root)
     if node != "feature":
         item_section(slug, node, root)        # refuses an item that does not exist before any chat call
-    sid = _call("POST", "/api/chat/new", {"provider": "claude", "readOnly": True})["id"]
-    _call("POST", f"/api/chat/{sid}/swap", {"provider": "claude", "account": account or DEFAULT_ACCOUNT})
-    meta = {"id": sid, "feature": slug, "node": node, "provider": "claude", "account": account or DEFAULT_ACCOUNT,
+    choice = grill_model.choose(grill_model.gather(provider))
+    if not choice["provider"]:
+        raise GrillError(f"no model for the grill: {choice['reason']}")
+    if choice["provider"] == "local":
+        used_account = None
+        sid = _call("POST", "/api/chat/new", {"provider": "local", "readOnly": True})["id"]
+    else:
+        used_account = account or DEFAULT_ACCOUNT
+        sid = _call("POST", "/api/chat/new", {"provider": "claude", "readOnly": True})["id"]
+        _call("POST", f"/api/chat/{sid}/swap", {"provider": "claude", "account": used_account})
+    meta = {"id": sid, "feature": slug, "node": node, "provider": choice["provider"], "model": choice["model"],
+            "modelReason": choice["reason"], "account": used_account,
             "started": time.strftime("%Y-%m-%dT%H:%M:%S"), "saved": False, "seeded": False}
     save_meta(slug, meta, root)
     return meta
