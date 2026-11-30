@@ -16,6 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from server.core import checklist, filing, manager, store
 
 NOW = datetime(2026, 11, 14, 12, 0, 0, tzinfo=timezone.utc)
+# No test reads the real stalled-task ledger: the default points at a file that does not exist; OutcomeTests points it at its own file.
+os.environ[manager.STALLED_LEDGER_ENV] = '/nonexistent/stalled-ledger.jsonl'
 
 
 class DecideTests(unittest.TestCase):
@@ -478,6 +480,163 @@ class WatchAndDueTests(Base):
             buf.getvalue(),
             "argparse's mutual-exclusion error message should be printed to stderr",
         )
+
+
+
+class NewDecideTests(unittest.TestCase):
+    """The outcomes added for the overseer (FF-1/1c, reduced: the manager tracks fixes, it files none)."""
+
+    def d(self, label, facts, age=5, rec=None):
+        return manager.decide(label, rec, age, {}, None, facts)
+
+    def test_a_stalled_task_with_a_filed_fix_is_linked_once_then_tracked_and_left_alone_once_the_fix_merged(self):
+        fix = {"fix": "fix-1", "fixProject": "alpha", "fixMerged": False, "linked": False, "refiled": 0}
+        for label in ("blocked", "needs-clarification", "awaiting-confirm"):
+            got = self.d(label, fix)
+            self.assertEqual((got["outcome"], got["evidence"]), ("link", {"fix": "fix-1", "fixProject": "alpha"}), label)
+            self.assertEqual(self.d(label, dict(fix, linked=True))["outcome"], "track-fix", label)
+            merged = self.d(label, dict(fix, linked=True, fixMerged=True), age=9999)
+            self.assertEqual(merged["outcome"], "ok", label)
+            self.assertIn("fix-1 is merged", merged["reason"])
+        self.assertEqual(self.d("review", fix)["outcome"], "ok")                      # a moving task is not linked, whatever the facts say
+        self.assertEqual(self.d("blocked", dict(fix, fix=None), age=121)["outcome"], "flag")   # no fix known: the flag of before
+
+    def test_a_task_that_vanished_is_filed_again_once_and_then_goes_to_the_owner(self):
+        self.assertEqual(self.d(None, {"refiled": 0})["outcome"], "refile")
+        again = self.d(None, {"refiled": 1})
+        self.assertEqual((again["outcome"], again["evidence"]), ("ask-owner", {"refiled": 1}))
+        self.assertIn("press File", again["click"])
+
+    def test_a_confirmation_that_waits_is_the_owners_click(self):
+        got = self.d("awaiting-confirm", {"refiled": 0}, age=121)
+        self.assertEqual(got["outcome"], "ask-owner")
+        self.assertIn("confirm or reject", got["click"])
+        self.assertEqual(self.d("awaiting-confirm", {"refiled": 0}, age=119)["outcome"], "ok")
+        self.assertEqual(manager.decide("awaiting-confirm", None, 121, {}, None)["outcome"], "flag")       # without facts: the decision of before
+
+    def test_every_outcome_decide_can_return_is_in_the_closed_list(self):
+        fix = {"fix": "f", "fixProject": "alpha", "fixMerged": False, "linked": False, "refiled": 0}
+        seen = set()
+        for label in (None, "done", "archived", "pending", "blocked", "awaiting-confirm", "review"):
+            for facts in (None, {"refiled": 0}, {"refiled": 2}, fix, dict(fix, linked=True), dict(fix, linked=True, fixMerged=True)):
+                for rec in ({}, {"mergedAt": "x"}):
+                    for age in (5, 9999):
+                        seen.add(manager.decide(label, rec, age, {}, 60, facts)["outcome"])
+        self.assertEqual(seen, set(manager.OUTCOMES))
+        self.assertNotIn("file-fix", manager.OUTCOMES)
+
+
+class OutcomeTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.stalled = self.tmp / "stalled-ledger.jsonl"
+        saved = os.environ.get(manager.STALLED_LEDGER_ENV)
+        os.environ[manager.STALLED_LEDGER_ENV] = str(self.stalled)
+        self.addCleanup(lambda: os.environ.__setitem__(manager.STALLED_LEDGER_ENV, saved))
+        self.put("blocked", "t-pend", {"status": "blocked"})
+
+    def escalated(self, task="t-pend", fix="fix-1", **over):
+        row = {"at": "2026-11-14T10:00:00Z", "project": "alpha", "taskId": task, "outcome": "ESCALATE-MECHANISM", "phase": "result", "filedTaskId": fix}
+        row.update(over)
+        with self.stalled.open("a") as f:
+            f.write(json.dumps(row) + "\n")
+
+    def mrows(self):
+        from server.core import manager_ledger
+        return manager_ledger.rows(self.slug, self.root)
+
+    def later(self, days):
+        return manager.tick(self.root, NOW + timedelta(days=days), "on")
+
+    def test_fix_for_reads_only_a_result_row_of_that_task_that_names_a_filed_task_and_the_newest_wins(self):
+        self.assertIsNone(manager.fix_for("t-pend"))                                   # no ledger file
+        self.escalated(phase="intent")
+        self.escalated(task="t-pend-2")
+        self.escalated(outcome="HOLD-FOR-OWNER")
+        self.escalated(fix="")
+        self.stalled.open("a").write("t-pend ESCALATE-MECHANISM not json\n")
+        self.assertIsNone(manager.fix_for("t-pend"))
+        self.escalated(fix="fix-old")
+        self.escalated(fix="fix-new")
+        self.assertEqual(manager.fix_for("t-pend"), {"fix": "fix-new", "project": "alpha"})
+
+    def test_link_records_the_friction_and_the_dependency_once_and_dry_run_records_nothing(self):
+        self.escalated()
+        dry = self.tick("dry-run")
+        self.assertEqual((dry["outcome"], dry["done"]), ("link", "dry-run: nothing done"))
+        self.assertEqual(self.mrows(), [])
+        r = self.later(2)
+        self.assertEqual((r["outcome"], r["done"]), ("link", "recorded: waits on fix-1"))
+        rows = self.mrows()
+        self.assertEqual([(x["kind"], x.get("id"), x.get("state"), x.get("outcome")) for x in rows], [("friction", "fix-1", "open", None), ("decision", None, None, "LINK")])
+        self.assertEqual(rows[1]["evidence"], {"key": "FF-1", "fix": "fix-1", "fixProject": "alpha"})
+        self.assertEqual(self.posts, [])
+
+    def test_track_fix_adds_a_hit_per_wake_and_sets_the_FIX_task_premium_at_the_third_hit_only(self):
+        self.escalated()
+        self.assertEqual(self.later(0)["outcome"], "link")
+        done = [self.later(n)["done"] for n in (2, 4, 6, 8)]
+        self.assertEqual(done, ["hit 1 on fix-1", "hit 2 on fix-1", "hit 3: the fix fix-1 set premium", "hit 4 on fix-1"])
+        self.assertEqual(len(self.posts), 1)
+        self.assertIn("/api/task-anywhere/fix-1/premium-priority?project=/r/alpha", self.posts[0])
+        self.assertNotIn("premium", self.items()["FF-1"]["meta"])                    # the piece itself is not touched
+        self.assertEqual(self.later(8)["result"], "idle")                             # the same decision is not repeated within a day
+
+    def test_once_the_fix_is_merged_the_manager_leaves_the_piece_to_the_stalled_task_worker(self):
+        self.escalated()
+        self.assertEqual(self.later(0)["outcome"], "link")
+        self.put("done", "fix-1", {"status": "done", "mergedAt": "2026-11-15T00:00:00Z"})
+        self.assertEqual(self.later(2)["result"], "idle")
+        self.assertEqual([x["kind"] for x in self.mrows()], ["friction", "decision"])
+
+    def test_refile_is_ledgered_and_a_second_vanishing_goes_to_the_owner_as_a_gate_with_a_mirror_note(self):
+        (self.pipe / "queue" / "blocked" / "t-pend.json").unlink()
+        first = self.later(0)
+        self.assertEqual(first["outcome"], "refile")
+        self.assertEqual([(x["kind"], x["outcome"], x["evidence"]["key"]) for x in self.mrows()], [("decision", "REFILE", "FF-1")])
+        second = self.later(2)                                                         # the new task id is in no queue folder either
+        self.assertEqual((second["outcome"], second["done"]), ("ask-owner", "owner gate recorded"))
+        gate = self.mrows()[-1]
+        self.assertEqual((gate["kind"], gate["id"], gate["gateKind"], gate["evidence"]["refiled"]), ("gate", "FF-1", "owner-click", 1))
+        self.assertIn("press File", gate["click"])
+        notes = (self.root / self.slug / "notes.md").read_text()
+        self.assertEqual(notes.count("OWNER: the task vanished again"), 1)
+        self.assertEqual(len(self.calls), 1)                                           # filed again exactly once
+
+    def test_an_outcome_outside_the_closed_list_is_logged_and_held(self):
+        acted = []
+        orig = manager._act
+        manager._act = lambda *a, **k: acted.append(a) or "x"
+        self.addCleanup(lambda: setattr(manager, "_act", orig))
+        r = manager.tick(self.root, NOW, "on", decider=lambda *a: {"outcome": "merge-it", "reason": "invented"})
+        self.assertEqual((r["outcome"], r["done"]), ("merge-it", "error: unknown outcome, held (nothing done)"))
+        self.assertEqual(acted, [])
+        self.assertEqual([x["kind"] for x in self.ledger()], ["intent", "result"])
+        self.assertEqual(manager.tick(self.root, NOW, "on", decider=lambda *a: {"outcome": "merge-it", "reason": "invented"})["result"], "idle")
+
+
+class HardLimitTests(unittest.TestCase):
+    SRC = (Path(__file__).resolve().parents[1] / "server" / "core" / "manager.py").read_text(encoding="utf-8")
+
+    def act_source(self):
+        start = self.SRC.index("def _act(")
+        return self.SRC[start:self.SRC.index("\ndef ", start + 10)]
+
+    def test_the_actions_act_can_take_are_exactly_the_listed_ones(self):
+        import re
+        calls = set(re.findall(r"\b(status\.\w+|filing\.\w+|store\.\w+|manager_ledger\.\w+|checklist\.\w+|grill\.\w+|_note)\(", self.act_source()))
+        reads = {"store.read_file", "checklist.parse", "checklist.items", "checklist.pieces", "checklist.render", "checklist.update_piece", "grill.target_repo",
+                 "filing.project_for", "manager_ledger.friction_state", "manager_ledger.premium_due"}
+        writes = calls - reads
+        self.assertEqual(writes, {"status.sync", "filing.set_flag", "filing._post", "filing.file_item", "store.write_file", "manager_ledger.append", "manager_ledger.add_hit", "_note"})
+        self.assertEqual(len(manager.ACTIONS), len(writes))
+        posts = set(re.findall(r"filing\._post\(f\"([^\"{]*\{[^}]*\}[^\"?]*)", self.act_source()))
+        self.assertTrue(posts and all(p.endswith("/premium-priority") for p in posts), posts)   # the only route _act posts to
+
+    def test_the_module_has_no_way_to_run_a_command_merge_discard_archive_push_restart_or_record_a_verdict(self):
+        code = "\n".join(l.split("#")[0] for l in self.SRC.split('"""', 2)[2].splitlines())       # the code, without the module docstring and comments
+        for word in ("subprocess", "os.system", "/merge", "/verdicts", "/archive", "/discard", "git ", "restart", "/requeue", "unlink(", "rmtree"):
+            self.assertNotIn(word, code, word)
 
 
 if __name__ == "__main__":

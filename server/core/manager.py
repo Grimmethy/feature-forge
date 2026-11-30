@@ -9,6 +9,14 @@ closed list; it never carries, verifies, merges, discards or archives anything (
   refile       the task vanished from every queue folder: file the item (or just that piece) again
   flag         anything else that needs an owner's eye (blocked, needs clarification, done but never merged, archived, overdue):
                one line in features/<slug>/notes.md
+  link         a stalled task for which the stalled-task worker filed a system fix (its ledger row ESCALATE-MECHANISM names the fix task):
+               the dependency 'this piece waits on fix Y' is recorded in features/<slug>/manager.jsonl (a friction row and a LINK decision row)
+  track-fix    the same, on a later wake while the fix is not merged: one more hit on that friction; at 3 hits the FIX task is set premium
+  ask-owner    a step only the owner can do (a confirmation that waits; a task that vanished again after it was already filed again):
+               a gate row in manager.jsonl with the evidence and the exact click, mirrored as one line in notes.md
+The list is closed (OUTCOMES): an outcome outside it is written to the ledger as an error and nothing is done. The manager files NO fix tasks
+(owner 2026-11-30: the stalled-task worker files fixes, the manager tracks them). What _act can do is ACTIONS, and nothing else: it has no code
+path that edits code, merges, discards, archives, deletes a branch, pushes, restarts, records a verdict or answers a grill-bot question.
 One item per tick. Modes: off, dry-run (the default: only the ledger says what it would do) and on. Every decision is written to
 <features root>/.manager-ledger.jsonl BEFORE it is acted on; the same decision for the same task is not repeated within 24 hours, so
 a stuck item cannot spin it. A marker file <features root>/.manager-disabled turns it off. Deadlines are proposed only once at least
@@ -24,7 +32,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import checklist, filing, grill, status, store
+from . import checklist, filing, grill, manager_ledger, status, store
 
 UNCLAIMED_MIN = 30
 STALLED_MIN = 120
@@ -33,6 +41,12 @@ DEDUP_HOURS = 24
 UNCLAIMED = ("adhoc", "pending")
 MOVING = ("drafting", "review", "approved", "coordinating")
 STALLED = ("blocked", "needs-clarification", "awaiting-confirm")
+OUTCOMES = ("ok", "tick", "bump", "refile", "flag", "link", "track-fix", "ask-owner")
+# Everything _act may do, by name. tests/test_manager.py asserts this list against the calls _act really makes.
+ACTIONS = ("status.sync", "filing.set_flag", "filing._post premium-priority", "filing.file_item", "store.write_file",
+           "manager_ledger.append", "manager_ledger.add_hit", "notes.md line")
+STALLED_LEDGER_ENV = "FEATUREFORGE_STALLED_LEDGER"
+STALLED_LEDGER_DEFAULT = "~/.local/state/pipeline-ops/stalled-ledger.jsonl"
 
 
 def mode() -> str:
@@ -55,10 +69,25 @@ def deadline_minutes(root: Path | None = None) -> int | None:
     return round(2 * statistics.median(minutes)) if len(minutes) >= MIN_SAMPLES else None
 
 
-def decide(label: str | None, record: dict | None, age_min: float | None, item_meta: dict, deadline: int | None) -> dict:
-    """The outcome for one item: {'outcome', 'reason'}. Pure: no I/O."""
+def decide(label: str | None, record: dict | None, age_min: float | None, item_meta: dict, deadline: int | None, facts: dict | None = None) -> dict:
+    """The outcome for one item: {'outcome', 'reason'} (plus 'evidence' and 'click' for the newer outcomes). Pure: no I/O.
+    `facts` is gather_facts(); without it the decision is the one of before."""
+    f = facts or {}
     if label is None:
+        if f.get("refiled"):
+            return {"outcome": "ask-owner", "reason": "the task vanished again after it was filed again once",
+                    "evidence": {"refiled": f["refiled"]}, "click": "look for the task by its id in the Agent Manager dashboard; if it is gone, press File on this piece in Feature Forge"}
         return {"outcome": "refile", "reason": "the task is in no queue folder"}
+    if label in STALLED and f.get("fix"):
+        fix = f["fix"]
+        if f.get("fixMerged"):
+            return {"outcome": "ok", "reason": f"its fix {fix} is merged: the stalled-task worker requeues it"}
+        if not f.get("linked"):
+            return {"outcome": "link", "reason": f"{label}: waits on the system fix {fix}", "evidence": {"fix": fix, "fixProject": f.get("fixProject")}}
+        return {"outcome": "track-fix", "reason": f"{label}: still waits on the system fix {fix}", "evidence": {"fix": fix, "fixProject": f.get("fixProject")}}
+    if label == "awaiting-confirm" and facts is not None and age_min is not None and age_min > STALLED_MIN:
+        return {"outcome": "ask-owner", "reason": f"awaiting-confirm for {round(age_min)} minutes", "evidence": {"label": label, "minutes": round(age_min)},
+                "click": "open the task in the Agent Manager dashboard and confirm or reject it"}
     if label == "done":
         if (record or {}).get("mergedAt"):
             return {"outcome": "tick", "reason": "the task merged"}
@@ -103,10 +132,73 @@ def _note(slug: str, item_id: str, text: str, root: Path | None, now: datetime) 
         f.write(f"{head}- {now.strftime('%Y-%m-%dT%H:%M:%SZ')} {item_id}: {text}\n")
 
 
-def _act(outcome: str, slug: str, key: str, reason: str, root: Path | None, now: datetime) -> str:
-    """Do one decision. `key` is an item id ('FF-4') or a piece ('FF-4/4c')."""
+def fix_for(task_id: str, ledger: Path | None = None) -> dict | None:
+    """{'fix': task id, 'project': label} of the system fix the stalled-task worker filed for this task (its newest ESCALATE-MECHANISM result row
+    with a filedTaskId), else None. Reads the worker's ledger; a missing or unreadable file is None."""
+    p = Path(ledger) if ledger is not None else Path(os.environ.get(STALLED_LEDGER_ENV) or STALLED_LEDGER_DEFAULT).expanduser()
+    found = None
+    try:
+        with p.open(encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if task_id not in line or "ESCALATE-MECHANISM" not in line:
+                    continue
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(r, dict) and r.get("taskId") == task_id and r.get("outcome") == "ESCALATE-MECHANISM" and r.get("phase") == "result" \
+                        and isinstance(r.get("filedTaskId"), str) and r["filedTaskId"]:
+                    found = {"fix": r["filedTaskId"], "project": r.get("project") if isinstance(r.get("project"), str) else None}
+    except OSError:
+        return None
+    return found
+
+
+def _fix_merged(fix: dict) -> bool:
+    try:
+        label, rec = status.find_task(filing.project_for(fix["project"])["pipelineDir"], fix["fix"])
+    except (filing.FilingError, TypeError, KeyError):
+        return False
+    return label == "done" and bool((rec or {}).get("mergedAt"))
+
+
+def gather_facts(slug: str, key: str, task: str, label: str | None, root: Path | None = None) -> dict:
+    """The facts decide() needs beyond the queue label: the system fix this task waits on (only looked up for a stalled task), whether that fix
+    merged, whether the dependency is already recorded, and how often this piece was filed again. All I/O of a decision is here."""
+    rows = manager_ledger.rows(slug, root)
+    facts = {"fix": None, "fixProject": None, "fixMerged": False, "linked": False,
+             "refiled": sum(1 for r in rows if r["kind"] == "decision" and r.get("outcome") == "REFILE" and (r.get("evidence") or {}).get("key") == key)}
+    if label in STALLED:
+        fix = fix_for(task)
+        if fix:
+            facts.update(fix=fix["fix"], fixProject=fix["project"], fixMerged=_fix_merged(fix),
+                         linked=any(r["kind"] == "decision" and r.get("outcome") == "LINK" and (r.get("evidence") or {}).get("key") == key
+                                    and (r.get("evidence") or {}).get("fix") == fix["fix"] for r in rows))
+    return facts
+
+
+def _act(outcome: str, slug: str, key: str, reason: str, root: Path | None, now: datetime, decision: dict | None = None) -> str:
+    """Do one decision. `key` is an item id ('FF-4') or a piece ('FF-4/4c'). Everything it can do is listed in ACTIONS."""
     item_id, _, piece_id = key.partition("/")
     stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    d = decision or {}
+    ev = d.get("evidence") or {}
+    if outcome == "link":
+        if not any(x["id"] == ev["fix"] for x in manager_ledger.friction_state(slug, root)):
+            manager_ledger.append(slug, {"kind": "friction", "id": ev["fix"], "waitsOn": ev["fix"], "state": "open"}, root)
+        manager_ledger.append(slug, {"kind": "decision", "outcome": "LINK", "evidence": {"key": key, "fix": ev["fix"], "fixProject": ev.get("fixProject")}}, root)
+        return f"recorded: waits on {ev['fix']}"
+    if outcome == "track-fix":
+        hits = manager_ledger.add_hit(slug, ev["fix"], root)
+        if manager_ledger.premium_due(slug, ev["fix"], root) and hits == manager_ledger.PREMIUM_HITS and ev.get("fixProject"):
+            project = filing.project_for(ev["fixProject"])
+            filing._post(f"/api/task-anywhere/{ev['fix']}/premium-priority?project={project['repoRoot']}", {"enabled": True, "by": "operator-ui"})
+            return f"hit {hits}: the fix {ev['fix']} set premium"
+        return f"hit {hits} on {ev['fix']}"
+    if outcome == "ask-owner":
+        manager_ledger.append(slug, {"kind": "gate", "id": key, "gateKind": "owner-click", "evidence": dict(ev, reason=reason), "click": d.get("click") or ""}, root)
+        _note(slug, key, f"OWNER: {reason}. {d.get('click') or ''}".strip(), root, now)
+        return "owner gate recorded"
     if outcome == "tick":
         status.sync(slug, root)
         return "ticked via status sync"
@@ -137,6 +229,7 @@ def _act(outcome: str, slug: str, key: str, reason: str, root: Path | None, now:
             it["dirty"] = True
         store.write_file(slug, "checklist.md", checklist.render(entries), root)
         r = filing.file_item(slug, item_id, accept_lint=True, root=root, piece=piece_id or None)
+        manager_ledger.append(slug, {"kind": "decision", "outcome": "REFILE", "evidence": {"key": key, "task": r["task"]}}, root)   # once per piece: decide() reads the count
         _note(slug, key, f"task vanished, filed again as {r['task']}", root, now)
         return f"filed again as {r['task']}"
     _note(slug, key, reason, root, now)
@@ -169,27 +262,30 @@ def candidates(root: Path | None = None) -> list[dict]:
     return sorted(out, key=lambda c: (c["filed"] is None, c["filed"] or datetime.max.replace(tzinfo=timezone.utc)))
 
 
-def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | None = None) -> dict:
+def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | None = None, decider=None) -> dict:
     """One decision for one item. Returns {'result': 'idle'|'off'|'handled', ...}."""
     now = now or datetime.now(timezone.utc)
     m = run_mode or mode()
     if m == "off" or (_root(root) / ".manager-disabled").exists():
         return {"result": "off"}
+    decider = decider or decide
     seen = _recent(root, now)
     deadline = deadline_minutes(root)
     for c in candidates(root):
         age = (now - c["filed"]).total_seconds() / 60 if c["filed"] else None
-        d = decide(c["label"], c["record"], age, c["meta"], deadline)
+        d = decider(c["label"], c["record"], age, c["meta"], deadline, gather_facts(c["slug"], c["item"], c["task"], c["label"], root))
         if d["outcome"] == "ok" or (c["slug"], c["item"], c["task"], d["outcome"]) in seen:
             continue
         row = {"slug": c["slug"], "item": c["item"], "task": c["task"], "outcome": d["outcome"], "reason": d["reason"], "mode": m}
         _append(root, dict(row, kind="intent", at=now.isoformat()))                 # write-ahead: the decision is on record before it is acted on
-        if m == "dry-run":
+        if d["outcome"] not in OUTCOMES:
+            done = "error: unknown outcome, held (nothing done)"                  # the list is closed; on record, and not retried for DEDUP_HOURS
+        elif m == "dry-run":
             done = "dry-run: nothing done"
         else:
             try:
-                done = _act(d["outcome"], c["slug"], c["item"], d["reason"], root, now)
-            except (store.StoreError, filing.FilingError, checklist.ChecklistError) as e:
+                done = _act(d["outcome"], c["slug"], c["item"], d["reason"], root, now, d)
+            except (store.StoreError, filing.FilingError, checklist.ChecklistError, manager_ledger.LedgerError, KeyError) as e:
                 done = f"error: {e}"                                              # on record, and not retried for DEDUP_HOURS
         _append(root, dict(row, kind="result", at=now.isoformat(), done=done))
         return dict(row, result="handled", done=done)
