@@ -384,10 +384,33 @@ def _file_pieces(slug, entries, it, item_id, piece_id, accept_lint, root, projec
     return out
 
 
+def _item_repo_line(item: dict) -> str | None:
+    """The Repo line on an item's body, if any. Returns the repo name or None.
+
+    Reads the first non-empty body line for a `Repo: <name>` pattern. If the
+    first non-empty line is not a Repo line, the item has no Repo line and
+    returns None (so callers fall back to the feature repo).
+    """
+    body = "\n".join(item["body"]) if isinstance(item["body"], list) else (item["body"] or "")
+    for line in body.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        m = re.match(r"^Repo:\s*(\S+?)[.:]?\s*$", stripped)
+        if m:
+            return m.group(1)
+        return None
+    return None
+
+
 def file_item(slug: str, item_id: str, accept_lint: bool = False, root: Path | None = None, piece: str | None = None) -> dict:
     """File an item as Agent Manager tasks. An item without pieces is one task; an item with pieces files each unfiled piece as its own task,
     in order, each waiting for the one before (or just one piece when `piece` names it). Returns {id, task, premium, warnings} plus a `pieces`
-    list with one entry per piece, each holding status (filed/blocked/failed) and target repo."""
+    list with one entry per piece, each holding status (filed/blocked/failed) and target repo.
+
+    For an item with no pieces, its own Repo line (if any) is honoured: the item is filed into that repo's pipeline instead of the feature's.
+    An item with pieces continues to route per-piece (the item-level Repo line is ignored in that case).
+    """
     entries, it = _item(slug, item_id, root)
     if it["ticked"]:
         raise FilingError(f"{item_id} is already done")
@@ -396,10 +419,17 @@ def file_item(slug: str, item_id: str, accept_lint: bool = False, root: Path | N
         raise FilingError(f"{item_id} is already filed as {it['meta'].get('task')}")
     if piece is not None and not has_pieces:
         raise FilingError(f"{item_id} has no pieces")
-    repo = grill.target_repo(slug, root)["name"]
-    if not repo:
+    # For an item with no pieces, check its own Repo line first. If present,
+    # use that repo (and let project_for raise NotRegisteredError if unknown);
+    # otherwise fall back to the feature repo (existing behaviour).
+    item_repo = _item_repo_line(it) if not has_pieces else None
+    feature_repo = grill.target_repo(slug, root)["name"]
+    if not feature_repo:
         raise FilingError("choose the repo for this feature first")
-    project = project_for(repo)
+    if item_repo is not None:
+        project = project_for(item_repo)
+    else:
+        project = project_for(feature_repo)
     by_id = {i["id"]: i for i in checklist.items(entries)}
     dep_tasks = _item_dep_tasks(by_id, item_id, it)
     if has_pieces:
@@ -414,7 +444,7 @@ def file_item(slug: str, item_id: str, accept_lint: bool = False, root: Path | N
     it["meta"]["pipeline"] = format_pipeline_stamp(project["label"])
     it["dirty"] = True
     _write_entries(slug, entries, root)                  # the task exists now: record it before anything else can fail
-    out = {"id": item_id, "task": task, "premium": premium, "warnings": warnings}
+    out = {"id": item_id, "task": task, "premium": premium, "warnings": warnings, "repo": item_repo or feature_repo}
     if premium:
         try:
             _post(f"/api/task-anywhere/{task}/premium-priority?project={project['repoRoot']}", {"enabled": True, "by": "operator-ui"})
