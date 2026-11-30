@@ -117,7 +117,9 @@ def _piece_complete(state: str | None, rec: dict | None) -> bool:
 
 def _hub_progress(pipeline: str, rec: dict):
     """(hub label, pieces finished, pieces total, incomplete piece ids, latest piece merge time or None) for a hub parent."""
-    subs = [str(s) for s in (rec.get("subTasks") or [])]
+    # A hub record lists its pieces as {id, title, status} records (older ones as bare ids). Reading a record as text never found its task,
+    # so a real hub always showed "0 of N pieces done" (found 2026-11-30 on the live features).
+    subs = [str(s.get("id")) if isinstance(s, dict) else str(s) for s in (rec.get("subTasks") or []) if not isinstance(s, dict) or s.get("id")]
     hub = str(rec.get("hubLabel") or "(no hub label)")
     done, incomplete, merges = 0, [], []
     for sid in subs:
@@ -131,6 +133,38 @@ def _hub_progress(pipeline: str, rec: dict):
     return hub, done, len(subs), incomplete, (max(merges) if merges else None)
 
 
+LOST_WORK = "lost work: needs rework"
+
+
+def _lost_work(state: str, rec: dict, pipeline: str):
+    """Details of work that was given up without a merge, or None.
+
+    A task is lost work when it was retired or archived unmerged: its record carries terminalDisposition 'abandoned' or a manualArchive block
+    (what the Agent Manager archive route stamps), or it is an archived hub whose history says it was retired. A record with a merge time is
+    never lost work, and neither is a hub whose pieces are all finished. Returned: {'reason', 'at', 'actor', 'merged', 'total', 'unbuilt'}
+    with what the record says (reason, date and actor from manualArchive when present, else from the last 'abandoned' history line)."""
+    if rec.get("mergedAt") or state in ("coordinating",):
+        return None
+    disp = rec.get("terminalDisposition")
+    manual = rec.get("manualArchive") if isinstance(rec.get("manualArchive"), dict) else None
+    history = [h for h in (rec.get("history") or []) if isinstance(h, dict)]
+    gave_up = [h for h in history if h.get("stage") == "abandoned"]
+    retired = any("retired" in str(h.get("detail") or "").lower() for h in gave_up)
+    if not (disp == "abandoned" or manual or (state == "archived" and rec.get("subTasks") and retired)):
+        return None
+    out = {"reason": "", "at": "", "actor": "", "merged": 0, "total": 0, "unbuilt": []}
+    if rec.get("subTasks"):
+        _hub, done, total, incomplete, _latest = _hub_progress(pipeline, rec)
+        if total and done == total:
+            return None                                   # every piece landed: nothing was lost
+        out.update(merged=done, total=total, unbuilt=incomplete)
+    last = gave_up[-1] if gave_up else {}
+    out["reason"] = str((manual or {}).get("reasonCode") or (manual or {}).get("reason") or last.get("detail") or "no reason recorded")[:300]
+    out["at"] = str((manual or {}).get("at") or last.get("at") or "")[:19]
+    out["actor"] = str((manual or {}).get("actor") or (manual or {}).get("via") or "")[:60]
+    return out
+
+
 def _classify(state: str, rec: dict, pipeline: str):
     """(label, reason, tick stamp or None, category) for a task that was found. A None stamp means it does not tick."""
     disp = rec.get("terminalDisposition")
@@ -138,6 +172,18 @@ def _classify(state: str, rec: dict, pipeline: str):
         return "merged", "merged", str(rec["mergedAt"])[:19] + "Z", "merged"
     if state == "done" and disp == "noop":
         return "no change needed", "no change needed (terminalDisposition=noop)", "noop", "no change needed"
+    lost = _lost_work(state, rec, pipeline)
+    if lost is not None:
+        # Never ticks, and never unticks either: sync only ever adds ticks, so the merged pieces of a retired hub keep theirs.
+        parts = [LOST_WORK]
+        if lost["total"]:
+            parts.append("%d of %d pieces merged, unbuilt: %s" % (lost["merged"], lost["total"], ", ".join(lost["unbuilt"]) or "none"))
+        parts.append("reason: %s" % lost["reason"])
+        if lost["actor"]:
+            parts.append("by %s" % lost["actor"])
+        if lost["at"]:
+            parts.append("on %s" % lost["at"])
+        return LOST_WORK, "; ".join(parts), None, "lost work"
     if state == "done" and disp == "pending-merge":
         return "awaiting merge", "awaiting merge (terminalDisposition=pending-merge)", None, "awaiting merge"
     if state in ("archived", "coordinating") and rec.get("subTasks"):
@@ -187,6 +233,8 @@ def sync(slug: str, root: Path | None = None) -> dict:
         status = str((rec or {}).get("status", ""))
         label, reason, tick_stamp, category = _classify(state, rec or {}, project["pipelineDir"])
         out["states"][key] = {"state": label, "status": status, "reason": reason}
+        if category == "lost work":
+            out["states"][key]["lost"] = _lost_work(state, rec or {}, project["pipelineDir"])
         if (piece["ticked"] if piece else it["ticked"]) or tick_stamp is None:
             continue
         minutes, ft = None, None

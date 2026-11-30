@@ -32,7 +32,7 @@ button.on,button.primary{border-color:var(--accent);color:var(--accent)}
 #edit{flex:1;display:none;border:0;padding:20px 28px;background:var(--bg);color:var(--text);font:14px/1.5 ui-monospace,monospace;resize:none;outline:none}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--line);min-width:0;max-width:100%}
 .row .id{font-family:ui-monospace,monospace;color:var(--muted);min-width:42px}.row.done .ti{text-decoration:line-through;color:var(--muted)}
-.row small{color:var(--muted)}.tag{font-size:11px;border:1px solid var(--line);border-radius:8px;padding:0 6px;margin-left:4px}
+.row small{color:var(--muted)}.tag{font-size:11px;border:1px solid var(--line);border-radius:8px;padding:0 6px;margin-left:4px}.tag.lost{color:#fff;background:#b3402e;border-color:#b3402e;font-weight:600}
 .hit{padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer}.hit small{color:var(--muted);display:block}
 form.nf{display:flex;flex-direction:column;gap:8px;max-width:620px}
 form.nf input,form.nf textarea{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px;font:inherit}
@@ -92,6 +92,7 @@ form.rf select,form.rf input{background:var(--bg);color:var(--text);border:1px s
 <div id="toast"></div>
 <script src="feature-counts.js"></script>
 <script src="grill-model-label.js"></script>
+<script src="lost-work.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const STATUSES=['Grilling','Planned','Filed','Building','Done'];
@@ -124,7 +125,7 @@ function showButtons(on){['bRepo','bGrill','bGraph','bView','bEdit'].forEach(b=>
 let lintArmed=new Set(),taskStates={};
 function piecesHtml(i){if(!(i.pieces||[]).length)return '';
   return '<ul class="pieces">'+i.pieces.map(p=>{const m=p.meta||{};
-    return `<li class="piece ${p.ticked?'done':''}" data-piece="${esc(p.id)}"><input type="checkbox" disabled ${p.ticked?'checked':''}><b>${esc(p.id)}</b><span class="pt">${esc(p.title)}</span>${m.merged?`<span class="tag merged">merged ${esc(m.merged)}</span>`:''}${m.task?`<span class="tag" title="The Agent Manager task for this piece">task ${esc(m.task)}${(taskStates[i.id+'/'+p.id]||{}).state?' · '+esc(taskStates[i.id+'/'+p.id].state):''}</span>`:''}${m.needs?`<span class="tag need">needs: ${esc(m.needs)}</span>`:''}</li>`}).join('')+'</ul>'}
+    return `<li class="piece ${p.ticked?'done':''}" data-piece="${esc(p.id)}"><input type="checkbox" disabled ${p.ticked?'checked':''}><b>${esc(p.id)}</b><span class="pt">${esc(p.title)}</span>${m.merged?`<span class="tag merged">merged ${esc(m.merged)}</span>`:''}${m.task?`<span class="tag" title="The Agent Manager task for this piece">task ${esc(m.task)}${lostWork.stateText(taskStates[i.id+'/'+p.id])}</span>${lostWork.lostWorkTag(taskStates[i.id+'/'+p.id])}`:''}${m.needs?`<span class="tag need">needs: ${esc(m.needs)}</span>`:''}</li>`}).join('')+'</ul>'}
 function actionsHtml(i){const m=i.meta||{};let h='';
   if(!i.ticked){
     h+=`<button data-flag="premium" data-id="${esc(i.id)}" data-val="${m.premium==='true'?'false':'true'}" aria-pressed="${m.premium==='true'}" title="Premium puts the task at the front of the queue">${m.premium==='true'?'Premium: on':'Premium: off'}</button>`;
@@ -132,7 +133,7 @@ function actionsHtml(i){const m=i.meta||{};let h='';
     if(!i.locked||i.pieceUnfiled>0){const armed=lintArmed.has(i.id);
       h+=`<button class="primary" data-file="${esc(i.id)}" title="${i.pieceTotal?'Queue each unfiled piece as its own Agent Manager task, in order':'Queue this item as an Agent Manager task'}">${armed?'File anyway':'File'}</button>`;
       if(i.lint&&i.lint.length)h+=`<br><small class="warn">Polling language: ${esc(i.lint.join(', '))}. Reword it to use a trigger${armed?', or press File anyway':''}.</small>`}
-    else if(m.task)h+=`<br><small>task ${esc(m.task)}${taskStates[i.id]?' · '+esc(taskStates[i.id].state):''}</small>`}
+    else if(m.task)h+=`<br><small>task ${esc(m.task)}${lostWork.stateText(taskStates[i.id])}</small>${lostWork.lostWorkTag(taskStates[i.id])}`}
   return h+`<button data-grill="${esc(i.id)}" title="Interview me about just this item">Grill</button>`}
 function checklistAddForm(){return `<form class="nf" id="checklist-add-form"><h3>Add item</h3>
 <label>Title<input id="item-title" name="title" type="text" required></label>

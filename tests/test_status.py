@@ -335,3 +335,88 @@ class HubTests(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+LOST_CHECKLIST = """# Checklist: Thing
+
+- [ ] FF-1 A hub that was retired <!-- task: t-hub filed: 2026-11-14T04:00:00Z deps: -->
+- [x] FF-2 Ticked earlier, archived later <!-- task: t-ticked merged: 2026-11-14T05:00:00Z filed: 2026-11-14T04:00:00Z deps: -->
+- [ ] FF-3 Archived by a person <!-- task: t-manual filed: 2026-11-14T04:00:00Z deps: -->
+- [ ] FF-4 Merged normally <!-- task: t-merged filed: 2026-11-14T04:00:00Z deps: -->
+- [ ] FF-5 Archived with nothing to build <!-- task: t-noop filed: 2026-11-14T04:00:00Z deps: -->
+- [ ] FF-6 A hub whose pieces all landed <!-- task: t-hub-whole filed: 2026-11-14T04:00:00Z deps: -->
+"""
+
+
+class LostWorkTests(Base):
+    """A task or hub that was retired or archived without a merge shows as lost work, never ticks, and never loses a tick."""
+
+    def setUp(self):
+        super().setUp()
+        store.write_file(self.slug, "checklist.md", LOST_CHECKLIST, self.root)
+        merged = {"status": "done", "mergedAt": "2026-11-14T05:00:00+00:00"}
+        for sub in ("p1", "p2", "w1", "w2"):
+            self.put("done", sub, merged)
+        self.put("done/_archived_no_action", "p3", {"status": "blocked", "terminalDisposition": "abandoned"})
+        self.retired_hub = {"status": "coordinating", "hubLabel": "HUB0009", "subTasks": ["p1", "p2", "p3"], "terminalDisposition": "abandoned",
+                            "history": [{"stage": "coordinating", "at": "2026-11-14T04:10:00Z"},
+                                        {"stage": "abandoned", "at": "2026-11-20T09:30:00Z", "detail": "hub retired by a human via the dashboard -- hub worker: the first piece that is not built (p3) is still blocked"}]}
+        self.put("done/_archived_no_action", "t-hub", self.retired_hub)
+        self.put("done/_archived_no_action", "t-ticked", {"status": "done", "terminalDisposition": "abandoned", "manualArchive": {"at": "2026-11-21T00:00:00Z", "from": "done", "reason": "cleanup"}})
+        self.put("done/_archived_no_action", "t-manual", {"status": "blocked", "terminalDisposition": "abandoned",
+                                                          "manualArchive": {"at": "2026-11-22T08:00:00.123Z", "from": "blocked", "reason": "not worth chasing", "actor": "owner"}})
+        self.put("done/_archived_no_action", "t-noop", {"status": "done", "terminalDisposition": "noop"})
+        self.put("done/_archived_no_action", "t-hub-whole", {"status": "done", "hubLabel": "HUB0010", "subTasks": ["w1", "w2"], "terminalDisposition": "abandoned",
+                                                             "history": [{"stage": "abandoned", "detail": "hub retired by a human via the dashboard"}]})
+
+    def test_a_retired_hub_with_two_merged_and_one_unbuilt_piece_is_lost_work_with_the_facts(self):
+        s = status.sync(self.slug, self.root)["states"]["FF-1"]
+        self.assertEqual(s["state"], "lost work: needs rework")
+        self.assertEqual(s["lost"], {"reason": self.retired_hub["history"][1]["detail"], "at": "2026-11-20T09:30:00", "actor": "", "merged": 2, "total": 3, "unbuilt": ["p3"]})
+        self.assertIn("2 of 3 pieces merged, unbuilt: p3", s["reason"])
+        self.assertIn("on 2026-11-20T09:30:00", s["reason"])
+        self.assertFalse(self.items()["FF-1"]["ticked"], "lost work never ticks")
+
+    def test_a_tick_is_never_taken_away_when_the_record_is_archived_later(self):
+        r = status.sync(self.slug, self.root)
+        self.assertTrue(self.items()["FF-2"]["ticked"])
+        self.assertEqual(self.items()["FF-2"]["meta"]["merged"], "2026-11-14T05:00:00Z")
+        self.assertEqual(r["states"]["FF-2"]["state"], "lost work: needs rework", "the state is still told truthfully")
+
+    def test_a_manual_archive_gives_its_reason_actor_and_date(self):
+        s = status.sync(self.slug, self.root)["states"]["FF-3"]
+        self.assertEqual(s["lost"], {"reason": "not worth chasing", "at": "2026-11-22T08:00:00", "actor": "owner", "merged": 0, "total": 0, "unbuilt": []})
+        self.assertEqual(s["reason"], "lost work: needs rework; reason: not worth chasing; by owner; on 2026-11-22T08:00:00")
+
+    def test_merged_noop_and_whole_hubs_are_not_lost_work(self):
+        r = status.sync(self.slug, self.root)
+        s = r["states"]
+        self.assertEqual(s["FF-4"]["state"], "merged")
+        self.assertNotIn("lost", s["FF-4"])
+        self.assertNotEqual(s["FF-5"]["state"], "lost work: needs rework", "archived with nothing to build is not lost work")
+        self.assertEqual(s["FF-6"]["state"], "hub HUB0010, 2 of 2 pieces done", "a retired hub whose pieces all landed lost nothing")
+        self.assertEqual(sorted(r["ticked"]), ["FF-4", "FF-6"])
+
+    def test_restoring_the_hub_clears_the_mark(self):
+        self.assertEqual(status.sync(self.slug, self.root)["states"]["FF-1"]["state"], "lost work: needs rework")
+        (self.pipe / "queue" / "done" / "_archived_no_action" / "t-hub.json").unlink()
+        (self.pipe / "queue" / "coordinating").mkdir(parents=True, exist_ok=True)
+        restored = dict(self.retired_hub, terminalDisposition=None)
+        self.put("coordinating", "t-hub", restored)
+        s = status.sync(self.slug, self.root)["states"]["FF-1"]
+        self.assertEqual(s["state"], "hub HUB0009, 2 of 3 pieces done")
+        self.assertNotIn("lost", s)
+
+    def test_pieces_recorded_as_records_are_counted_like_bare_ids(self):
+        as_records = dict(self.retired_hub, subTasks=[{"id": "p1", "title": "HUB0009 1/3", "status": "done"}, {"id": "p2", "title": "x"}, {"id": "p3"}, {"title": "no id"}])
+        self.put("done/_archived_no_action", "t-hub", as_records)
+        s = status.sync(self.slug, self.root)["states"]["FF-1"]
+        self.assertEqual((s["lost"]["merged"], s["lost"]["total"], s["lost"]["unbuilt"]), (2, 3, ["p3"]))
+        self.assertIn("2 of 3 pieces merged, unbuilt: p3", s["reason"])
+
+    def test_an_archived_record_with_a_merge_time_or_without_any_give_up_mark_is_not_lost_work(self):
+        self.assertIsNone(status._lost_work("archived", {"mergedAt": "2026-11-14T05:00:00Z", "terminalDisposition": "abandoned"}, str(self.pipe)))
+        self.assertIsNone(status._lost_work("archived", {"status": "done"}, str(self.pipe)))
+        self.assertIsNone(status._lost_work("archived", {"subTasks": ["p1"], "history": [{"stage": "abandoned", "detail": "superseded by another task"}]}, str(self.pipe)))
+        self.assertIsNotNone(status._lost_work("archived", {"subTasks": ["p3"], "history": [{"stage": "abandoned", "detail": "hub RETIRED by the hub worker"}]}, str(self.pipe)))
+        self.assertIsNone(status._lost_work("coordinating", {"terminalDisposition": "abandoned", "subTasks": ["p3"]}, str(self.pipe)))
