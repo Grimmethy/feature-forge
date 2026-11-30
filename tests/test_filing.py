@@ -39,7 +39,7 @@ class Base(unittest.TestCase):
         def fake_run(cmd, **kw):
             self.calls.append((cmd, kw))
             n = len(self.calls)
-            if self.fail or n == self.fail_on_call:
+            if self.should_fail or n == self.fail_on_call:
                 return SimpleNamespace(returncode=1, stdout="", stderr="boom")
             return SimpleNamespace(returncode=0, stdout=f"queued adhoc task: /p/alpha-pipeline/queue/adhoc/adhoc-task-{n}.json\n", stderr="")
 
@@ -48,7 +48,7 @@ class Base(unittest.TestCase):
             if self.post_fail:
                 raise OSError("down")
             return io.BytesIO(b"{}")
-        self.fail = self.post_fail = False
+        self.should_fail = self.post_fail = False
         self.fail_on_call = None
         saved = (filing.runner, filing._urlopen, os.environ.get("FEATUREFORGE_PROJECTS"))
         filing.runner, filing._urlopen = fake_run, fake_open
@@ -217,7 +217,7 @@ class FileItemTests(Base):
             with self.subTest(item=item):
                 with self.assertRaisesRegex(filing.FilingError, msg):
                     self.file(item)
-        self.fail = True
+        self.should_fail = True
         with self.assertRaisesRegex(filing.FilingError, "could not be queued: boom"):
             self.file("FF-3")
         self.assertNotIn("FF-3 Wire it <!-- task", store.read_file(self.slug, "checklist.md", self.root))
@@ -636,6 +636,87 @@ class TwoRepoFilingTests(Base):
         ps = checklist.pieces(it)
         self.assertEqual(next(p for p in ps if p["id"] == "1a")["meta"]["repo"], "alpha")
         self.assertEqual(next(p for p in ps if p["id"] == "1b")["meta"]["repo"], "beta")
+
+
+class ItemRepoLineTests(Base):
+    """FF-3: an item with no pieces honours its own Repo line.
+
+    The item-level Repo line is read BEFORE piece routing, so an unknown repo
+    here raises NotRegisteredError (not FilingError) with the exact message
+    produced by project_for. Items with pieces keep routing per-piece and the
+    item-level Repo line is ignored in that case. The File button result names
+    the repo it filed to.
+    """
+
+    def _item_no_pieces(self, body_lines: list[str]) -> str:
+        """Add an item with no pieces to the checklist and return its id."""
+        item_id = "FF-99"
+        body = "\n".join(body_lines)
+        checklist_line = f"- [ ] {item_id} Repo-honour item"
+        if body:
+            checklist_line += "\n  " + body.replace("\n", "\n  ")
+        checklist_md = store.read_file(self.slug, "checklist.md", self.root)
+        if not checklist_md.endswith("\n"):
+            checklist_md += "\n"
+        store.write_file(self.slug, "checklist.md", checklist_md + checklist_line + "\n", self.root)
+        return item_id
+
+    def test_item_with_repo_line_files_to_that_repo(self):
+        # Add a second project so "beta" is known.
+        reg = Path(os.environ["FEATUREFORGE_PROJECTS"])
+        reg.write_text(json.dumps([
+            {"repoRoot": "/r/alpha", "pipelineDir": "/p/alpha-pipeline", "domainsPath": "/p/alpha-pipeline/d.json", "label": "alpha"},
+            {"repoRoot": "/r/beta", "pipelineDir": "/p/beta-pipeline", "domainsPath": "/p/beta-pipeline/d.json", "label": "beta"},
+        ]))
+        item_id = self._item_no_pieces(["Repo: beta."])
+        r = self.file(item_id)
+        self.assertEqual(r["repo"], "beta")
+        _cmd, kw = self.calls[0]
+        self.assertEqual(kw["env"]["AGENT_MANAGER_PIPELINE_DIR"], "/p/beta-pipeline")
+
+    def test_item_without_repo_line_inherits_feature_repo(self):
+        item_id = self._item_no_pieces(["Do the thing."])
+        r = self.file(item_id)
+        self.assertEqual(r["repo"], "alpha")
+        _cmd, kw = self.calls[0]
+        self.assertEqual(kw["env"]["AGENT_MANAGER_PIPELINE_DIR"], "/p/alpha-pipeline")
+
+    def test_item_with_pieces_ignores_item_repo_line(self):
+        # The item has pieces; its Repo line must be ignored.
+        # Add "beta" to the registry so the item-level Repo line doesn't fail
+        # the project_for check (it should be ignored anyway).
+        reg = Path(os.environ["FEATUREFORGE_PROJECTS"])
+        reg.write_text(json.dumps([
+            {"repoRoot": "/r/alpha", "pipelineDir": "/p/alpha-pipeline", "domainsPath": "/p/alpha-pipeline/d.json", "label": "alpha"},
+            {"repoRoot": "/r/beta", "pipelineDir": "/p/beta-pipeline", "domainsPath": "/p/beta-pipeline/d.json", "label": "beta"},
+        ]))
+        item_id = "FF-98"
+        checklist_md = (
+            f"- [ ] {item_id} Piecey item\n"
+            f"  Repo: beta.\n"
+            f"  - [ ] {item_id}/P1 First piece\n"
+            f"  - [ ] {item_id}/P2 Second piece\n"
+        )
+        checklist_raw = store.read_file(self.slug, "checklist.md", self.root)
+        if not checklist_raw.endswith("\n"):
+            checklist_raw += "\n"
+        store.write_file(self.slug, "checklist.md", checklist_raw + checklist_md, self.root)
+        r = self.file(item_id)
+        # Both pieces go to the feature repo "alpha", not "beta".
+        self.assertIn("pieces", r)
+        for entry in r["pieces"]:
+            self.assertEqual(entry["repo"], "alpha")
+
+    def test_unknown_repo_raises_not_registered_error(self):
+        # Only "alpha" is registered; "ghost" is not. The item has no pieces,
+        # so the item-level Repo line is honoured and project_for raises
+        # NotRegisteredError (not FilingError).
+        item_id = self._item_no_pieces(["Repo: ghost."])
+        with self.assertRaises(filing.NotRegisteredError) as ctx:
+            self.file(item_id)
+        self.assertEqual(str(ctx.exception), "ghost is not a registered Agent Manager project (create it first)")
+        # No task should have been queued.
+        self.assertEqual(self.calls, [])
 
 
 if __name__ == "__main__":
