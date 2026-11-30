@@ -214,14 +214,18 @@ def _post(path: str, body: dict) -> dict:
         raise FilingError(f"Agent Manager did not accept {path}: {e}")
 
 
-def _queue_task(project: dict, title: str, text: str, raised_from: str, dep_tasks: list[str]) -> str:
-    """Run the Agent Manager queue script in the project's pipeline environment; returns the new task id."""
+def _queue_task(project: dict, title: str, text: str, raised_from: str, dep_tasks: list[str], feature_slug: str | None = None) -> str:
+    """Run the Agent Manager queue script in the project's pipeline environment; returns the new task id.
+    `feature_slug` (the feature's folder name) is stamped on the task as featureSlug: the pipeline looks the feature's rank up by it at claim time
+    (agent-manager src/feature-rank.js), so the rank itself is never stored on a task and a reorder needs no re-filing."""
     with tempfile.TemporaryDirectory() as tmp:
         pc = Path(tmp) / "pc.json"
         pc.write_text(json.dumps({"rawText": text, "raisedFrom": raised_from}), encoding="utf-8")
         cmd = ["node", str(AM_CORE / "src" / "queue-adhoc-task.js"), "--title", title, "--prompt-context-file", str(pc)]
         if dep_tasks:
             cmd += ["--depends-on", ",".join(dep_tasks)]
+        if feature_slug:
+            cmd += ["--feature-slug", feature_slug]
         env = dict(os.environ, AGENT_MANAGER_REPO_ROOT=project["repoRoot"], AGENT_MANAGER_PIPELINE_DIR=project["pipelineDir"],
                    AGENT_MANAGER_DOMAINS_PATH=project["domainsPath"])
         r = runner(cmd, capture_output=True, text=True, cwd=str(AM_CORE), env=env, timeout=120)
@@ -364,7 +368,7 @@ def _file_pieces(slug, entries, it, item_id, piece_id, accept_lint, root, projec
                 flags=re.MULTILINE,
             )
         try:
-            task = _queue_task(target_project, f"{item_id}/{p['id']} {p['title']}", text, f"feature-forge:{slug}/{item_id}/{p['id']}", deps)
+            task = _queue_task(target_project, f"{item_id}/{p['id']} {p['title']}", text, f"feature-forge:{slug}/{item_id}/{p['id']}", deps, feature_slug=slug)
         except FilingError as e:
             raise FilingError(f"{e} (filed so far: {', '.join(x['task'] for x in out['pieces']) or 'nothing'})")
         stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -437,7 +441,7 @@ def file_item(slug: str, item_id: str, accept_lint: bool = False, root: Path | N
     warnings = lint(it["title"] + "\n" + "\n".join(it["body"]))
     if warnings and not accept_lint:
         raise FilingError("polling language in this item (" + ", ".join(warnings) + "): reword it to use a trigger, or accept the warning")
-    task = _queue_task(project, f"{item_id} {it['title']}", record_text(slug, item_id, root), f"feature-forge:{slug}/{item_id}", dep_tasks)
+    task = _queue_task(project, f"{item_id} {it['title']}", record_text(slug, item_id, root), f"feature-forge:{slug}/{item_id}", dep_tasks, feature_slug=slug)
     premium = it["meta"].get("premium") == "true"
     it["meta"]["task"] = task
     it["meta"]["filed"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())

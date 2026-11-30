@@ -19,7 +19,7 @@ import markdown as md
 from flask import Flask, Response, abort, jsonify, request, send_from_directory, stream_with_context
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import checklist, filing, grill, proposals, repo_create, status, store, views  # noqa: E402
+from server.core import checklist, checklist_deps, filing, grill, proposals, repo_create, status, store, views  # noqa: E402
 
 HREF_RE = re.compile(r'href="(?![a-z][a-z0-9+.-]*:|/|#)([^"#]+\.md)"', re.I)
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
@@ -304,8 +304,12 @@ def create_app(root: Path | None = None) -> Flask:
         else:
             return jsonify({"error": 'premium must be a boolean or the string "true" or "false"'}), 400
         try:
+            deps = checklist_deps.normalize_deps(body.get("deps"))        # the form sends text ("FF-1, FF-3"), API callers a list
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+        try:
             new_id = checklist.add_item(slug=slug, title=title.strip(), body=str(body.get("body", "")),
-                                  premium=premium, deps=list(body.get("deps", [])), root=froot())
+                                  premium=premium, deps=deps, root=froot())
         except ValueError as e:
             status = 404 if "not found" in str(e).lower() else 400
             return jsonify({"error": str(e)}), status
