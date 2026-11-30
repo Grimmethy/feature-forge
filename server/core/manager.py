@@ -196,6 +196,29 @@ def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | 
     return {"result": "idle"}
 
 
+DRAIN_MAX = 50
+
+
+def drain(root: Path | None = None, max_ticks: int = DRAIN_MAX, now: datetime | None = None, run_mode: str | None = None) -> dict:
+    """Tick until nothing is left to decide, at most max_ticks times. One wake-up of the trigger runs this once: every filed item that needs a decision gets
+    one, and the 24 hour dedup of tick() is what makes it end (an item decided in this drain is not decided again). No sleep and no timer: it returns as
+    soon as a tick is idle or off. -> {'result': 'drained', 'ticks', 'handled', 'outcomes': {outcome: count}, 'stopped': 'idle' | 'off' | 'max'}"""
+    limit = max(1, int(max_ticks))
+    outcomes: dict[str, int] = {}
+    handled = 0
+    stopped = "max"
+    ticks = 0
+    for _ in range(limit):
+        ticks += 1
+        r = tick(root, now, run_mode)
+        if r.get("result") != "handled":
+            stopped = "off" if r.get("result") == "off" else "idle"
+            break
+        handled += 1
+        outcomes[r.get("outcome")] = outcomes.get(r.get("outcome"), 0) + 1
+    return {"result": "drained", "ticks": ticks, "handled": handled, "outcomes": outcomes, "stopped": stopped}
+
+
 QUEUES = ("adhoc", "pending", "blocked", "needs-clarification", "done")
 
 
@@ -244,8 +267,10 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m server.core.manager")
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--tick", action="store_true")
+    g.add_argument("--drain", action="store_true", help="tick until idle (what the trigger starts on a wake-up)")
     g.add_argument("--watch-paths", action="store_true")
     g.add_argument("--next-due", action="store_true")
+    ap.add_argument("--max", type=int, default=DRAIN_MAX, help="most ticks one --drain may take")
     ap.add_argument("root", nargs="?")
     try:
         a, unknown = ap.parse_known_args(argv)
@@ -268,6 +293,8 @@ def main(argv=None) -> int:
             out = watch_paths(root)
         elif a.next_due:
             out = next_due(root)
+        elif a.drain:
+            out = drain(root, a.max)
         else:
             out = tick(root)
     except (store.StoreError, filing.FilingError, checklist.ChecklistError) as e:

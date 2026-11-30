@@ -213,6 +213,29 @@ class PieceManagerTests(Base):
     def piece(self, pid):
         return {p["id"]: p for p in checklist.pieces(self.items()["FF-1"])}[pid]
 
+    def test_drain_decides_every_item_once_and_stops_when_idle(self):
+        self.put("pending", "p-a", {"status": "pending"})
+        self.put("blocked", "p-b", {"status": "blocked"})
+        out = manager.drain(self.root, now=NOW, run_mode="dry-run")
+        self.assertEqual((out["result"], out["handled"], out["stopped"]), ("drained", 2, "idle"))
+        self.assertEqual(out["ticks"], 3, "two decisions and the idle tick that ends it")
+        self.assertEqual(out["outcomes"], {"bump": 1, "flag": 1})
+        self.assertEqual([(x["kind"], x["task"]) for x in self.ledger()], [("intent", "p-a"), ("result", "p-a"), ("intent", "p-b"), ("result", "p-b")])
+        again = manager.drain(self.root, now=NOW, run_mode="dry-run")
+        self.assertEqual((again["handled"], again["ticks"], again["stopped"]), (0, 1, "idle"), "the same decisions are not repeated")
+        self.assertEqual(self.posts, [])
+
+    def test_drain_stops_at_its_limit_and_when_the_manager_is_off(self):
+        self.put("pending", "p-a", {"status": "pending"})
+        self.put("blocked", "p-b", {"status": "blocked"})
+        capped = manager.drain(self.root, max_ticks=1, now=NOW, run_mode="dry-run")
+        self.assertEqual((capped["handled"], capped["ticks"], capped["stopped"]), (1, 1, "max"))
+        self.assertEqual(manager.drain(self.root, max_ticks=0, now=NOW, run_mode="dry-run")["ticks"], 1, "a limit below one still takes one tick")
+        (self.root / ".manager-disabled").write_text("")
+        off = manager.drain(self.root, now=NOW, run_mode="dry-run")
+        self.assertEqual((off["handled"], off["stopped"]), (0, "off"))
+        self.assertEqual(manager.drain(self.root, now=NOW, run_mode="off")["stopped"], "off")
+
     def test_a_pieces_task_is_watched_under_its_own_key(self):
         self.put("blocked", "p-a", {"status": "blocked"})
         self.put("review", "p-b", {"status": "review"})
@@ -425,6 +448,16 @@ class WatchAndDueTests(Base):
         with contextlib.redirect_stderr(buf):
             self.run_cli("--unknown-xyz", str(self.root))
         self.assertIn("--unknown-xyz", buf.getvalue())
+
+    def test_main_drain_prints_one_json_line_and_honours_max(self):
+        code, out = self.run_cli("--drain", "--max", "1", str(self.root))
+        got = json.loads(out)
+        self.assertEqual((code, got["result"]), (0, "drained"))
+        self.assertLessEqual(got["ticks"], 1)
+        self.assertEqual(len(out.strip().split("\n")), 1)
+        with self.assertRaises(SystemExit):
+            with contextlib.redirect_stderr(io.StringIO()):
+                manager.main(["--drain", "--tick", str(self.root)])
 
     def test_main_known_flag_still_works(self):
         self.set_filed(10)
