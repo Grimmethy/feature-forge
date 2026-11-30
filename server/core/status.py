@@ -168,6 +168,13 @@ def _lost_work(state: str, rec: dict, pipeline: str):
 def _classify(state: str, rec: dict, pipeline: str):
     """(label, reason, tick stamp or None, category) for a task that was found. A None stamp means it does not tick."""
     disp = rec.get("terminalDisposition")
+    if state == "done" and rec.get("subTasks") and rec.get("mergedAtSource") == "coordinator-hub-all-subtasks-done":
+        hub, k, n, incomplete, latest = _hub_progress(pipeline, rec)
+        label = f"hub {hub}, {k} of {n} pieces merged"
+        if k == n:
+            tick_stamp = (latest[:19] + "Z") if latest else rec.get("mergedAt")
+            return "merged", label, tick_stamp, "hub"
+        return label, f"{label}; not merged: {', '.join(incomplete)}", None, "hub"
     if state == "done" and rec.get("mergedAt"):
         return "merged", "merged", str(rec["mergedAt"])[:19] + "Z", "merged"
     if state == "done" and disp == "noop":
