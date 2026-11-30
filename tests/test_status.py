@@ -254,6 +254,8 @@ HUB_TEXT = """# Checklist: Thing
 - [ ] FF-2 Noop task <!-- task: th-noop filed: 2026-11-14T04:00:00Z deps: -->
 - [ ] FF-3 Pending task <!-- task: th-pend filed: 2026-11-14T04:00:00Z deps: -->
 - [ ] FF-4 Coordinating parent <!-- task: th-coord filed: 2026-11-14T04:00:00Z deps: -->
+- [ ] FF-5 Coordinator stamp <!-- task: th-stamp filed: 2026-11-14T04:00:00Z deps: -->
+- [ ] FF-6 Merged ordinary <!-- task: th-merged filed: 2026-11-14T04:00:00Z deps: -->
 """
 
 
@@ -272,6 +274,11 @@ class HubTests(Base):
         self.put("done", "th-noop", {"status": "done", "terminalDisposition": "noop"})
         self.put("done", "th-pend", {"status": "done", "terminalDisposition": "pending-merge"})
         self.put("coordinating", "th-coord", {"status": "coordinating", "hubLabel": "HUB0401", "subTasks": []})
+        self.put("done", "th-stamp", {"status": "done", "mergedAt": "2026-11-14T05:00:00+00:00",
+                 "mergedAtSource": "coordinator-hub-all-subtasks-done",
+                 "subTasks": ["th-sp1"]})
+        self.put("done", "th-sp1", {"status": "done"})
+        self.put("done", "th-merged", {"status": "done", "mergedAt": "2026-11-14T05:00:00+00:00"})
 
     def test_hub_noop_piece_still_ticks(self):
         r = status.sync(self.slug, self.root)
@@ -325,6 +332,36 @@ class HubTests(Base):
         self.assertEqual(r["states"]["FF-4"]["state"], "coordinating, no pieces recorded")
         self.assertNotIn("FF-4", r["ticked"])
         self.assertFalse(self.items()["FF-4"]["ticked"])
+
+    def test_coordinator_stamped_parent_with_unmerged_piece_does_not_tick(self):
+        r = status.sync(self.slug, self.root)
+        self.assertNotIn("FF-5", r["ticked"])
+        self.assertFalse(self.items()["FF-5"]["ticked"])
+        self.assertIn("th-sp1", r["states"]["FF-5"]["reason"])
+        self.assertEqual(r["states"]["FF-5"]["state"], "hub (no hub label), 0 of 1 pieces merged")
+
+    def test_coordinator_stamped_parent_ticks_after_piece_merges(self):
+        self.put("done", "th-sp1", {"status": "done", "mergedAt": "2026-11-14T06:00:00+00:00"})
+        r = status.sync(self.slug, self.root)
+        self.assertIn("FF-5", r["ticked"])
+        self.assertTrue(self.items()["FF-5"]["ticked"])
+        self.assertEqual(self.items()["FF-5"]["meta"]["merged"], "2026-11-14T06:00:00Z")
+
+    def test_coordinator_stamped_parent_with_mixed_pieces_ticks(self):
+        self.put("done", "th-sp1", {"status": "done", "mergedAt": "2026-11-14T05:30:00+00:00"})
+        self.put("done", "th-sp2", {"status": "done", "terminalDisposition": "noop"})
+        self.put("done", "th-stamp", {"status": "done", "mergedAt": "2026-11-14T05:00:00+00:00",
+                 "mergedAtSource": "coordinator-hub-all-subtasks-done",
+                 "subTasks": ["th-sp1", "th-sp2"]})
+        r = status.sync(self.slug, self.root)
+        self.assertIn("FF-5", r["ticked"])
+        self.assertTrue(self.items()["FF-5"]["ticked"])
+
+    def test_ordinary_done_with_mergedAt_still_ticks(self):
+        r = status.sync(self.slug, self.root)
+        self.assertIn("FF-6", r["ticked"])
+        self.assertTrue(self.items()["FF-6"]["ticked"])
+        self.assertEqual(self.items()["FF-6"]["meta"]["merged"], "2026-11-14T05:00:00Z")
 
     def test_ticked_by_reason_counts_each_tick(self):
         r = status.sync(self.slug, self.root)
