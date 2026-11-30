@@ -91,6 +91,18 @@ class StoreTests(unittest.TestCase):
 
 
 
+    def test_a_create_that_loses_the_race_after_its_scan_is_a_duplicate_and_the_winners_folder_is_untouched(self):
+        """Deterministic form of the race: the scan sees no feature, then the folder is there when mkdir runs."""
+        from unittest import mock
+        won = store.create_feature("Race", "the winner", self.root)
+        real_iterdir = Path.iterdir
+        with mock.patch.object(Path, "iterdir", lambda p: iter(()) if p == self.root else real_iterdir(p)):   # the loser's scan saw nothing
+            with self.assertRaises(store.DuplicateFeatureError) as cm:
+                store.create_feature("Race", "the loser", self.root)
+        self.assertEqual(cm.exception.title, "Race")
+        self.assertIn("the winner", store.read_file(won, "request.md", self.root))
+        self.assertEqual([d.name for d in self.root.iterdir() if d.is_dir()], ["race"])
+
     def test_blank_title_is_refused(self):
         with self.assertRaises(store.StoreError):
             store.create_feature("   ", "x", self.root)

@@ -166,7 +166,11 @@ def create_feature(title: str, request_text: str, root: Path | None = None, tags
 
     base.mkdir(parents=True, exist_ok=True)  # ensure parent collection exists
     d = base / slug
-    d.mkdir()  # non-recursive; FileExistsError → duplicate
+    try:
+        d.mkdir()  # non-recursive: of two creates racing for one slug, exactly one makes the folder
+    except FileExistsError:
+        # The other create won the race after our scan above saw nothing. Say what it is; the winner's folder is not touched.
+        raise DuplicateFeatureError(f"duplicate feature slug: {slug}", title=title) from None
     created_dir = True
     try:
         body = (request_text or "").strip()
