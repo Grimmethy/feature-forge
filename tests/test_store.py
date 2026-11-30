@@ -2,6 +2,9 @@
 Plain unittest (standard library only), so they run with `python3 -m unittest` as well as under pytest."""
 import sys
 import tempfile
+import json
+import os
+from unittest import mock
 import unittest
 from pathlib import Path
 
@@ -171,6 +174,84 @@ class StoreTests(unittest.TestCase):
 
     def test_list_features_on_a_missing_folder(self):
         self.assertEqual(store.list_features(self.root / "nowhere"), [])
+
+
+
+class SavedOrderTests(unittest.TestCase):
+    """order.json: the owner's saved priority order of the feature list (feature 'feature-forge-list-needs-to-be-sort-able-by-priority', FF-1/1a)."""
+
+    def setUp(self):
+        import tempfile
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "features"
+        self.slugs = [store.create_feature(t, "x", self.root) for t in ("Cherry", "Apple", "Banana")]
+
+    def names(self):
+        return [f["slug"] for f in store.list_features(self.root)]
+
+    def done(self, slug):
+        store.write_file(slug, "checklist.md", "# Checklist\n\n- [x] FF-1 Only item <!-- deps: -->\n", self.root)
+
+    def test_without_a_saved_order_the_list_is_by_name_and_creating_a_feature_writes_no_order_file(self):
+        self.assertEqual(self.names(), ["apple", "banana", "cherry"])
+        self.assertFalse((self.root / store.ORDER_FILE).exists())
+        self.assertEqual(store.read_order(self.root), [])
+
+    def test_the_saved_order_comes_first_and_unlisted_features_follow_by_name(self):
+        store.write_order(self.root, ["cherry", "apple"])
+        self.assertEqual(self.names(), ["cherry", "apple", "banana"])
+        store.create_feature("Aardvark", "x", self.root)
+        store.write_order(self.root, ["cherry"])
+        self.assertEqual(self.names(), ["cherry", "aardvark", "apple", "banana"])
+
+    def test_a_new_feature_goes_to_the_bottom_of_a_saved_order(self):
+        store.write_order(self.root, ["cherry", "banana", "apple"])
+        store.create_feature("Aardvark", "x", self.root)
+        self.assertEqual(store.read_order(self.root), ["cherry", "banana", "apple", "aardvark"])
+        self.assertEqual(self.names(), ["cherry", "banana", "apple", "aardvark"])
+
+    def test_slugs_that_are_not_features_repeats_and_non_text_entries_are_ignored(self):
+        (self.root / store.ORDER_FILE).write_text(json.dumps(["gone", "banana", 7, "banana", "", None, "apple"]))
+        self.assertEqual(store.read_order(self.root), ["gone", "banana", "apple"])
+        self.assertEqual(self.names(), ["banana", "apple", "cherry"])
+        store.write_order(self.root, ["apple", "apple", 3, "cherry"])
+        self.assertEqual(json.loads((self.root / store.ORDER_FILE).read_text()), ["apple", "cherry"])
+
+    def test_a_corrupt_order_file_or_one_that_is_not_a_list_falls_back_to_by_name(self):
+        for text in ("{not json", json.dumps({"apple": 1}), json.dumps("apple"), ""):
+            (self.root / store.ORDER_FILE).write_text(text)
+            self.assertEqual(store.read_order(self.root), [], text)
+            self.assertEqual(self.names(), ["apple", "banana", "cherry"], text)
+
+    def test_ranks_are_one_based_in_list_order_and_a_done_feature_keeps_its_slot_but_gets_no_rank(self):
+        store.write_order(self.root, ["cherry", "banana", "apple"])
+        self.assertEqual(store.feature_ranks(self.root), {"cherry": 1, "banana": 2, "apple": 3})
+        self.done("banana")
+        self.assertEqual(self.names(), ["cherry", "banana", "apple"])                 # the slot is kept
+        self.assertEqual(store.feature_ranks(self.root), {"cherry": 1, "apple": 2})   # and the ranks close up
+        self.assertEqual(store.read_order(self.root), ["cherry", "banana", "apple"])
+        self.assertEqual(store.feature_ranks(self.root / "nowhere"), {})
+
+    def test_the_order_is_written_through_a_temp_file_and_one_rename_and_a_failed_write_leaves_the_old_file(self):
+        store.write_order(self.root, ["cherry"])
+        seen = []
+        real = os.replace
+
+        def spy(src, dst):
+            seen.append((Path(src).name.startswith(".order-"), Path(dst).name, json.loads(Path(src).read_text())))
+            return real(src, dst)
+        with mock.patch("os.replace", spy):
+            store.write_order(self.root, ["apple", "cherry"])
+        self.assertEqual(seen, [(True, "order.json", ["apple", "cherry"])])
+
+        def boom(src, dst):
+            raise OSError("disk full")
+        with mock.patch("os.replace", boom):
+            with self.assertRaises(OSError):
+                store.write_order(self.root, ["banana"])
+        self.assertEqual(store.read_order(self.root), ["apple", "cherry"])
+        self.assertEqual([p.name for p in self.root.iterdir() if p.name.startswith(".order-")], [])   # no temp file left behind
 
 
 if __name__ == "__main__":

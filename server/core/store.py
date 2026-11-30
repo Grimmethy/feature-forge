@@ -12,6 +12,7 @@ Done (all ticked). Progress is (ticked, total).
 from __future__ import annotations
 
 import os
+import json
 import re
 import shutil
 import tempfile
@@ -21,6 +22,7 @@ from pathlib import Path
 FILES = ("request.md", "plan.md", "interview.md", "checklist.md")
 STATUSES = ("Grilling", "Planned", "Filed", "Building", "Done")
 DEFAULT_ROOT = Path(__file__).resolve().parents[2] / "features"
+ORDER_FILE = "order.json"          # the owner's saved priority order of the feature list: a JSON list of slugs, top first
 
 ITEM_RE = re.compile(r"^- \[( |x|X)\] (FF-\d+) (.*?)\s*(?:<!--(.*?)-->)?\s*$")
 
@@ -44,6 +46,43 @@ def _normalize_title(title: str) -> str:
 
 def _root(root: Path | None) -> Path:
     return Path(root) if root is not None else DEFAULT_ROOT
+
+
+def read_order(root: Path | None = None) -> list[str]:
+    """The saved feature order: slugs, top priority first. A missing or corrupt file, or one that is not a list, is []. Entries that are not text and
+    repeats are dropped. Slugs of features that no longer exist are kept here and ignored by list_features."""
+    try:
+        data = json.loads((_root(root) / ORDER_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(data, list):
+        return []
+    out: list[str] = []
+    for s in data:
+        if isinstance(s, str) and s and s not in out:
+            out.append(s)
+    return out
+
+
+def write_order(root: Path | None, slugs) -> None:
+    """Save the order atomically: a temp file in the same folder, then one rename, so a reader never sees half a file."""
+    base = _root(root)
+    base.mkdir(parents=True, exist_ok=True)
+    clean: list[str] = []
+    for s in slugs:
+        if isinstance(s, str) and s and s not in clean:
+            clean.append(s)
+    fd, tmp = tempfile.mkstemp(dir=base, prefix=".order-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(clean))
+        os.replace(tmp, base / ORDER_FILE)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def slugify(text: str) -> str:
@@ -144,6 +183,11 @@ def create_feature(title: str, request_text: str, root: Path | None = None, tags
         if created_dir and d.is_dir():
             shutil.rmtree(d)
         raise
+    # A new feature goes to the bottom of the saved order. Only when an order was saved: with no order.json the list stays in by-name order,
+    # and writing a one-entry file here would put the newest feature above every other one.
+    order = read_order(root)
+    if order and slug not in order:
+        write_order(root, order + [slug])
     return slug
 
 
@@ -325,13 +369,25 @@ def list_features(root: Path | None = None) -> list[dict]:
     base = _root(root)
     if not base.is_dir():
         return []
-    out = []
+    rows: dict[str, dict] = {}
     for d in sorted(p for p in base.iterdir() if p.is_dir() and not p.name.startswith(".")):
         items = parse_checklist(d.name, root)
         title, repo = _request_info(d.name, root)
         done, total = progress(items)
         updated = max((f.stat().st_mtime for f in d.glob("*.md")), default=d.stat().st_mtime)
-        out.append({"slug": d.name, "title": title, "status": derive_status(items), "ticked": done,
-                    "total": total, "repo": repo, "updated": updated,
-                    "tags": _request_tags(d.name, root)})
-    return out
+        rows[d.name] = {"slug": d.name, "title": title, "status": derive_status(items), "ticked": done,
+                        "total": total, "repo": repo, "updated": updated,
+                        "tags": _request_tags(d.name, root)}
+    # The saved order first (order.json; slugs it names that are not features are skipped), then every feature it does not name, by name as before.
+    listed = [s for s in read_order(root) if s in rows]
+    return [rows[s] for s in listed + sorted(s for s in rows if s not in listed)]
+
+
+def feature_ranks(root: Path | None = None) -> dict[str, int]:
+    """{slug: rank} for every feature that is not Done, 1 = top, in list_features order. A Done feature keeps its place in order.json but has no
+    rank, so the ranks of the features after it close up."""
+    ranks: dict[str, int] = {}
+    for row in list_features(root):
+        if row["status"] != "Done":
+            ranks[row["slug"]] = len(ranks) + 1
+    return ranks
