@@ -98,6 +98,52 @@ class AppTests(unittest.TestCase):
         self.make_alpha()
         r = self.client.post("/api/features", json={"title": "Alpha Thing", "request": "duplicate"})
         self.assertEqual(r.status_code, 409)
+
+    def test_reorder_valid(self):
+        alpha = self.make_alpha()
+        r = self.client.post("/api/features/order", json={"order": [alpha]})
+        self.assertEqual(r.status_code, 200)
+        data = r.get_json()
+        self.assertEqual(data["order"], [alpha])
+        self.assertIsInstance(data["feature_ranks"], dict)
+        self.assertEqual(data["feature_ranks"].get(alpha), 1)
+
+    def test_reorder_duplicate_slug_returns_400(self):
+        alpha = self.make_alpha()
+        r = self.client.post("/api/features/order", json={"order": [alpha, alpha]})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("duplicate", r.get_json()["message"].lower())
+
+    def test_reorder_unknown_slug_returns_400(self):
+        self.make_alpha()
+        r = self.client.post("/api/features/order", json={"order": ["nope"]})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("nope", r.get_json()["message"])
+
+    def test_reorder_missing_order_returns_400(self):
+        self.make_alpha()
+        r = self.client.post("/api/features/order", json={})
+        self.assertEqual(r.status_code, 400)
+
+    def test_reorder_order_not_list_returns_400(self):
+        self.make_alpha()
+        r = self.client.post("/api/features/order", json={"order": "not-a-list"})
+        self.assertEqual(r.status_code, 400)
+
+    def test_reorder_non_string_entry_returns_400(self):
+        self.make_alpha()
+        r = self.client.post("/api/features/order", json={"order": [5]})
+        self.assertEqual(r.status_code, 400)
+
+    def test_reorder_preserves_relative_order_of_unlisted(self):
+        self.make_alpha()
+        beta_slug = self.client.post("/api/features", json={"title": "Beta Thing", "request": "build beta"}).get_json()["slug"]
+        # Set order: alpha first, then beta
+        r = self.client.post("/api/features/order", json={"order": [beta_slug, "alpha-thing"]})
+        self.assertEqual(r.status_code, 200)
+        # GET /api/features should return the new order
+        features = self.client.get("/api/features").get_json()
+        self.assertEqual([f["slug"] for f in features], [beta_slug, "alpha-thing"])
         self.assertEqual(r.get_json(), {"error": 'A feature titled "Alpha Thing" already exists.'})
         self.assertEqual(len(list(self.root.iterdir())), 1)
 

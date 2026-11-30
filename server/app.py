@@ -125,6 +125,46 @@ def create_app(root: Path | None = None) -> Flask:
         slug = store.create_feature(body.get("title", ""), body.get("request", body.get("request_text", "")), froot())
         return jsonify({"slug": slug}), 201
 
+    @app.post("/api/features/order")
+    def reorder_features():
+        """Save a new feature order.
+
+        Accepts {"order": [slugs...]}.  Slugs not listed keep their existing
+        relative order and are appended after the listed ones.  The saved list
+        is persisted through ``store.write_order``; the response includes the
+        full persisted list plus ``feature_ranks`` (1-based, Done features
+        omitted).
+        """
+        body = request.get_json(silent=True) or {}
+        if not isinstance(body, dict):
+            return jsonify({"message": "body must be a JSON object"}), 400
+        order = body.get("order")
+        if not isinstance(order, list):
+            return jsonify({"message": "'order' must be a list of slugs"}), 400
+        for item in order:
+            if not isinstance(item, str):
+                return jsonify({"message": "every entry in 'order' must be a string"}), 400
+        # All slugs must be known.
+        known = {f["slug"] for f in store.list_features(froot())}
+        for slug in order:
+            if slug not in known:
+                return jsonify({"message": f"unknown feature: {slug}"}), 400
+        # No duplicates.
+        seen: set[str] = set()
+        for slug in order:
+            if slug in seen:
+                return jsonify({"message": f"duplicate slug: {slug}"}), 400
+            seen.add(slug)
+        # Preserve relative order of unlisted slugs from the saved order.
+        listed = set(order)
+        current = store.read_order(froot())
+        new_order = list(order)
+        for slug in current:
+            if slug not in listed:
+                new_order.append(slug)
+        store.write_order(froot(), new_order)
+        return jsonify({"order": new_order, "feature_ranks": store.feature_ranks(froot())}), 200
+
     @app.get("/api/features/<slug>/tree")
     def tree(slug):
         base = store.feature_dir(slug, froot())
