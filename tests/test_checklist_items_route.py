@@ -84,6 +84,37 @@ class ChecklistItemsRouteTests(unittest.TestCase):
         self.assertTrue(new_item["meta"]["premium"])
         self.assertEqual(new_item["meta"]["deps"], "FF-1")
 
+    def three_items(self):
+        store.write_file(self.slug, "checklist.md",
+                         "# Checklist: Thing\n\n- [ ] FF-1 One <!-- deps: -->\n- [ ] FF-2 Two <!-- deps: -->\n- [ ] FF-3 Three <!-- deps: -->\n", self.root)
+
+    def deps_of(self, new_id):
+        return next(e for e in checklist.items(checklist.parse(self.text())) if e["id"] == new_id)["meta"]["deps"]
+
+    def test_deps_typed_as_text_are_stored_whole_as_the_form_sends_them(self):
+        """The Add item form sends one text field. 'FF-1' used to become F, F, -, 1."""
+        self.three_items()
+        for typed, stored in (("FF-1", "FF-1"), ("FF-1, FF-3", "FF-1,FF-3"), ("  FF-2   FF-3 ", "FF-2,FF-3"), ("FF-3,FF-1,", "FF-3,FF-1")):
+            r = self.client.post(self.url(), json={"title": "Typed " + typed.strip(), "body": "x", "deps": typed})
+            self.assertEqual(r.status_code, 201, (typed, r.get_json()))
+            self.assertEqual(self.deps_of(r.get_json()["id"]), stored, typed)
+
+    def test_no_deps_an_empty_text_and_null_all_mean_no_dependency(self):
+        self.three_items()
+        for body in ({}, {"deps": ""}, {"deps": "   "}, {"deps": None}, {"deps": []}):
+            r = self.client.post(self.url(), json=dict({"title": "No deps", "body": "x"}, **body))
+            self.assertEqual(r.status_code, 201, (body, r.get_json()))
+            self.assertEqual(self.deps_of(r.get_json()["id"]), "", body)
+
+    def test_an_unknown_or_malformed_dependency_is_a_400_that_names_it_and_writes_nothing(self):
+        self.three_items()
+        before = self.text()
+        for deps, word in (("FF-9", "FF-9"), ("FF-1, nonsense", "nonsense"), (["FF-1", 7], "list of strings"), ({"a": 1}, "list of strings"), (5, "list of strings")):
+            r = self.client.post(self.url(), json={"title": "Bad", "body": "x", "deps": deps})
+            self.assertEqual(r.status_code, 400, (deps, r.get_json()))
+            self.assertIn(word, r.get_json()["error"], deps)
+            self.assertEqual(self.text(), before, deps)
+
     def test_bad_premium_returns_400_and_names_premium(self):
         r = self.client.post(self.url(), json={"title": "FF-4 Bad", "premium": "maybe"})
         self.assertEqual(r.status_code, 400)
