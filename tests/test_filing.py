@@ -154,6 +154,16 @@ class RecordTextTests(Base):
 
 
 class FileItemTests(Base):
+    def test_a_filed_item_and_every_filed_piece_carry_the_features_slug(self):
+        self.file("FF-2")
+        cmd = self.calls[0][0]
+        self.assertEqual(cmd[cmd.index("--feature-slug") + 1], self.slug)
+        self.assertEqual(cmd.count("--feature-slug"), 1)
+
+    def test_queue_task_adds_no_feature_slug_when_none_is_given(self):
+        filing._queue_task({"repoRoot": "/r/alpha", "pipelineDir": "/p/alpha-pipeline", "domainsPath": "/p/alpha-pipeline/d.json"}, "T", "text", "from", [])
+        self.assertNotIn("--feature-slug", self.calls[0][0])
+
     def test_filing_runs_the_queue_script_in_the_target_pipeline_and_stamps_the_item(self):
         r = self.file("FF-2")
         cmd, kw = self.calls[0]
@@ -264,6 +274,7 @@ class PieceFilingTests(Base):
         self.assertEqual(r["task"], "adhoc-task-3")
         self.assertEqual([self.deps_of(c) for c in self.calls], [None, "adhoc-task-1", "adhoc-task-2"])       # FF-1 was done by hand
         self.assertEqual([c[0][c[0].index("--title") + 1] for c in self.calls], ["FF-2/2a First piece", "FF-2/2b Second piece", "FF-2/2c Third piece"])
+        self.assertEqual([c[0][c[0].index("--feature-slug") + 1] for c in self.calls], [self.slug] * 3)          # every piece carries the feature's slug
 
     def test_each_piece_line_is_stamped_and_the_item_is_locked_without_an_item_task(self):
         self.file("FF-2")
