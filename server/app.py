@@ -233,6 +233,17 @@ def create_app(root: Path | None = None) -> Flask:
             return jsonify({"error": "value must be true or false"}), 400
         return jsonify(filing.set_flag(slug, item_id, str(body.get("flag")), body["value"], froot()))
 
+    @app.post("/api/features/<slug>/checklist/<item_id>/mark-done")
+    def checklist_mark_done(slug, item_id):
+        """Tick an open item by hand: {"reason": "...", "ref": "<task id or commit>" (optional)}. The item shows as marked done by hand, never as a merge."""
+        body = request.get_json(silent=True) or {}
+        return jsonify({"id": item_id, "meta": checklist.mark_done(slug, item_id, body.get("reason"), body.get("ref"), froot())})
+
+    @app.post("/api/features/<slug>/checklist/<item_id>/unmark-done")
+    def checklist_unmark_done(slug, item_id):
+        """Undo a mark-done: the item is open again. Refused for a tick this control did not make."""
+        return jsonify({"id": item_id, "meta": checklist.unmark_done(slug, item_id, froot())})
+
     @app.post("/api/features/sweep")
     def features_sweep():
         """The check-off sweep over every feature (server/core/checkoff.py). Body {"dryRun": true} (the default) reports what would be ticked and what

@@ -529,3 +529,55 @@ def apply(slug: str, proposal: dict, only: list[int] | None = None, root: Path |
         raise ChecklistError("nothing selected")
     store.write_file(slug, "checklist.md", render(entries), root)
     return {"results": results, "items": len(items(entries))}
+
+
+# ---- mark done by hand (2026-12-01) -------------------------------------------------------------------------------
+# For the items the check-off rule cannot decide (server/core/status.py: a replacement nobody recorded, lost work that was in fact done). It uses the
+# tags a hand tick already has ('manual: true superseded: <reason>', see the supersede op above) plus 'marked: <time>', which is what makes the tick
+# UNDOABLE here and tells it apart from every other tick; an optional 'done-by: <task id or commit>' says what did the work.
+
+_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{3,199}$")
+MARK_KEYS = ("manual", "superseded", "marked", "done-by")
+
+
+def _find_item(slug: str, item_id: str, root: Path | None):
+    entries = parse(store.read_file(slug, "checklist.md", root))
+    for it in items(entries):
+        if it["id"] == item_id:
+            return entries, it
+    raise ChecklistError(f"no such item {item_id}")
+
+
+def mark_done(slug: str, item_id: str, reason, ref=None, root: Path | None = None, now: str | None = None) -> dict:
+    """Tick an open item by hand with a reason (required) and, optionally, the task id or commit that did the work. Returns the item's new tags.
+    Refused: an item that is already ticked, an empty or unusable reason (the same rules as a supersede), a ref that is not one plain token."""
+    entries, it = _find_item(slug, item_id, root)
+    if it["ticked"]:
+        raise ChecklistError(f"{item_id} is already done")
+    clean = _clean_reason(reason)
+    ref_text = str(ref or "").strip()
+    if ref_text and not _REF_RE.match(ref_text):
+        raise ChecklistError("the task id or commit must be one word of letters, digits, dots, dashes and underscores (4 to 200 characters)")
+    it["ticked"] = True
+    it["meta"]["manual"] = "true"
+    it["meta"]["superseded"] = clean
+    it["meta"]["marked"] = now or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    if ref_text:
+        it["meta"]["done-by"] = ref_text
+    it["dirty"] = True
+    store.write_file(slug, "checklist.md", render(entries), root)
+    return dict(it["meta"])
+
+
+def unmark_done(slug: str, item_id: str, root: Path | None = None) -> dict:
+    """Undo a mark_done: the tick and its tags are removed and the item is open again. Only an item this control ticked (it carries 'marked:') can be
+    undone; a tick the pipeline wrote, or an older hand tick without that tag, is refused."""
+    entries, it = _find_item(slug, item_id, root)
+    if not (it["ticked"] and it["meta"].get("manual") == "true" and it["meta"].get("marked")):
+        raise ChecklistError(f"{item_id} was not marked done by hand here, so there is nothing to undo")
+    it["ticked"] = False
+    for key in MARK_KEYS:
+        it["meta"].pop(key, None)
+    it["dirty"] = True
+    store.write_file(slug, "checklist.md", render(entries), root)
+    return dict(it["meta"])
