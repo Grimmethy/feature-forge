@@ -79,7 +79,7 @@ def sweep(root: Path | None = None, dry_run: bool = True) -> dict:
             if key in ticked:
                 continue
             label = str(state.get("state") or "")
-            if label.startswith("replaced:") or label == status.LOST_WORK or label == "missing":
+            if label.startswith("replaced:") or label == status.LOST_WORK or label == "missing" or label == "not decided":
                 out["undecided"].append({"slug": slug, "item": key, "why": str(state.get("reason") or label)[:300]})
     return out
 

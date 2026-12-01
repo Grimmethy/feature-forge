@@ -171,6 +171,68 @@ class SweepTests(Base):
         self.assertTrue(r.get("error"))
         self.assertEqual((r["ticked"], self.text()), ([], before))
 
+    def test_noop_with_empty_draft_is_not_a_clear_case(self):
+        """A noop whose history says 'produced no diff' or 'outcome=unclassified' is NOT a clear case."""
+        noop_id = "adhoc-ff-4-docs-and-tests-1796122560643"
+        self.put("done", noop_id, {
+            "id": noop_id,
+            "status": "done",
+            "terminalDisposition": "noop",
+            "history": [
+                {"stage": "noop", "detail": "outcome=unclassified: adhoc agentic draft produced no diff"},
+                {"stage": "applied", "detail": "adhoc agentic draft produced no diff"},
+            ],
+            "resolution": "needs-human-decision",
+            "implementResponse": "",
+        })
+        # Add an item that points to this task
+        checklist_text = self.text() + f"\n- [ ] FF-99 Noop empty draft <!-- task: {noop_id} -->"
+        store.write_file(self.slug, "checklist.md", checklist_text, self.root)
+        r = checkoff.sweep(self.root, dry_run=True)
+        undecided_items = {x["item"] for x in r["undecided"]}
+        self.assertIn("FF-99", undecided_items, "noop with empty draft should be in undecided")
+        ff99_why = next(x["why"] for x in r["undecided"] if x["item"] == "FF-99")
+        self.assertIn("draft was empty", ff99_why)
+        self.assertNotIn("FF-99", [x["item"] for x in r["ticked"]], "should NOT be ticked")
+
+    def test_noop_with_valid_resolution_is_a_clear_case(self):
+        """A noop with resolution='no-changes-needed' and a non-empty implementResponse IS a clear case."""
+        noop_id = "adhoc-valid-noop-1796122560700"
+        self.put("done", noop_id, {
+            "id": noop_id,
+            "status": "done",
+            "terminalDisposition": "noop",
+            "resolution": "no-changes-needed",
+            "implementResponse": "The feature was not needed because the upstream API changed.",
+            "history": [],
+        })
+        checklist_text = self.text() + f"\n- [ ] FF-98 Valid noop <!-- task: {noop_id} -->"
+        store.write_file(self.slug, "checklist.md", checklist_text, self.root)
+        r = checkoff.sweep(self.root, dry_run=True)
+        ticked_items = {x["item"] for x in r["ticked"]}
+        self.assertIn("FF-98", ticked_items, "valid noop should be ticked")
+        ff98_why = next(x["why"] for x in r["ticked"] if x["item"] == "FF-98")
+        self.assertIn("no change needed", ff98_why)
+
+    def test_noop_with_empty_implement_response_is_not_a_clear_case(self):
+        """A noop with resolution='no-changes-needed' but empty implementResponse is NOT a clear case."""
+        noop_id = "adhoc-empty-response-1796122560800"
+        self.put("done", noop_id, {
+            "id": noop_id,
+            "status": "done",
+            "terminalDisposition": "noop",
+            "resolution": "no-changes-needed",
+            "implementResponse": "",
+            "history": [],
+        })
+        checklist_text = self.text() + f"\n- [ ] FF-97 Empty response <!-- task: {noop_id} -->"
+        store.write_file(self.slug, "checklist.md", checklist_text, self.root)
+        r = checkoff.sweep(self.root, dry_run=True)
+        undecided_items = {x["item"] for x in r["undecided"]}
+        self.assertIn("FF-97", undecided_items, "noop with empty response should be in undecided")
+        ff97_why = next(x["why"] for x in r["undecided"] if x["item"] == "FF-97")
+        self.assertIn("draft was empty", ff97_why)
+
 
 try:
     from server import app as appmod

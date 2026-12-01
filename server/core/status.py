@@ -187,6 +187,17 @@ def _classify(state: str, rec: dict, pipeline: str):
     if state == "done" and rec.get("mergedAt"):
         return "merged", "merged", str(rec["mergedAt"])[:19] + "Z", "merged"
     if state == "done" and disp == "noop":
+        # A noop counts as 'no change needed' only when the resolution explicitly says so AND there's a reason (the lane's answer).
+        # A noop from an empty draft ('produced no diff', 'outcome=unclassified') or a resolution of 'needs-human-decision'/'decompose'
+        # means nothing was built: list under 'Not decided' with reason 'the draft was empty: nothing was built'.
+        resolution = str(rec.get("resolution") or "")
+        implement_response = str(rec.get("implementResponse") or "")
+        history = rec.get("history") or []
+        history_text = " ".join(str(h.get("detail") or h.get("stage") or "") for h in history if isinstance(h, dict))
+        is_empty_draft = ("produced no diff" in history_text.lower() or "outcome=unclassified" in history_text.lower())
+        is_unresolved = resolution in ("needs-human-decision", "decompose")
+        if is_empty_draft or is_unresolved or not implement_response.strip():
+            return "not decided", "the draft was empty: nothing was built", None, "not decided"
         return "no change needed", "no change needed (terminalDisposition=noop)", "noop", "no change needed"
     lost = _lost_work(state, rec, pipeline)
     if lost is not None:
