@@ -24,6 +24,8 @@ from pathlib import Path
 
 from . import store
 from . import piece_repo
+from . import proposal_titles
+from . import proposal_resolve
 from .checklist_pieces import join_item_body, split_item_body, next_piece_label, _increment_label
 
 META_ORDER = ("task", "premium", "cloud", "deps", "after", "filed", "manual", "merged", "changed", "pipeline")
@@ -253,10 +255,10 @@ def add_item(slug: str, title, body, premium=None, deps=None, root: Path | None 
 # ---- checks ------------------------------------------------------------------------------------------------------
 
 def _clean_title(title) -> str:
-    t = " ".join(str(title or "").split())
-    if not t or len(t) > TITLE_CAP or "<!--" in t or "-->" in t:
-        raise ChecklistError(f"title must be 1-{TITLE_CAP} characters without comment marks")
-    return t
+    normalised, reason = proposal_titles.normalise_title(title)
+    if reason:
+        raise ChecklistError(reason)
+    return normalised
 
 
 def _clean_body(body) -> list[str]:
@@ -502,7 +504,11 @@ def preview(slug: str, proposal: dict, root: Path | None = None) -> list[dict]:
     if not isinstance(ops, list) or not ops:
         raise ChecklistError("the proposal has no ops")
     entries = parse(store.read_file(slug, "checklist.md", root))
-    return _run(entries, ops, None)
+    # Resolve deps in order: validates forward references and maps FF-n prefixes to assigned ids.
+    items_list = items(entries)
+    resolution = proposal_resolve.resolve_proposal(proposal, items_list)
+    proposal = proposal_resolve.remap_deps(proposal, resolution)
+    return _run(entries, proposal["ops"], None)
 
 
 def apply(slug: str, proposal: dict, only: list[int] | None = None, root: Path | None = None) -> dict:
@@ -511,7 +517,11 @@ def apply(slug: str, proposal: dict, only: list[int] | None = None, root: Path |
         raise ChecklistError("the proposal has no ops")
     selected = set(only) if only is not None else None
     entries = parse(store.read_file(slug, "checklist.md", root))
-    results = _run(entries, ops, selected)
+    # Resolve deps in order: validates forward references and maps FF-n prefixes to assigned ids.
+    items_list = items(entries)
+    resolution = proposal_resolve.resolve_proposal(proposal, items_list)
+    proposal = proposal_resolve.remap_deps(proposal, resolution)
+    results = _run(entries, proposal["ops"], selected)
     bad = [r for r in results if r["ok"] is False]
     if bad:
         raise ChecklistError("; ".join(f"op {r['index']}: {r['summary']}" for r in bad))
