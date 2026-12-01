@@ -242,12 +242,19 @@ def create_app(root: Path | None = None) -> Flask:
     def checklist_mark_done(slug, item_id):
         """Tick an open item by hand: {"reason": "...", "ref": "<task id or commit>" (optional)}. The item shows as marked done by hand, never as a merge."""
         body = request.get_json(silent=True) or {}
-        return jsonify({"id": item_id, "meta": checklist.mark_done(slug, item_id, body.get("reason"), body.get("ref"), froot())})
+        piece = body.get("piece")                       # optional: one sub-piece of the item ("1b")
+        if piece is not None and not isinstance(piece, str):
+            return jsonify({"error": "piece must be text"}), 400
+        return jsonify({"id": item_id, "piece": piece or None,
+                        "meta": checklist.mark_done(slug, item_id, body.get("reason"), body.get("ref"), froot(), piece=piece)})
 
     @app.post("/api/features/<slug>/checklist/<item_id>/unmark-done")
     def checklist_unmark_done(slug, item_id):
         """Undo a mark-done: the item is open again. Refused for a tick this control did not make."""
-        return jsonify({"id": item_id, "meta": checklist.unmark_done(slug, item_id, froot())})
+        piece = (request.get_json(silent=True) or {}).get("piece")
+        if piece is not None and not isinstance(piece, str):
+            return jsonify({"error": "piece must be text"}), 400
+        return jsonify({"id": item_id, "piece": piece or None, "meta": checklist.unmark_done(slug, item_id, froot(), piece=piece)})
 
     @app.post("/api/features/sweep")
     def features_sweep():

@@ -17,6 +17,11 @@ CHECKLIST = """# Checklist: Thing
 """
 NOW = "2026-12-01T06:00:00Z"
 
+try:
+    from server import app as appmod
+except ImportError:
+    appmod = None
+
 
 class Base(unittest.TestCase):
     def setUp(self):
@@ -103,3 +108,77 @@ class MarkDoneRouteTests(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+PIECES = """# Checklist: Thing
+
+- [ ] FF-1 Step with pieces <!-- deps: -->
+  Lead text of the step.
+  - [x] 1a Built by the pipeline <!-- task: adhoc-a-1796000000001 merged: 2026-12-01T01:00:00Z -->
+  - [ ] 1b Carried by hand, never logged <!-- task: adhoc-b-1796000000002 -->
+    Text of piece 1b.
+  - [ ] 1c Still open <!-- task: adhoc-c-1796000000003 -->
+- [ ] FF-2 Plain item <!-- deps: -->
+"""
+
+
+class MarkPieceTests(Base):
+    def setUp(self):
+        super().setUp()
+        store.write_file(self.slug, "checklist.md", PIECES, self.root)
+
+    def pieces(self, item="FF-1"):
+        return {p["id"]: p for p in checklist.pieces(self.items()[item])}
+
+    def test_marking_one_piece_ticks_only_that_piece_keeps_its_task_tag_and_text_and_leaves_the_item_open(self):
+        meta = checklist.mark_done(self.slug, "FF-1", "carried by hand and merged", "adhoc-carry-1796000000102", self.root, now=NOW, piece="1b")
+        p = self.pieces()
+        self.assertTrue(p["1b"]["ticked"])
+        self.assertEqual((p["1b"]["meta"]["task"], p["1b"]["meta"]["manual"], p["1b"]["meta"]["superseded"], p["1b"]["meta"]["marked"], p["1b"]["meta"]["done-by"]),
+                         ("adhoc-b-1796000000002", "true", "carried by hand and merged", NOW, "adhoc-carry-1796000000102"))
+        self.assertEqual(meta["done-by"], "adhoc-carry-1796000000102")
+        self.assertNotIn("merged", p["1b"]["meta"])
+        self.assertIn("Text of piece 1b.", self.text())
+        self.assertFalse(p["1c"]["ticked"])
+        self.assertEqual(p["1a"]["meta"]["merged"], "2026-12-01T01:00:00Z")
+        self.assertFalse(self.items()["FF-1"]["ticked"], "one piece is still open")
+        self.assertNotIn("manual", self.items()["FF-1"]["meta"])
+
+    def test_marking_the_last_open_piece_ticks_the_item_and_undoing_that_piece_opens_both_again(self):
+        checklist.mark_done(self.slug, "FF-1", "done one", None, self.root, now=NOW, piece="1b")
+        checklist.mark_done(self.slug, "FF-1", "done two", None, self.root, now=NOW, piece="1c")
+        it = self.items()["FF-1"]
+        self.assertTrue(it["ticked"])
+        self.assertEqual((it["meta"]["manual"], it["meta"]["stepped-by"]), ("true", "1c"))
+        checklist.unmark_done(self.slug, "FF-1", self.root, piece="1b")           # not the piece that completed the step: the item stays as it is
+        self.assertTrue(self.items()["FF-1"]["ticked"])
+        self.assertFalse(self.pieces()["1b"]["ticked"])
+        checklist.unmark_done(self.slug, "FF-1", self.root, piece="1c")
+        it = self.items()["FF-1"]
+        self.assertFalse(it["ticked"])
+        self.assertEqual(sorted(it["meta"]), ["deps"])
+        self.assertEqual(self.text(), PIECES, "marking then undoing both pieces gives back the same file")
+
+    def test_refused_for_pieces_and_nothing_written(self):
+        before = self.text()
+        for piece, reason, words in (("1a", "x", "already done"), ("1z", "x", "no piece"), ("1b", "", "needs a reason")):
+            with self.assertRaises(checklist.ChecklistError) as cm:
+                checklist.mark_done(self.slug, "FF-1", reason, None, self.root, now=NOW, piece=piece)
+            self.assertIn(words, str(cm.exception))
+        for piece in ("1a", "1b", "1z"):                                           # a pipeline tick, an open piece, no such piece
+            with self.assertRaises(checklist.ChecklistError):
+                checklist.unmark_done(self.slug, "FF-1", self.root, piece=piece)
+        self.assertEqual(self.text(), before)
+
+    @unittest.skipIf(appmod is None, "flask is not installed")
+    def test_the_routes_take_a_piece(self):
+        client = appmod.create_app(self.root).test_client()
+        base = f"/api/features/{self.slug}/checklist/FF-1"
+        r = client.post(f"{base}/mark-done", json={"reason": "carried", "ref": "abc1234", "piece": "1b"})
+        self.assertEqual((r.status_code, r.get_json()["piece"], r.get_json()["meta"]["done-by"]), (200, "1b", "abc1234"))
+        self.assertTrue(self.pieces()["1b"]["ticked"])
+        self.assertEqual(client.post(f"{base}/mark-done", json={"reason": "x", "piece": 3}).status_code, 400)
+        self.assertEqual(client.post(f"{base}/mark-done", json={"reason": "x", "piece": "1z"}).status_code, 400)
+        self.assertEqual(client.post(f"{base}/unmark-done", json={"piece": "1b"}).status_code, 200)
+        self.assertFalse(self.pieces()["1b"]["ticked"])
+        self.assertEqual(client.post(f"{base}/unmark-done", json={"piece": "1a"}).status_code, 400)
