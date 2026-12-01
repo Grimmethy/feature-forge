@@ -176,19 +176,28 @@ function checklistAddForm(){return `<form class="nf" id="checklist-add-form"><h3
 <label>Title<input id="item-title" name="title" type="text" required></label>
 <label>Body<textarea id="item-body" name="body"></textarea></label>
 <label>Premium <small>(optional)</small><input id="item-premium" name="premium" type="checkbox"></label>
-<label>Deps <small>(optional)</small><input name="deps"></label>
-<div><button class="primary" type="submit">Add item</button></div>
-<small id="add-item-error" class="warn"></small></form>`}
+<label>Deps <small>(optional, comma or space separated)</small><input name="deps"></label>
+<div><button class="primary" type="submit" id="add-item-submit">Add item</button></div>
+<small id="add-item-error" class="warn"></small>
+<small id="add-item-success" class="ok" style="color:var(--ok)"></small></form>`}
 function wireChecklistAdd(){const f=$('checklist-add-form');if(!f)return;
-  f.onsubmit=async ev=>{ev.preventDefault();const err=$('add-item-error');err.textContent='';
-    const body={title:f.elements.title.value.trim(),body:f.elements.body.value};
-    const deps=f.elements.deps.value.trim();
-    body.premium=!!f.elements.premium.checked;if(deps)body.deps=deps;
+  f.onsubmit=async ev=>{ev.preventDefault();
+    const err=$('add-item-error');const ok=$('add-item-success');err.textContent='';ok.textContent='';
+    const btn=f.querySelector('#add-item-submit');if(btn)btn.disabled=true;
+    const title=f.elements.title.value.trim();
+    const rawDeps=(f.elements.deps.value||'').split(/[,\s]+/).map(s=>s.trim()).filter(Boolean);
+    const body={title, body:f.elements.body.value, premium:!!f.elements.premium.checked};
+    if(rawDeps.length)body.deps=rawDeps;
     try{const r=await fetch(`/api/features/${encodeURIComponent(cur)}/checklist/items`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
       const t=await r.text();
       if(!r.ok){let j=null;try{j=JSON.parse(t)}catch{}err.textContent=(j&&(j.error||j.message))||r.statusText||'Request failed';return}
+      const payload=typeof t==='string'?(()=>{try{return JSON.parse(t)}catch{return null}})():t;
+      const newId=payload&&payload.id;
+      if(newId){ok.textContent=`Added ${newId}`;}
+      f.elements.title.value='';f.elements.body.value='';f.elements.deps.value='';f.elements.premium.checked=false;
       await openFile('checklist.md');
-    }catch(e){err.textContent=e.message||'Network error'}}}
+    }catch(e){err.textContent=e.message||'Network error'}
+    finally{if(btn)btn.disabled=false}}}}
 function checklistHtml(items){
   if(!items.length)return '<p><small>No checklist items yet.</small></p>';
   return items.map(i=>{const m=i.meta||{};
