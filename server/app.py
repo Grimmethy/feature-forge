@@ -19,7 +19,7 @@ import markdown as md
 from flask import Flask, Response, abort, jsonify, request, send_from_directory, stream_with_context
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import checklist, checklist_deps, checkoff, filing, grill, proposals, rank_push, repo_create, status, store, views  # noqa: E402
+from server.core import checklist, checklist_deps, checkoff, filing, grill, proposals, rank_push, repo_create, startup_sync, status, store, views  # noqa: E402
 
 HREF_RE = re.compile(r'href="(?![a-z][a-z0-9+.-]*:|/|#)([^"#]+\.md)"', re.I)
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
@@ -113,7 +113,12 @@ def create_app(root: Path | None = None) -> Flask:
 
     @app.get("/api/health")
     def health():
-        return jsonify({"ok": True})
+        return jsonify({"ok": True})                    # this exact answer is a contract (tests/test_app.py, the dashboard's health probe)
+
+    @app.get("/api/startup-sync")
+    def startup_sync_state():
+        """Whether the once-per-start tick of merged items is still running: {state, startedAt, finishedAt, error} (server/core/startup_sync.py)."""
+        return jsonify(startup_sync.status())
 
     @app.get("/api/features")
     def features():
@@ -487,18 +492,16 @@ app = create_app()
 
 
 def _run_startup_sync():
-    """Tick every feature's merged items once at server start so nothing stays stale."""
-    try:
-        status.sync_all(app.config.get("FEATURE_ROOT"))
-    except Exception:
-        # A broken feature must not crash the server; sync failures are logged, not fatal.
-        import logging
-        logging.getLogger("feature-forge").exception("sync_all on startup failed")
+    """Tick every feature's merged items once at server start so nothing stays stale. Raises on failure: startup_sync.start records and logs it."""
+    status.sync_all(app.config.get("FEATURE_ROOT"))
 
 
 if __name__ == "__main__":
     # Guard against the Flask debug reloader: when werkzeug restarts the process it sets
     # WERKZEUG_RUN_MAIN so only the reloaded process runs the startup side-effect.
+    port = int(os.environ.get("FEATUREFORGE_PORT", "7466"))
     if os.environ.get("WERKZEUG_RUN_MAIN") != "true":
-        _run_startup_sync()
-    app.run(host="127.0.0.1", port=int(os.environ.get("FEATUREFORGE_PORT", "7466")), threaded=True)
+        # LISTEN FIRST: the sync runs in a background thread while the port opens (it used to run before app.run and kept the port closed for minutes).
+        # If another Feature Forge already serves the port, this process must not sync the same files; app.run below then fails to bind and it exits.
+        startup_sync.start(_run_startup_sync, already_serving=startup_sync.port_in_use("127.0.0.1", port))
+    app.run(host="127.0.0.1", port=port, threaded=True)
