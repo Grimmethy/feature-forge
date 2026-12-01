@@ -65,7 +65,18 @@ class RankPushTests(unittest.TestCase):
         empty = self.root.parent / "none"
         got = rank_push.push(empty, NOW)
         self.assertEqual(self.posts, [])
-        self.assertEqual((got["synced"], got["count"], got["error"]), (False, 0, "nothing to send: no feature has a rank"))
+        self.assertEqual((got["synced"], got["count"], got["error"]), (False, 0, "nothing to send: no feature has been placed in the order"))
+
+    def test_only_placed_features_are_sent_a_feature_the_order_does_not_name_has_no_rank(self):
+        store.write_order(self.root, ["banana"])
+        got = rank_push.push(self.root, NOW)
+        self.assertEqual(self.posts[-1][1], {"banana": 1})
+        self.assertEqual((got["synced"], got["count"]), (True, 1))
+        (self.root / store.ORDER_FILE).unlink()
+        self.posts.clear()
+        got = rank_push.push(self.root, NOW)                      # features exist, none is placed: nothing goes out
+        self.assertEqual(self.posts, [])
+        self.assertEqual((got["synced"], got["error"]), (False, "nothing to send: no feature has been placed in the order"))
 
 
 if __name__ == "__main__":

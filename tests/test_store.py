@@ -268,3 +268,19 @@ class SavedOrderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PlacedRanksTests(unittest.TestCase):
+    def test_only_features_named_in_the_saved_order_have_a_rank_and_done_ones_are_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "features"
+            for title in ("Cherry", "Apple", "Banana"):
+                store.create_feature(title, "x", root)
+            self.assertEqual(store.placed_ranks(root), {})                                  # nothing placed: nothing ranked
+            store.write_order(root, ["cherry", "ghost", "apple"])
+            self.assertEqual(store.placed_ranks(root), {"cherry": 1, "apple": 2})          # banana is unplaced; a slug that is no feature is skipped
+            self.assertEqual(store.feature_ranks(root), {"cherry": 1, "apple": 2, "banana": 3})   # the list position still covers everything
+            store.write_file("cherry", "checklist.md", "# Checklist\n\n- [x] FF-1 Only item <!-- deps: -->\n", root)
+            self.assertEqual(store.list_features(root)[0]["status"], "Done")
+            self.assertEqual(store.placed_ranks(root), {"apple": 1})                        # a Done feature has no rank and the ranks close up
+            self.assertEqual(store.placed_ranks(root / "nowhere"), {})
