@@ -21,6 +21,12 @@ One item per tick. Modes: off, dry-run (the default: only the ledger says what i
 <features root>/.manager-ledger.jsonl BEFORE it is acted on; the same decision for the same task is not repeated within 24 hours, so
 a stuck item cannot spin it. A marker file <features root>/.manager-disabled turns it off. Deadlines are proposed only once at least
 10 merged items have timing rows (twice the median minutes). Nothing here polls: tick() is called by an event wake-up.
+
+Per-outcome mode resolution (see effective_mode()): each outcome may be overridden by FEATUREFORGE_MANAGER_<OUTCOME> (outcome uppercased,
+hyphens -> underscores). Defaults: bump -> dry-run (everything else follows FEATUREFORGE_MANAGER_MODE). Resolution order: per-outcome env
+var wins; else per-outcome default; else global mode. Global 'off' forces all outcomes to 'off'. Per-outcome may only reduce activity vs.
+the global mode (severity: off < dry-run < on). The --tick JSON output carries a 'modes' field: a dict mapping every OUTCOME to its
+effective mode under the current env, so operators can see what would happen without acting.
 """
 from __future__ import annotations
 
@@ -311,6 +317,13 @@ def candidates(root: Path | None = None) -> list[dict]:
     return sorted(out, key=lambda c: (c["filed"] is None, c["filed"] or datetime.max.replace(tzinfo=timezone.utc)))
 
 
+def _modes_map(env: dict | os._Environ | None = None) -> dict[str, str]:
+    """The effective mode for every outcome under `env` (defaults to os.environ). Used by --tick to surface what each outcome would do."""
+    if env is None:
+        env = os.environ
+    return {outcome: effective_mode(outcome, env) for outcome in OUTCOMES}
+
+
 def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | None = None, decider=None) -> dict:
     """One decision for one item. Returns {'result': 'idle'|'off'|'handled', ...}.
 
@@ -322,13 +335,13 @@ def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | 
     """
     now = now or datetime.now(timezone.utc)
     global_m = run_mode or mode()
+    env = dict(os.environ)
+    env["FEATUREFORGE_MANAGER_MODE"] = global_m
     if global_m == "off" or (_root(root) / ".manager-disabled").exists():
-        return {"result": "off"}
+        return {"result": "off", "modes": _modes_map(env)}
     decider = decider or decide
     seen = _recent(root, now)
     deadline = deadline_minutes(root)
-    env = dict(os.environ)
-    env["FEATUREFORGE_MANAGER_MODE"] = global_m
     for c in candidates(root):
         age = (now - c["filed"]).total_seconds() / 60 if c["filed"] else None
         d = decider(c["label"], c["record"], age, c["meta"], deadline, gather_facts(c["slug"], c["item"], c["task"], c["label"], root))
@@ -349,8 +362,8 @@ def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | 
             except (store.StoreError, filing.FilingError, checklist.ChecklistError, manager_ledger.LedgerError, KeyError) as e:
                 done = f"error: {e}"                                              # on record, and not retried for DEDUP_HOURS
         _append(root, dict(row, kind="result", at=now.isoformat(), done=done))
-        return dict(row, result="handled", done=done)
-    return {"result": "idle"}
+        return dict(row, result="handled", done=done, modes=_modes_map(env))
+    return {"result": "idle", "modes": _modes_map(env)}
 
 
 DRAIN_MAX = 50

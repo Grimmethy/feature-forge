@@ -188,9 +188,14 @@ class TickTests(Base):
         self.assertEqual(self.ledger()[-1]["kind"], "result")
 
     def test_off_mode_and_the_marker_file_stop_everything(self):
-        self.assertEqual(self.tick("off"), {"result": "off"})
+        r = self.tick("off")
+        self.assertEqual(r["result"], "off")
+        self.assertEqual(set(r["modes"]), set(manager.OUTCOMES))
+        self.assertTrue(all(v == "off" for v in r["modes"].values()))
         (self.root / ".manager-disabled").write_text("")
-        self.assertEqual(self.tick("on"), {"result": "off"})
+        r = self.tick("on")
+        self.assertEqual(r["result"], "off")
+        self.assertEqual(set(r["modes"]), set(manager.OUTCOMES))
         self.assertEqual(self.ledger(), [])
 
     def test_the_mode_comes_from_the_environment_and_unknown_values_fall_back_to_dry_run(self):
