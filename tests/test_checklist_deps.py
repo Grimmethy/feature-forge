@@ -20,8 +20,13 @@ class NormalizeDepsTests(unittest.TestCase):
     def test_a_list_keeps_its_text_entries_stripped(self):
         self.assertEqual(normalize_deps([" FF-1 ", "FF-2"]), ["FF-1", "FF-2"])
 
-    def test_any_other_type_or_a_non_text_entry_is_refused(self):
-        for value in (5, {"a": 1}, ("FF-1",), ["FF-1", 7], [None], True):
+    def test_list_entries_are_stringified_and_deduped(self):
+        self.assertEqual(normalize_deps(["FF-1", 7]), ["FF-1", "7"])
+        self.assertEqual(normalize_deps([None]), ["None"])
+        self.assertEqual(normalize_deps(["FF-1", 7, None, " FF-1 "]), ["FF-1", "7", "None"])
+
+    def test_any_other_top_level_type_is_refused(self):
+        for value in (5, {"a": 1}, ("FF-1",), True):
             with self.assertRaises(ValueError, msg=repr(value)):
                 normalize_deps(value)
 
