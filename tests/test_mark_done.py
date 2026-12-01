@@ -150,8 +150,9 @@ class MarkPieceTests(Base):
         it = self.items()["FF-1"]
         self.assertTrue(it["ticked"])
         self.assertEqual((it["meta"]["manual"], it["meta"]["stepped-by"]), ("true", "1c"))
-        checklist.unmark_done(self.slug, "FF-1", self.root, piece="1b")           # not the piece that completed the step: the item stays as it is
-        self.assertTrue(self.items()["FF-1"]["ticked"])
+        checklist.unmark_done(self.slug, "FF-1", self.root, piece="1b")           # one piece is open again, so the step is too
+        self.assertFalse(self.items()["FF-1"]["ticked"])
+        self.assertEqual(sorted(self.items()["FF-1"]["meta"]), ["deps"])
         self.assertFalse(self.pieces()["1b"]["ticked"])
         checklist.unmark_done(self.slug, "FF-1", self.root, piece="1c")
         it = self.items()["FF-1"]
@@ -182,3 +183,22 @@ class MarkPieceTests(Base):
         self.assertEqual(client.post(f"{base}/unmark-done", json={"piece": "1b"}).status_code, 200)
         self.assertFalse(self.pieces()["1b"]["ticked"])
         self.assertEqual(client.post(f"{base}/unmark-done", json={"piece": "1a"}).status_code, 400)
+
+
+class StepUndoTests(Base):
+    def test_undoing_a_piece_reopens_a_step_the_sync_ticked_by_hand_marks_but_never_one_with_a_merge_time_or_its_own_mark(self):
+        text = ("# Checklist: Thing\n\n"
+                "- [x] FF-1 Ticked by the sync because its pieces were hand marked <!-- deps: manual: true -->\n"
+                "  - [x] 1a Only <!-- manual: true marked: 2026-12-01T06:00:00Z superseded: done outside -->\n"
+                "- [x] FF-2 Older hand tick with a merge reference <!-- deps: manual: true merged: abc1234 -->\n"
+                "  - [x] 2a Hand marked later <!-- manual: true marked: 2026-12-01T06:00:00Z superseded: x -->\n"
+                "- [x] FF-3 Marked itself <!-- deps: manual: true marked: 2026-12-01T06:00:00Z superseded: whole step done -->\n"
+                "  - [x] 3a Hand marked <!-- manual: true marked: 2026-12-01T06:00:00Z superseded: x -->\n")
+        store.write_file(self.slug, "checklist.md", text, self.root)
+        for item, piece in (("FF-1", "1a"), ("FF-2", "2a"), ("FF-3", "3a")):
+            checklist.unmark_done(self.slug, item, self.root, piece=piece)
+        it = self.items()
+        self.assertFalse(it["FF-1"]["ticked"])
+        self.assertNotIn("manual", it["FF-1"]["meta"])
+        self.assertTrue(it["FF-2"]["ticked"], "a step with a merge time stays")
+        self.assertTrue(it["FF-3"]["ticked"], "a step with its own hand mark stays")

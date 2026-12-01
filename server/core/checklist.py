@@ -592,7 +592,7 @@ def mark_done(slug: str, item_id: str, reason, ref=None, root: Path | None = Non
 def unmark_done(slug: str, item_id: str, root: Path | None = None, piece: str | None = None) -> dict:
     """Undo a mark_done on an item or on one sub-piece: the tick and its tags are removed and it is open again. Only something this control ticked
     (it carries 'marked:') can be undone; a tick the pipeline wrote, or an older hand tick without that tag, is refused. Undoing the piece that
-    completed its item ('stepped-by') opens the item again as well."""
+    of an item that was ticked only because all its pieces were opens the item again as well."""
     entries, it = _find_item(slug, item_id, root)
     piece_id = str(piece or "").strip()
     target = _piece_of(it, piece_id) if piece_id else it
@@ -600,7 +600,10 @@ def unmark_done(slug: str, item_id: str, root: Path | None = None, piece: str | 
         raise ChecklistError(f"{item_id + ('/' + piece_id if piece_id else '')} was not marked done by hand here, so there is nothing to undo")
     if piece_id:
         update_piece(it, piece_id, None, ticked=False, drop=MARK_KEYS)
-        if it["ticked"] and it["meta"].get("stepped-by") == piece_id:
+        # The step was ticked only because every piece was (by this control: 'stepped-by'; or by the status sync: 'manual: true' with no merge
+        # time and no mark of its own). One piece is open again, so the step is too. A step with a merge time or its own hand mark is left alone.
+        by_pieces = it["meta"].get("manual") == "true" and not it["meta"].get("merged") and not it["meta"].get("marked")
+        if it["ticked"] and by_pieces:
             it["ticked"] = False
             it["meta"].pop("manual", None)
             it["meta"].pop("stepped-by", None)

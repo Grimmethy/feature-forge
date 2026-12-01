@@ -223,3 +223,48 @@ class ExactLookupTests(Base):
         self.assertEqual(calls, [])
         status.find_task(str(self.pipe), "adhoc-nowhere-1796000000888")
         self.assertEqual(calls, ["adhoc-nowhere-1796000000888"], "the default lookup keeps its fallback")
+
+
+class StepCatchUpTests(Base):
+    """A step whose pieces are all ticked is ticked on ANY sync, not only in the run that ticked its last piece."""
+
+    STEPS = """# Checklist: Thing
+
+- [ ] FF-1 Step, every piece merged earlier <!-- premium: true deps: -->
+  - [x] 1a First <!-- task: adhoc-s-one-1796000000301 merged: 2026-11-30T10:00:00Z -->
+  - [x] 1b Second <!-- task: adhoc-s-two-1796000000302 merged: 2026-11-30T12:30:00Z -->
+- [ ] FF-2 Step, one piece open <!-- deps: -->
+  - [x] 2a First <!-- task: adhoc-s-three-1796000000303 merged: 2026-11-30T10:00:00Z -->
+  - [ ] 2b Second
+- [ ] FF-3 Step, pieces ticked by hand <!-- deps: -->
+  - [x] 3a Only <!-- manual: true superseded: done outside marked: 2026-12-01T06:00:00Z -->
+- [ ] FF-4 Plain open item <!-- deps: -->
+- [x] FF-5 Step already ticked <!-- merged: 2026-11-29T00:00:00Z deps: -->
+  - [x] 5a Only <!-- merged: 2026-11-29T00:00:00Z -->
+"""
+
+    def setUp(self):
+        super().setUp()
+        store.write_file(self.slug, "checklist.md", self.STEPS, self.root)
+        for tid in ("adhoc-s-one-1796000000301", "adhoc-s-two-1796000000302", "adhoc-s-three-1796000000303"):
+            self.put("done", tid, {"id": tid, "status": "done", "mergedAt": "2026-11-30T10:00:00+00:00"})
+
+    def test_a_step_with_every_piece_already_ticked_is_ticked_with_the_newest_piece_time(self):
+        r = status.sync(self.slug, self.root)
+        self.assertEqual(sorted(r["ticked"]), ["FF-1", "FF-3"])
+        it = self.items()
+        self.assertTrue(it["FF-1"]["ticked"])
+        self.assertEqual(it["FF-1"]["meta"]["merged"], "2026-11-30T12:30:00Z")
+        self.assertNotIn("manual", it["FF-1"]["meta"])
+        self.assertTrue(it["FF-3"]["ticked"])
+        self.assertEqual(it["FF-3"]["meta"].get("manual"), "true", "a step finished by hand marks is a hand tick, with no merge time")
+        self.assertNotIn("merged", it["FF-3"]["meta"])
+        self.assertFalse(it["FF-2"]["ticked"])
+        self.assertFalse(it["FF-4"]["ticked"])
+        self.assertEqual(it["FF-5"]["meta"]["merged"], "2026-11-29T00:00:00Z", "a step that is already ticked is not touched")
+        self.assertEqual(status.sync(self.slug, self.root)["ticked"], [], "a second sync ticks nothing more")
+
+    def test_dry_run_reports_the_step_and_writes_nothing(self):
+        before = self.text()
+        self.assertEqual(sorted(status.sync(self.slug, self.root, dry_run=True)["ticked"]), ["FF-1", "FF-3"])
+        self.assertEqual(self.text(), before)
