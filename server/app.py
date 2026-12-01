@@ -328,6 +328,23 @@ def create_app(root: Path | None = None) -> Flask:
             deps = checklist_deps.normalize_deps(body.get("deps"))        # the form sends text ("FF-1, FF-3"), API callers a list
         except ValueError as e:
             return jsonify({"error": str(e)}), 400
+        # Validate deps against existing item IDs BEFORE writing to avoid 500
+        try:
+            text = store.read_file(slug, "checklist.md", froot())
+            entries = checklist.parse(text)
+            known_ids = {i["id"] for i in checklist.items(entries) if i.get("id")}
+        except store.StoreError:
+            known_ids = set()
+        unknown = checklist_deps.validate_deps(deps, known_ids)
+        if unknown:
+            return jsonify({"error": f"unknown dependencies: {', '.join(unknown)}"}), 400
+        # Reject self-dependency by computing what the new id would be
+        try:
+            proposed_id = checklist.next_free_id(checklist.items(checklist.parse(store.read_file(slug, "checklist.md", froot()))))
+            if any(d == proposed_id for d in deps):
+                return jsonify({"error": "an item cannot depend on itself"}), 400
+        except store.StoreError:
+            pass  # no checklist yet, self-dep not possible
         try:
             new_id = checklist.add_item(slug=slug, title=title.strip(), body=str(body.get("body", "")),
                                   premium=premium, deps=deps, root=froot())
