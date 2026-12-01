@@ -197,7 +197,7 @@ function wireChecklistAdd(){const f=$('checklist-add-form');if(!f)return;
       f.elements.title.value='';f.elements.body.value='';f.elements.deps.value='';f.elements.premium.checked=false;
       await openFile('checklist.md');
     }catch(e){err.textContent=e.message||'Network error'}
-    finally{if(btn)btn.disabled=false}}}}
+    finally{if(btn)btn.disabled=false}}}
 function checklistHtml(items){
   if(!items.length)return '<p><small>No checklist items yet.</small></p>';
   return items.map(i=>{const m=i.meta||{};
