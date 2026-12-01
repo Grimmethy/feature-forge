@@ -19,7 +19,7 @@ import markdown as md
 from flask import Flask, Response, abort, jsonify, request, send_from_directory, stream_with_context
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import checklist, checklist_deps, filing, grill, proposals, repo_create, status, store, views  # noqa: E402
+from server.core import checklist, checklist_deps, filing, grill, proposals, rank_push, repo_create, status, store, views  # noqa: E402
 
 HREF_RE = re.compile(r'href="(?![a-z][a-z0-9+.-]*:|/|#)([^"#]+\.md)"', re.I)
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
@@ -232,6 +232,34 @@ def create_app(root: Path | None = None) -> Flask:
         if not isinstance(body.get("value"), bool):
             return jsonify({"error": "value must be true or false"}), 400
         return jsonify(filing.set_flag(slug, item_id, str(body.get("flag")), body["value"], froot()))
+
+    @app.get("/api/features/order")
+    def features_order_get():
+        """The saved order (slugs, top first), each placed feature's rank, and the result of the last push to Agent Manager."""
+        return jsonify({"order": store.read_order(froot()), "ranks": store.placed_ranks(froot()), "rankSync": rank_push.state(froot())})
+
+    @app.post("/api/features/order")
+    def features_order_post():
+        """Save the owner's order: {"order": [slug, ...]}, top priority first. It REPLACES the saved order; a feature left out is unplaced (no rank).
+        Refused, with nothing saved: not a list, an entry that is not text, a repeat, or a slug that is not a feature. After a save the ranks are pushed to
+        Agent Manager; a push that fails is only recorded (rankSync), it never undoes or blocks the save."""
+        order = (request.get_json(silent=True) or {}).get("order")
+        if not isinstance(order, list) or not all(isinstance(s, str) and s for s in order):
+            return jsonify({"error": "order must be a list of feature slugs"}), 400
+        if len(set(order)) != len(order):
+            return jsonify({"error": "order names a feature twice"}), 400
+        known = {row["slug"] for row in store.list_features(froot())}
+        unknown = [s for s in order if s not in known]
+        if unknown:
+            return jsonify({"error": f"no such feature: {unknown[0]}"}), 400
+        store.write_order(froot(), order)
+        sync = rank_push.push(froot())
+        return jsonify({"order": store.read_order(froot()), "ranks": store.placed_ranks(froot()), "rankSync": sync, "features": store.list_features(froot())})
+
+    @app.post("/api/features/order/push")
+    def features_order_push():
+        """Retry now: send the saved order's ranks to Agent Manager again and answer the recorded result."""
+        return jsonify({"rankSync": rank_push.push(froot())})
 
     @app.post("/api/features/<slug>/checklist/preview")
     def checklist_preview(slug):

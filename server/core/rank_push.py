@@ -1,11 +1,12 @@
 """Send the owner's feature order to Agent Manager: POST {slug: rank} to the dashboard's /api/feature-rank. Standard library only.
 
-The map is store.feature_ranks(): every feature that is not Done, 1 = top. Agent Manager replaces its whole map with it and the lanes read it at
+The map is store.placed_ranks(): the features the owner placed in the saved order that are not Done, 1 = top (a feature nobody placed is not sent, so
+it stays unranked in the pipeline). Agent Manager replaces its whole map with it and the lanes read it at
 claim time, so a task needs only its featureSlug (filing.py stamps it). The result of the last push is kept in <features root>/.rank-sync.json:
 {synced, at, count, error}. A push that fails is recorded there and never raises: saving an order must not depend on the dashboard being up.
 
 It is a function for an event: the caller is the reorder route (the order was saved), a retry click, or the server start. No timer, no loop.
-Not sent: an empty map (no feature is ranked yet; Agent Manager refuses an empty map), recorded as synced false with that reason.
+Not sent: an empty map (no feature is placed yet; Agent Manager refuses an empty map), recorded as synced false with that reason.
 """
 import json
 import os
@@ -54,9 +55,9 @@ def _save(root: Path | None, row: dict) -> dict:
 def push(root: Path | None = None, now: datetime | None = None) -> dict:
     """Send the current ranks once and record the result. Returns the recorded state; never raises for a refused or failed push."""
     at = (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    ranks = store.feature_ranks(root)
+    ranks = store.placed_ranks(root)
     if not ranks:
-        return _save(root, {"synced": False, "at": at, "count": 0, "error": "nothing to send: no feature has a rank"})
+        return _save(root, {"synced": False, "at": at, "count": 0, "error": "nothing to send: no feature has been placed in the order"})
     try:
         filing._post(ROUTE, ranks)
     except filing.FilingError as e:
