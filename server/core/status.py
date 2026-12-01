@@ -26,9 +26,11 @@ QUEUE_STATES = ("adhoc", "pending", "drafting", "review", "approved", "blocked",
                 "coordinating", "done")
 
 
-def find_task(pipeline_dir: str, task_id: str) -> tuple[str | None, dict | None]:
+def find_task(pipeline_dir: str, task_id: str, exact: bool = False) -> tuple[str | None, dict | None]:
     """The queue state and record of a task, or (None, None). Looks in every live state, then the done archives.
-    Falls back to resolve_task.resolveTaskId if exact lookup fails."""
+    Falls back to resolve_task.resolveTaskId if exact lookup fails, unless `exact` is set: the fallback reads every record of the pipeline (seconds per
+    project) and may return a DIFFERENT task (a prefix or title match), which is right for a truncated id stored on a checklist line and wrong for an
+    id read out of an archive reason (a misspelled id there must find nothing)."""
     q = Path(pipeline_dir) / "queue"
     spots = [(s, q / s / f"{task_id}.json") for s in QUEUE_STATES if s != "drafting"]
     spots += [("archived", p) for p in (q / "done" / "_archived_no_action" / f"{task_id}.json",)]
@@ -45,6 +47,9 @@ def find_task(pipeline_dir: str, task_id: str) -> tuple[str | None, dict | None]
             except (OSError, ValueError):
                 return state, {}
     
+    if exact:
+        return None, None
+
     # Fallback: try to resolve the task ID (handles truncated/partial IDs)
     from . import resolve_task
     resolved = resolve_task.resolveTaskId(pipeline_dir, task_id)
@@ -55,7 +60,7 @@ def find_task(pipeline_dir: str, task_id: str) -> tuple[str | None, dict | None]
     return None, None
 
 
-def _find_in_projects(projects: list[dict], preferred: str | None, task_id: str, stamp: str | None = None):
+def _find_in_projects(projects: list[dict], preferred: str | None, task_id: str, stamp: str | None = None, exact: bool = False):
     """(state, record, project) for the first project holding the task, trying the one labelled `stamp` first (if registered), then `preferred`, then the rest; else (None, None, None)."""
     ordered: list[dict] = []
     if stamp:
@@ -70,7 +75,7 @@ def _find_in_projects(projects: list[dict], preferred: str | None, task_id: str,
     for project in ordered:
         if isinstance(project, tuple):
             continue
-        state, rec = find_task(project["pipelineDir"], task_id)
+        state, rec = find_task(project["pipelineDir"], task_id, exact=exact)
         if state is not None:
             return state, rec, project
     return None, None, None
@@ -236,7 +241,7 @@ def _replacement(rec: dict, own_id: str, projects: list[dict], preferred: str | 
     for tid in list(replaced_ids(rec, own_id)) + [t for t in extra_ids if t != own_id]:
         if tid in found:
             continue
-        state, r, project = _find_in_projects(projects, preferred, tid)
+        state, r, project = _find_in_projects(projects, preferred, tid, exact=True)   # exact only: see find_task
         if state is None:
             continue
         found.append(tid)
