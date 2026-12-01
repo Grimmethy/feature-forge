@@ -548,36 +548,68 @@ def _find_item(slug: str, item_id: str, root: Path | None):
     raise ChecklistError(f"no such item {item_id}")
 
 
-def mark_done(slug: str, item_id: str, reason, ref=None, root: Path | None = None, now: str | None = None) -> dict:
-    """Tick an open item by hand with a reason (required) and, optionally, the task id or commit that did the work. Returns the item's new tags.
-    Refused: an item that is already ticked, an empty or unusable reason (the same rules as a supersede), a ref that is not one plain token."""
+def _piece_of(it: dict, piece_id: str) -> dict:
+    for p in pieces(it):
+        if p["id"] == piece_id:
+            return p
+    raise ChecklistError(f"item {it['id']} has no piece {piece_id!r}")
+
+
+def mark_done(slug: str, item_id: str, reason, ref=None, root: Path | None = None, now: str | None = None, piece: str | None = None) -> dict:
+    """Tick an open item, or ONE open sub-piece of it (`piece`, e.g. '1b'), by hand with a reason (required) and, optionally, the task id or commit
+    that did the work. Returns the new tags of what was ticked. A piece keeps its own task tag. When the piece was the item's last open one, the item
+    is ticked too, tagged 'stepped-by: <piece>' so undoing that piece opens the item again.
+    Refused: something already ticked, an empty or unusable reason (the same rules as a supersede), a ref that is not one plain token."""
     entries, it = _find_item(slug, item_id, root)
-    if it["ticked"]:
-        raise ChecklistError(f"{item_id} is already done")
+    piece_id = str(piece or "").strip()
+    target = _piece_of(it, piece_id) if piece_id else it
+    if target["ticked"]:
+        raise ChecklistError(f"{item_id + ('/' + piece_id if piece_id else '')} is already done")
     clean = _clean_reason(reason)
     ref_text = str(ref or "").strip()
     if ref_text and not _REF_RE.match(ref_text):
         raise ChecklistError("the task id or commit must be one word of letters, digits, dots, dashes and underscores (4 to 200 characters)")
-    it["ticked"] = True
-    it["meta"]["manual"] = "true"
-    it["meta"]["superseded"] = clean
-    it["meta"]["marked"] = now or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    stamp = now or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    tags = {"manual": "true", "superseded": clean, "marked": stamp}
     if ref_text:
-        it["meta"]["done-by"] = ref_text
+        tags["done-by"] = ref_text
+    if piece_id:
+        update_piece(it, piece_id, tags, ticked=True)
+        if not it["ticked"] and all(p["ticked"] for p in pieces(it)):
+            it["ticked"] = True
+            it["meta"]["manual"] = "true"
+            it["meta"]["stepped-by"] = piece_id
+        out = dict(_piece_of(it, piece_id)["meta"])
+    else:
+        it["ticked"] = True
+        it["meta"].update(tags)
+        out = dict(it["meta"])
     it["dirty"] = True
     store.write_file(slug, "checklist.md", render(entries), root)
-    return dict(it["meta"])
+    return out
 
 
-def unmark_done(slug: str, item_id: str, root: Path | None = None) -> dict:
-    """Undo a mark_done: the tick and its tags are removed and the item is open again. Only an item this control ticked (it carries 'marked:') can be
-    undone; a tick the pipeline wrote, or an older hand tick without that tag, is refused."""
+def unmark_done(slug: str, item_id: str, root: Path | None = None, piece: str | None = None) -> dict:
+    """Undo a mark_done on an item or on one sub-piece: the tick and its tags are removed and it is open again. Only something this control ticked
+    (it carries 'marked:') can be undone; a tick the pipeline wrote, or an older hand tick without that tag, is refused. Undoing the piece that
+    completed its item ('stepped-by') opens the item again as well."""
     entries, it = _find_item(slug, item_id, root)
-    if not (it["ticked"] and it["meta"].get("manual") == "true" and it["meta"].get("marked")):
-        raise ChecklistError(f"{item_id} was not marked done by hand here, so there is nothing to undo")
-    it["ticked"] = False
-    for key in MARK_KEYS:
-        it["meta"].pop(key, None)
+    piece_id = str(piece or "").strip()
+    target = _piece_of(it, piece_id) if piece_id else it
+    if not (target["ticked"] and target["meta"].get("manual") == "true" and target["meta"].get("marked")):
+        raise ChecklistError(f"{item_id + ('/' + piece_id if piece_id else '')} was not marked done by hand here, so there is nothing to undo")
+    if piece_id:
+        update_piece(it, piece_id, None, ticked=False, drop=MARK_KEYS)
+        if it["ticked"] and it["meta"].get("stepped-by") == piece_id:
+            it["ticked"] = False
+            it["meta"].pop("manual", None)
+            it["meta"].pop("stepped-by", None)
+        out = dict(_piece_of(it, piece_id)["meta"])
+    else:
+        it["ticked"] = False
+        for key in MARK_KEYS:
+            it["meta"].pop(key, None)
+        out = dict(it["meta"])
     it["dirty"] = True
     store.write_file(slug, "checklist.md", render(entries), root)
-    return dict(it["meta"])
+    return out
