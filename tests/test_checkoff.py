@@ -194,3 +194,32 @@ class SweepRouteTests(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExactLookupTests(Base):
+    """A task id read from an archive reason is looked up EXACTLY: the truncated-id resolver is slow (it reads every record of every project: opening
+    one feature took 9.5 s on 2026-12-01 because one reason held a misspelled id) and may return a different task."""
+
+    def test_a_misspelled_id_in_a_reason_finds_nothing_even_when_a_real_merged_task_has_it_as_a_prefix(self):
+        near = "adhoc-carried-by-hand-misspelled-1796000000999"              # the id FF-3's reason names; no such record
+        self.put("done", near + "0-longer", {"id": near + "0-longer", "status": "done", "mergedAt": "2026-12-01T02:00:00+00:00", "title": near})
+        r = status.sync(self.slug, self.root)
+        self.assertNotIn("FF-3", r["ticked"])
+        self.assertEqual(r["states"]["FF-3"]["state"], status.LOST_WORK)
+
+    def test_the_resolver_is_never_called_for_replacing_ids_but_still_is_for_an_items_own_truncated_id(self):
+        from server.core import resolve_task
+        calls = []
+        real = resolve_task.resolveTaskId
+
+        def spy(pipeline_dir, stored_id):
+            calls.append(stored_id)
+            return real(pipeline_dir, stored_id)
+        resolve_task.resolveTaskId = spy
+        self.addCleanup(lambda: setattr(resolve_task, "resolveTaskId", real))
+        status.sync(self.slug, self.root)
+        self.assertEqual(calls, [], "every item's own id is found exactly and no replacing id goes to the resolver")
+        self.assertEqual(status.find_task(str(self.pipe), "adhoc-nowhere-1796000000888", exact=True), (None, None))
+        self.assertEqual(calls, [])
+        status.find_task(str(self.pipe), "adhoc-nowhere-1796000000888")
+        self.assertEqual(calls, ["adhoc-nowhere-1796000000888"], "the default lookup keeps its fallback")
