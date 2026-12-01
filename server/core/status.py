@@ -5,6 +5,10 @@ wake-ups); it only READS the target project's queue folders and writes the check
 item ('merged: <time>', 'took: <minutes>') and appends one row to <features root>/.timing.jsonl so later deadline suggestions have
 real numbers. A hand-ticked item is never touched; an item whose task is not found is reported as 'missing', never ticked.
 
+Done by another task (2026-12-01): an item whose task was archived because another task did the work used to stay open for ever. When the archived
+record's archive reason names the task(s) that replaced it and ALL of them have merged, the item ticks with 'done-by: <ids>'; when only some have, it
+stays open and says 'replaced: n of m parts merged'. server/core/checkoff.py is the one sweep over every feature that applies this on demand.
+
 A task that finished with nothing to merge (terminalDisposition 'noop') ticks as 'no change needed'. A hub parent (archived or
 coordinating, with subTasks) ticks only when every one of its pieces is finished; its state names the hub and the pieces done.
 """
@@ -204,7 +208,51 @@ def _classify(state: str, rec: dict, pipeline: str):
     return state, state, None, state
 
 
-def sync(slug: str, root: Path | None = None) -> dict:
+# A task id as the pipeline writes it: an adhoc task (adhoc-<words>-<13 digits>) or a hub piece (HUB0123-02-<words>).
+TASK_ID_RE = re.compile(r"\b(adhoc-[a-z0-9][a-z0-9-]*-\d{13}|HUB\d{3,}-\d{2}[a-z0-9-]*)\b")
+REPLACED = "replaced"
+
+
+def replaced_ids(rec: dict, own_id: str) -> list[str]:
+    """The task ids an archived record's archive reason names (manualArchive.reason: 'replaced by <task id> ...'), in order, without repeats and
+    without the record's own id. [] when the record was not archived by hand or its reason names no task id. Only ids are read: no words are guessed."""
+    manual = rec.get("manualArchive") if isinstance(rec.get("manualArchive"), dict) else None
+    if not manual:
+        return []
+    out: list[str] = []
+    for tid in TASK_ID_RE.findall(str(manual.get("reason") or "")):
+        if tid != own_id and tid not in out:
+            out.append(tid)
+    return out
+
+
+def _replacement(rec: dict, own_id: str, projects: list[dict], preferred: str | None, extra_ids=()):
+    """What the tasks that REPLACED an archived task say, or None when no replacing task can be found.
+
+    The link is the archive reason (replaced_ids) plus `extra_ids` (the sweep adds merged tasks whose own text says they replace this one). An id that
+    is in no registered project is ignored: a misspelled id must not tick anything. Returned: {'ids', 'done', 'open', 'stamp'} where done/open are
+    the replacing ids that have / have not finished (merged, or a hub with every piece done) and stamp is the newest finish time when ALL are done."""
+    found, done, open_, stamps = [], [], [], []
+    for tid in list(replaced_ids(rec, own_id)) + [t for t in extra_ids if t != own_id]:
+        if tid in found:
+            continue
+        state, r, project = _find_in_projects(projects, preferred, tid)
+        if state is None:
+            continue
+        found.append(tid)
+        _label, _reason, stamp, category = _classify(state, r or {}, project["pipelineDir"])
+        if stamp is not None and category in ("merged", "hub"):
+            done.append(tid)
+            stamps.append(stamp)
+        else:
+            open_.append(tid)
+    if not found:
+        return None
+    real = [s for s in stamps if s != "noop"]            # a hub whose pieces all finished without a merge time stamps 'noop'
+    return {"ids": found, "done": done, "open": open_, "stamp": (max(real) if real else "noop") if stamps and not open_ else None}
+
+
+def sync(slug: str, root: Path | None = None, dry_run: bool = False, replaced_index: dict | None = None) -> dict:
     """Tick finished items and pieces and report every filed task's state:
     {'ticked': [keys], 'states': {key: {'state', 'status', 'reason'}}, 'ticked_by_reason': {category: count}}.
     A key is an item id ('FF-4') or a piece ('FF-4/4c'). A step whose pieces are all done after this run is ticked too.
@@ -239,7 +287,23 @@ def sync(slug: str, root: Path | None = None) -> dict:
             continue
         status = str((rec or {}).get("status", ""))
         label, reason, tick_stamp, category = _classify(state, rec or {}, project["pipelineDir"])
+        # Done by ANOTHER task: this task was archived and its archive reason names the task(s) that replaced it, or (sweep only) a merged task says
+        # in its own text that it replaces this one. Every replacing task finished -> the item ticks, tagged 'done-by: <ids>'. Some finished ->
+        # it stays open and says how many. A reason that names no task that exists changes nothing (it stays lost work, for a person to decide).
+        repl = None
+        if tick_stamp is None:
+            repl = _replacement(rec or {}, meta["task"], projects, preferred, (replaced_index or {}).get(meta["task"], ()))
+        if repl is not None:
+            category = REPLACED
+            if repl["stamp"] is not None:
+                label, tick_stamp = "done by another task", repl["stamp"]
+                reason = "done by %s (merged)" % ", ".join(repl["ids"])
+            else:
+                label = "replaced: %d of %d parts merged" % (len(repl["done"]), len(repl["ids"]))
+                reason = "%s; not merged yet: %s" % (label, ", ".join(repl["open"]))
         out["states"][key] = {"state": label, "status": status, "reason": reason}
+        if repl is not None:
+            out["states"][key]["replacedBy"] = repl["ids"]
         if category == "lost work":
             out["states"][key]["lost"] = _lost_work(state, rec or {}, project["pipelineDir"])
         if (piece["ticked"] if piece else it["ticked"]) or tick_stamp is None:
@@ -251,12 +315,15 @@ def sync(slug: str, root: Path | None = None) -> dict:
             minutes = max(0, round((mt - ft).total_seconds() / 60)) if mt and ft else None
         took = {"took": str(minutes)} if minutes is not None else {}
         if piece:
-            checklist.update_piece(it, piece["id"], dict({"merged": tick_stamp}, **took), ticked=True)
-            if category == "merged":
+            done_by = {"done-by": ",".join(repl["ids"])} if repl is not None else {}
+            checklist.update_piece(it, piece["id"], dict({"merged": tick_stamp}, **took, **done_by), ticked=True)
+            if category in ("merged", REPLACED):
                 finished.setdefault(it["id"], []).append(tick_stamp)
         else:
             it["ticked"] = True
             it["meta"]["merged"] = tick_stamp
+            if repl is not None:
+                it["meta"]["done-by"] = ",".join(repl["ids"])
             if minutes is not None:
                 it["meta"]["took"] = str(minutes)
             it["dirty"] = True
@@ -273,7 +340,7 @@ def sync(slug: str, root: Path | None = None) -> dict:
             it["meta"]["merged"] = max(finished[it["id"]])
             it["dirty"] = True
             out["ticked"].append(it["id"])
-    if out["ticked"]:
+    if out["ticked"] and not dry_run:                    # dry_run (the sweep's preview): report what would tick, write nothing
         store.write_file(slug, "checklist.md", checklist.render(entries), root)
         log = (Path(root) if root is not None else store.DEFAULT_ROOT) / ".timing.jsonl"
         with log.open("a", encoding="utf-8") as f:

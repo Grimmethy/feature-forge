@@ -19,7 +19,7 @@ import markdown as md
 from flask import Flask, Response, abort, jsonify, request, send_from_directory, stream_with_context
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import checklist, checklist_deps, filing, grill, proposals, rank_push, repo_create, status, store, views  # noqa: E402
+from server.core import checklist, checklist_deps, checkoff, filing, grill, proposals, rank_push, repo_create, status, store, views  # noqa: E402
 
 HREF_RE = re.compile(r'href="(?![a-z][a-z0-9+.-]*:|/|#)([^"#]+\.md)"', re.I)
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
@@ -232,6 +232,16 @@ def create_app(root: Path | None = None) -> Flask:
         if not isinstance(body.get("value"), bool):
             return jsonify({"error": "value must be true or false"}), 400
         return jsonify(filing.set_flag(slug, item_id, str(body.get("flag")), body["value"], froot()))
+
+    @app.post("/api/features/sweep")
+    def features_sweep():
+        """The check-off sweep over every feature (server/core/checkoff.py). Body {"dryRun": true} (the default) reports what would be ticked and what
+        cannot be decided, and writes nothing; {"dryRun": false} ticks the clear cases and reports the same lists."""
+        body = request.get_json(silent=True) or {}
+        dry = body.get("dryRun", True)
+        if not isinstance(dry, bool):
+            return jsonify({"error": "dryRun must be true or false"}), 400
+        return jsonify(checkoff.sweep(froot(), dry_run=dry))
 
     @app.get("/api/features/order")
     def features_order_get():
