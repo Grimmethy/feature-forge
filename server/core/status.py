@@ -339,12 +339,23 @@ def sync(slug: str, root: Path | None = None, dry_run: bool = False, replaced_in
                          "merged": str(rec.get("mergedAt")), "minutes": minutes,
                          "premium": it["meta"].get("premium") == "true",
                          "cloud": it["meta"].get("cloud") == "true"})
-    for it in checklist.items(entries):                 # the last piece of a step merged: the step is done
-        if it["id"] in finished and not it["ticked"] and all(p["ticked"] for p in checklist.pieces(it)):
-            it["ticked"] = True
-            it["meta"]["merged"] = max(finished[it["id"]])
-            it["dirty"] = True
-            out["ticked"].append(it["id"])
+    # A step whose pieces are ALL ticked is done. This used to fire only in the run that ticked the last piece; when that tick did not reach the step
+    # (five steps were found on 2026-12-01 with every piece merged and the step still open) nothing ever looked again. Now it is checked on every
+    # sync from the checklist itself. The time is the newest merge time among this run's ticks and the pieces' own 'merged' tags; a step whose
+    # pieces were all ticked by hand has no merge time and is tagged 'manual: true' like every other hand tick.
+    for it in checklist.items(entries):
+        ps = checklist.pieces(it)
+        if it["ticked"] or not ps or not all(p["ticked"] for p in ps):
+            continue
+        times = list(finished.get(it["id"], [])) + [p["meta"]["merged"] for p in ps if p["meta"].get("merged")]
+        real = [t for t in times if re.match(r"\d{4}-\d{2}-\d{2}T", str(t))]
+        it["ticked"] = True
+        if real:
+            it["meta"]["merged"] = max(real)
+        else:
+            it["meta"]["manual"] = "true"
+        it["dirty"] = True
+        out["ticked"].append(it["id"])
     if out["ticked"] and not dry_run:                    # dry_run (the sweep's preview): report what would tick, write nothing
         store.write_file(slug, "checklist.md", checklist.render(entries), root)
         log = (Path(root) if root is not None else store.DEFAULT_ROOT) / ".timing.jsonl"
