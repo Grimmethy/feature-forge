@@ -11,14 +11,14 @@
   <div class="item-actions">
     {{#if canMarkDone}}
       {{#unless isMarkedDone}}
-        <button class="btn-mark-done" data-item-id="{{itemId}}" title="Mark this item as done manually">
+        <button class="btn-mark-done" data-action="mark-done" data-item-id="{{itemId}}" title="Mark this item as done manually">
           Mark done
         </button>
       {{/unless}}
     {{/if}}
     
     {{#if isMarkedDone}}
-      <button class="btn-undo-mark-done" data-item-id="{{itemId}}" title="Undo the manual mark done">
+      <button class="btn-undo-mark-done" data-action="undo-mark" data-item-id="{{itemId}}" title="Undo the manual mark done">
         Undo
       </button>
     {{/if}}
