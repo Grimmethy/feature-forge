@@ -24,6 +24,7 @@ from pathlib import Path
 
 from . import store
 from . import piece_repo
+from . import proposal_titles
 from .checklist_pieces import join_item_body, split_item_body, next_piece_label, _increment_label
 
 META_ORDER = ("task", "premium", "cloud", "deps", "after", "filed", "manual", "merged", "changed", "pipeline")
@@ -253,10 +254,10 @@ def add_item(slug: str, title, body, premium=None, deps=None, root: Path | None 
 # ---- checks ------------------------------------------------------------------------------------------------------
 
 def _clean_title(title) -> str:
-    t = " ".join(str(title or "").split())
-    if not t or len(t) > TITLE_CAP or "<!--" in t or "-->" in t:
-        raise ChecklistError(f"title must be 1-{TITLE_CAP} characters without comment marks")
-    return t
+    normalised, reason = proposal_titles.normalise_title(title)
+    if reason:
+        raise ChecklistError(reason)
+    return normalised
 
 
 def _clean_body(body) -> list[str]:
