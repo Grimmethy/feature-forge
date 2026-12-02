@@ -56,7 +56,9 @@ def cloud_facts() -> dict:
     """{"ok", "why", "model"}: is a cloud lane switched on?"""
     try:
         dial = _get(am_base() + "/api/cloud-dial")
-        model = _get(am_base() + "/api/settings/claude").get("model") or "sonnet"
+        settings = _get(am_base() + "/api/settings/claude")
+        model = settings.get("model") or "sonnet"
+        choices = [m for m in (settings.get("modelChoices") or []) if isinstance(m, str)]
     except (urllib.error.URLError, OSError, ValueError) as e:
         return {"ok": False, "why": f"the dashboard is unavailable ({e})", "model": None}
     lanes = [lane for lane in (dial.get("lanes") or []) if isinstance(lane, dict)]
@@ -65,14 +67,20 @@ def cloud_facts() -> dict:
         return {"ok": False, "why": "the cloud dial is not available", "model": model}
     if not ready:
         return {"ok": False, "why": f"no cloud lane is switched on ({len(lanes)} lanes, none active or idle)", "model": model}
-    return {"ok": True, "why": f"{len(ready)} cloud lane(s) active or idle", "model": model}
+    return {"ok": True, "why": f"{len(ready)} cloud lane(s) active or idle", "model": model, "modelChoices": choices}
+
+
+def parse_override(value: str | None) -> tuple[str, str | None]:
+    """Split an owner override such as 'claude:opus' into ('claude', 'opus'). A bare 'claude' gives ('claude', None)."""
+    name, _, model = (value or "").partition(":")
+    return name, (model or None)
 
 
 def gather(override: str | None = None) -> dict:
     """The facts choose() needs. The dashboard is only asked when the answer can depend on it:
     local is available and nobody asked for claude -> the cloud facts are left unchecked."""
     local = local_facts()
-    if local["ok"] and override != "claude":
+    if local["ok"] and parse_override(override)[0] != "claude":
         cloud = {"ok": False, "why": "not checked (local is available)", "model": None}
     else:
         cloud = cloud_facts()
@@ -85,7 +93,14 @@ def choose(facts: dict) -> dict:
     cloud = facts.get("cloud") or {}
     claude = {"provider": "claude", "model": cloud.get("model") or "sonnet"}
     here = {"provider": "local", "model": local_model()}
-    if override == "claude":
+    name, asked = parse_override(override)
+    if name == "claude":
+        if asked:
+            choices = cloud.get("modelChoices") or []
+            if asked not in choices:
+                return {"provider": None, "model": None,
+                        "reason": f"refused: claude model {asked!r} is not one of the dashboard's models {choices}"}
+            return {"provider": "claude", "model": asked, "reason": f"owner override: claude {asked}"}
         return {**claude, "reason": "owner override"}
     if local.get("ok"):
         return {**here, "reason": "local model available"}

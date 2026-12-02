@@ -63,6 +63,43 @@ class ChooseTests(unittest.TestCase):
         self.assertIn("owner override", c["reason"])
 
 
+class ModelOverrideTests(unittest.TestCase):
+    CLOUD = {**LANE_UP, "modelChoices": ["opus", "sonnet"]}
+
+    def test_parse_override_splits_provider_and_model(self):
+        self.assertEqual(grill_model.parse_override("claude:opus"), ("claude", "opus"))
+        self.assertEqual(grill_model.parse_override("claude"), ("claude", None))
+        self.assertEqual(grill_model.parse_override(None), ("", None))
+
+    def test_claude_model_in_the_choices_is_accepted(self):
+        c = grill_model.choose(facts(LOCAL_UP, self.CLOUD, override="claude:opus"))
+        self.assertEqual((c["provider"], c["model"]), ("claude", "opus"))
+        self.assertIn("owner override", c["reason"])
+
+    def test_claude_model_not_in_the_choices_is_refused_naming_it(self):
+        c = grill_model.choose(facts(LOCAL_UP, self.CLOUD, override="claude:bogus"))
+        self.assertIsNone(c["provider"])
+        self.assertIsNone(c["model"])
+        self.assertTrue(c["reason"].startswith("refused:"))
+        self.assertIn("bogus", c["reason"])
+
+    def test_bare_claude_is_unchanged(self):
+        c = grill_model.choose(facts(LOCAL_UP, LANE_UP, override="claude"))
+        self.assertEqual((c["provider"], c["model"]), ("claude", "sonnet"))
+        self.assertIn("owner override", c["reason"])
+
+    def test_cloud_facts_returns_model_choices(self):
+        def fake(req, timeout=None):
+            path = req.full_url.split("://", 1)[1].split("/", 1)[1]
+            body = {"api/cloud-dial": {"available": True, "lanes": [{"id": "l0", "state": "active"}]},
+                    "api/settings/claude": {"model": "opus", "modelChoices": ["opus", "sonnet", 3]}}[path]
+            return io.BytesIO(json.dumps(body).encode())
+        saved = grill_model._urlopen
+        grill_model._urlopen = fake
+        self.addCleanup(lambda: setattr(grill_model, "_urlopen", saved))
+        self.assertEqual(grill_model.cloud_facts()["modelChoices"], ["opus", "sonnet"])
+
+
 class FakeServices:
     """Answers the three dashboard routes and the chat plugin's /healthz; records every path asked."""
     def __init__(self, healthz=True, lane_states=("switchedOff",), available=True, dashboard_down=False):
