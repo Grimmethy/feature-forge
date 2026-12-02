@@ -117,5 +117,43 @@ class RouteTests(unittest.TestCase):
             self.assertEqual(store.read_file(self.slug, "checklist.md", self.root), original)
 
 
+ADD_FIXTURE = """# Checklist: Fixture
+
+- [x] FF-1 Scaffold <!-- task: adhoc-1 premium: true cloud: false deps: filed: 2026-11-13 manual: true merged: abc1234 -->
+- [ ] FF-2 Second <!-- premium: true cloud: false deps: FF-1 -->
+  Full text of the second item.
+  Acceptance: it works.
+- [ ] FF-3 Third <!-- deps: FF-2 -->
+- [ ] FF-4 Fourth <!-- deps: FF-3 -->
+"""
+
+
+class AddOpRefusalAndUnknownKeyTests(unittest.TestCase):
+    def run_ops(self, *ops):
+        entries = checklist.parse(ADD_FIXTURE)
+        results = checklist._run(entries, list(ops), None)
+        return entries, results
+
+    def test_add_with_id_and_piece_is_refused_and_adds_nothing(self):
+        before = len(checklist.items(checklist.parse(ADD_FIXTURE)))
+        entries, results = self.run_ops({"op": "add", "id": "FF-2", "piece": "3c", "title": "New piece"})
+        self.assertEqual(results[0]["ok"], False)
+        self.assertIn("to add a piece to", results[0]["summary"])
+        self.assertEqual(len(checklist.items(entries)), before)
+
+    def test_unknown_key_is_named_in_summary_and_leaves_ok_unchanged(self):
+        _, plain = self.run_ops({"op": "add", "title": "Plain", "body": "Body."})
+        _, results = self.run_ops({"op": "add", "title": "Plain", "body": "Body.", "bogus": 1})
+        self.assertEqual(results[0]["ok"], plain[0]["ok"])
+        self.assertTrue(results[0]["ok"])
+        self.assertIn("bogus", results[0]["summary"])
+
+    def test_plain_add_creates_exactly_one_new_item(self):
+        before = len(checklist.items(checklist.parse(ADD_FIXTURE)))
+        entries, results = self.run_ops({"op": "add", "title": "Plain", "body": "Body."})
+        self.assertTrue(results[0]["ok"])
+        self.assertEqual(len(checklist.items(entries)), before + 1)
+
+
 if __name__ == "__main__":
     unittest.main()

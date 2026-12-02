@@ -330,6 +330,8 @@ def _find(entries: list[dict], item_id) -> dict:
 
 
 def _do_add(entries, op):
+    if "id" in op or "piece" in op:
+        raise ChecklistError(f"to add a piece to {op.get('id')} use change with pieces")
     entries.append(_new_item(entries, op))
     return f"add {entries[-1]['id']}: {entries[-1]['title']}"
 
@@ -466,6 +468,15 @@ def _do_split(entries, op):
     return f"split {it['id']} into " + ", ".join(c["id"] for c in created)
 
 
+# The op keys each handler actually reads (plus 'op' itself). Any other key is reported as ignored, never rejected.
+ALLOWED_KEYS = {
+    "add": {"title", "body", "deps", "premium", "cloud", "pieces", "id", "piece"},
+    "change": {"id", "title", "body", "deps", "pieces"},
+    "remove": {"id", "piece"},
+    "split": {"id", "into"},
+    "supersede": {"id", "piece", "reason"},
+}
+
 DISPATCH = {"add": _do_add, "change": _do_change, "remove": _do_remove, "split": _do_split, "supersede": _do_supersede}
 
 
@@ -480,9 +491,12 @@ def _run(entries: list[dict], ops: list, only: set[int] | None):
         try:
             if not isinstance(op, dict) or op.get("op") not in OPS:
                 raise ChecklistError(f"unknown op {op.get('op') if isinstance(op, dict) else op!r}")
+            unknown = [k for k in op if k != "op" and k not in ALLOWED_KEYS[op["op"]]]
             summary = DISPATCH[op["op"]](trial, op)
             if not _acyclic(trial):
                 raise ChecklistError("that would make the dependencies circular")
+            if unknown:
+                summary += "; ignored unknown key(s): " + ", ".join(unknown)
         except ChecklistError as e:
             res = {"index": n, "ok": False, "summary": str(e)}
             if str(e).startswith("no such item") and has_idless(entries):
