@@ -412,7 +412,14 @@ let G=null,gUnsaved=false,gEnding=false,gNode='feature';
 function gadd(cls,text){const d=document.createElement('div');d.className='gm '+cls;d.textContent=text;$('gt').appendChild(d);$('gt').scrollTop=1e9;return d}
 function gReset(){$('prop').style.display='none';$('prop').innerHTML='';$('prop').setAttribute('data-count','0');G=null;gUnsaved=false;gEnding=false;$('gt').innerHTML='';$('gin').style.display='none';$('gstart').parentElement.style.display='';$('grill').setAttribute('data-state','idle')}
 function itemGrill(id){
-  if(!cur)return;if(G&&(G.slug!==cur||G.node!==id)){gToast();return}
+  if(!cur)return;
+  if(G&&G.slug!==cur){
+    // Session belongs to a previously selected feature: never show its stale panel for the new one.
+    if(gUnsaved){gToast();return}
+    post(`/api/grill/${G.slug}/${G.sid}/end`,{}).catch(()=>{});
+    gReset();gNode='feature';
+  }
+  if(G&&G.node!==id){gToast();return}
   gNode=id;openGrill()}
 function gToast(){toast('End the current grill session first (Save to interview, then End)')}
 function gShowModel(info){const r=renderModelLabel(info);$('gmodel').textContent=r.label;
