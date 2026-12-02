@@ -135,17 +135,7 @@ class AppTests(unittest.TestCase):
         r = self.client.post("/api/features/order", json={"order": [5]})
         self.assertEqual(r.status_code, 400)
 
-    def test_reorder_preserves_relative_order_of_unlisted(self):
-        self.make_alpha()
-        beta_slug = self.client.post("/api/features", json={"title": "Beta Thing", "request": "build beta"}).get_json()["slug"]
-        # Set order: alpha first, then beta
-        r = self.client.post("/api/features/order", json={"order": [beta_slug, "alpha-thing"]})
-        self.assertEqual(r.status_code, 200)
-        # GET /api/features should return the new order
-        features = self.client.get("/api/features").get_json()
-        self.assertEqual([f["slug"] for f in features], [beta_slug, "alpha-thing"])
-        self.assertEqual(r.get_json(), {"error": 'A feature titled "Alpha Thing" already exists.'})
-        self.assertEqual(len(list(self.root.iterdir())), 1)
+
 
     def test_case_variant_title_returns_409(self):
         self.make_alpha()

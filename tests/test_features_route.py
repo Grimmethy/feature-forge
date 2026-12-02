@@ -40,10 +40,14 @@ class FeaturesOrderRouteTests(unittest.TestCase):
         self.assertEqual(body["feature_ranks"], {"charlie": 1, "alpha": 2, "bravo": 3})
         self.assertEqual(store.read_order(self.root), ["charlie", "alpha", "bravo"])
 
-    def test_partial_order_keeps_unlisted_after_in_relative_order(self):
+    def test_reorder_preserves_relative_order_of_unlisted(self):
+        """Slugs not in body keep relative position after listed ones."""
+        # First set a specific order
         self.assertEqual(self.post(["charlie", "bravo", "alpha"]).status_code, 200)
+        # Now send partial order with only "alpha"
         r = self.post(["alpha"])
         self.assertEqual(r.status_code, 200, r.get_json())
+        # "alpha" comes first, then unlisted slugs in their previous relative order: charlie before bravo
         self.assertEqual(r.get_json()["order"], ["alpha", "charlie", "bravo"])
 
     def test_duplicate_slug_rejected_and_order_unchanged(self):
