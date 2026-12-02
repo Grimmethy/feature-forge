@@ -387,6 +387,18 @@ def list_features(root: Path | None = None) -> list[dict]:
     return [rows[s] for s in listed + sorted(s for s in rows if s not in listed)]
 
 
+def placed_ranks(root: Path | None = None) -> dict[str, int]:
+    """{slug: rank} for the features the owner has PLACED: named in order.json, existing, and not Done. 1 = top; ranks close up over Done ones.
+    A feature the saved order does not name has no rank here (feature_ranks below gives it one by name; that is the list position, not a priority).
+    This is the map sent to Agent Manager: a feature nobody placed must not outrank or trail anything."""
+    rows = {row["slug"]: row for row in list_features(root)}
+    ranks: dict[str, int] = {}
+    for slug in read_order(root):
+        if slug in rows and rows[slug]["status"] != "Done":
+            ranks[slug] = len(ranks) + 1
+    return ranks
+
+
 def feature_ranks(root: Path | None = None) -> dict[str, int]:
     """{slug: rank} for every feature that is not Done, 1 = top, in list_features order. A Done feature keeps its place in order.json but has no
     rank, so the ranks of the features after it close up."""

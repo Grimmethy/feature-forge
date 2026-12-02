@@ -95,8 +95,23 @@ class Base(unittest.TestCase):
         p = self.root / ".manager-ledger.jsonl"
         return [json.loads(l) for l in p.read_text().splitlines()] if p.exists() else []
 
-    def tick(self, mode=None):
-        return manager.tick(self.root, NOW, mode)
+    def tick(self, mode=None, env_overrides=None):
+        saved = {}
+        if env_overrides:
+            for k, v in env_overrides.items():
+                if v is None:
+                    saved[k] = os.environ.pop(k, None)
+                else:
+                    saved[k] = os.environ.get(k)
+                    os.environ[k] = v
+        try:
+            return manager.tick(self.root, NOW, mode)
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
 
 
 class TickTests(Base):
@@ -123,18 +138,18 @@ class TickTests(Base):
             return orig(*a, **k)
         filing.set_flag = spy
         self.addCleanup(lambda: setattr(filing, "set_flag", orig))
-        self.tick("on")
+        self.tick("on", env_overrides={"FEATUREFORGE_MANAGER_BUMP": "on"})
         self.assertEqual(seen, [["intent"]])
 
     def test_on_bumps_an_unclaimed_task_to_premium_once(self):
         self.put("pending", "t-pend", {"status": "pending"})
-        r = self.tick("on")
+        r = self.tick("on", env_overrides={"FEATUREFORGE_MANAGER_BUMP": "on"})
         self.assertEqual(r["outcome"], "bump")
         meta = self.items()["FF-1"]["meta"]
         self.assertEqual(meta["premium"], "true")
         self.assertEqual(meta["bumped"], "2026-11-14T12:00:00Z")
         self.assertIn("t-pend/premium-priority", self.posts[0])
-        self.assertEqual(self.tick("on", )["result"], "idle")             # premium now, and never bumped twice
+        self.assertEqual(self.tick("on", env_overrides={"FEATUREFORGE_MANAGER_BUMP": "on"})["result"], "idle")             # premium now, and never bumped twice
 
     def test_the_same_decision_is_not_repeated_within_a_day(self):
         self.put("blocked", "t-pend", {"status": "blocked"})
@@ -168,14 +183,19 @@ class TickTests(Base):
         def down(req, timeout=None):
             raise OSError("down")
         filing._urlopen = down
-        r = self.tick("on")
+        r = self.tick("on", env_overrides={"FEATUREFORGE_MANAGER_BUMP": "on"})
         self.assertTrue(r["done"].startswith("error: "))
         self.assertEqual(self.ledger()[-1]["kind"], "result")
 
     def test_off_mode_and_the_marker_file_stop_everything(self):
-        self.assertEqual(self.tick("off"), {"result": "off"})
+        r = self.tick("off")
+        self.assertEqual(r["result"], "off")
+        self.assertEqual(set(r["modes"]), set(manager.OUTCOMES))
+        self.assertTrue(all(v == "off" for v in r["modes"].values()))
         (self.root / ".manager-disabled").write_text("")
-        self.assertEqual(self.tick("on"), {"result": "off"})
+        r = self.tick("on")
+        self.assertEqual(r["result"], "off")
+        self.assertEqual(set(r["modes"]), set(manager.OUTCOMES))
         self.assertEqual(self.ledger(), [])
 
     def test_the_mode_comes_from_the_environment_and_unknown_values_fall_back_to_dry_run(self):
@@ -249,7 +269,7 @@ class PieceManagerTests(Base):
     def test_bumping_one_piece_raises_only_its_own_task_and_stamps_only_its_line(self):
         self.put("pending", "p-a", {"status": "pending"})
         self.put("review", "p-b", {"status": "review"})
-        r = self.tick("on")
+        r = self.tick("on", env_overrides={"FEATUREFORGE_MANAGER_BUMP": "on"})
         self.assertEqual((r["item"], r["outcome"], r["done"]), ("FF-1/1a", "bump", "premium set"))
         self.assertEqual(len(self.posts), 1)
         self.assertIn("p-a/premium-priority", self.posts[0])
@@ -257,7 +277,7 @@ class PieceManagerTests(Base):
         self.assertNotIn("bumped", self.piece("1b")["meta"])
         self.assertNotIn("premium", self.items()["FF-1"]["meta"])                # the step's own flag is not touched
         self.assertEqual(self.piece("1a")["body"], "text a")
-        self.assertEqual(self.tick("on")["result"], "idle")                      # never bumped twice
+        self.assertEqual(self.tick("on", env_overrides={"FEATUREFORGE_MANAGER_BUMP": "on"})["result"], "idle")                      # never bumped twice
 
     def test_a_step_that_is_already_premium_is_not_bumped_through_its_pieces(self):
         self.write_pieces((NOW - timedelta(minutes=150)).strftime("%Y-%m-%dT%H:%M:%SZ"), premium="premium: true ")

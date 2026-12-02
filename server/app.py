@@ -19,7 +19,7 @@ import markdown as md
 from flask import Flask, Response, abort, jsonify, request, send_from_directory, stream_with_context
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import checklist, checklist_deps, filing, grill, proposals, repo_create, status, store, views  # noqa: E402
+from server.core import checklist, checklist_deps, checkoff, filing, grill, proposals, rank_push, repo_create, startup_sync, status, store, views  # noqa: E402
 
 HREF_RE = re.compile(r'href="(?![a-z][a-z0-9+.-]*:|/|#)([^"#]+\.md)"', re.I)
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
@@ -113,7 +113,12 @@ def create_app(root: Path | None = None) -> Flask:
 
     @app.get("/api/health")
     def health():
-        return jsonify({"ok": True})
+        return jsonify({"ok": True})                    # this exact answer is a contract (tests/test_app.py, the dashboard's health probe)
+
+    @app.get("/api/startup-sync")
+    def startup_sync_state():
+        """Whether the once-per-start tick of merged items is still running: {state, startedAt, finishedAt, error} (server/core/startup_sync.py)."""
+        return jsonify(startup_sync.status())
 
     @app.get("/api/features")
     def features():
@@ -273,6 +278,62 @@ def create_app(root: Path | None = None) -> Flask:
             return jsonify({"error": "value must be true or false"}), 400
         return jsonify(filing.set_flag(slug, item_id, str(body.get("flag")), body["value"], froot()))
 
+    @app.post("/api/features/<slug>/checklist/<item_id>/mark-done")
+    def checklist_mark_done(slug, item_id):
+        """Tick an open item by hand: {"reason": "...", "ref": "<task id or commit>" (optional)}. The item shows as marked done by hand, never as a merge."""
+        body = request.get_json(silent=True) or {}
+        piece = body.get("piece")                       # optional: one sub-piece of the item ("1b")
+        if piece is not None and not isinstance(piece, str):
+            return jsonify({"error": "piece must be text"}), 400
+        return jsonify({"id": item_id, "piece": piece or None,
+                        "meta": checklist.mark_done(slug, item_id, body.get("reason"), body.get("ref"), froot(), piece=piece)})
+
+    @app.post("/api/features/<slug>/checklist/<item_id>/unmark-done")
+    def checklist_unmark_done(slug, item_id):
+        """Undo a mark-done: the item is open again. Refused for a tick this control did not make."""
+        piece = (request.get_json(silent=True) or {}).get("piece")
+        if piece is not None and not isinstance(piece, str):
+            return jsonify({"error": "piece must be text"}), 400
+        return jsonify({"id": item_id, "piece": piece or None, "meta": checklist.unmark_done(slug, item_id, froot(), piece=piece)})
+
+    @app.post("/api/features/sweep")
+    def features_sweep():
+        """The check-off sweep over every feature (server/core/checkoff.py). Body {"dryRun": true} (the default) reports what would be ticked and what
+        cannot be decided, and writes nothing; {"dryRun": false} ticks the clear cases and reports the same lists."""
+        body = request.get_json(silent=True) or {}
+        dry = body.get("dryRun", True)
+        if not isinstance(dry, bool):
+            return jsonify({"error": "dryRun must be true or false"}), 400
+        return jsonify(checkoff.sweep(froot(), dry_run=dry))
+
+    @app.get("/api/features/order")
+    def features_order_get():
+        """The saved order (slugs, top first), each placed feature's rank, and the result of the last push to Agent Manager."""
+        return jsonify({"order": store.read_order(froot()), "ranks": store.placed_ranks(froot()), "rankSync": rank_push.state(froot())})
+
+    @app.post("/api/features/order")
+    def features_order_post():
+        """Save the owner's order: {"order": [slug, ...]}, top priority first. It REPLACES the saved order; a feature left out is unplaced (no rank).
+        Refused, with nothing saved: not a list, an entry that is not text, a repeat, or a slug that is not a feature. After a save the ranks are pushed to
+        Agent Manager; a push that fails is only recorded (rankSync), it never undoes or blocks the save."""
+        order = (request.get_json(silent=True) or {}).get("order")
+        if not isinstance(order, list) or not all(isinstance(s, str) and s for s in order):
+            return jsonify({"error": "order must be a list of feature slugs"}), 400
+        if len(set(order)) != len(order):
+            return jsonify({"error": "order names a feature twice"}), 400
+        known = {row["slug"] for row in store.list_features(froot())}
+        unknown = [s for s in order if s not in known]
+        if unknown:
+            return jsonify({"error": f"no such feature: {unknown[0]}"}), 400
+        store.write_order(froot(), order)
+        sync = rank_push.push(froot())
+        return jsonify({"order": store.read_order(froot()), "ranks": store.placed_ranks(froot()), "rankSync": sync, "features": store.list_features(froot())})
+
+    @app.post("/api/features/order/push")
+    def features_order_push():
+        """Retry now: send the saved order's ranks to Agent Manager again and answer the recorded result."""
+        return jsonify({"rankSync": rank_push.push(froot())})
+
     @app.post("/api/features/<slug>/checklist/preview")
     def checklist_preview(slug):
         proposal = (request.get_json(silent=True) or {}).get("proposal")
@@ -307,6 +368,23 @@ def create_app(root: Path | None = None) -> Flask:
             deps = checklist_deps.normalize_deps(body.get("deps"))        # the form sends text ("FF-1, FF-3"), API callers a list
         except ValueError as e:
             return jsonify({"error": str(e)}), 400
+        # Validate deps against existing item IDs BEFORE writing to avoid 500
+        try:
+            text = store.read_file(slug, "checklist.md", froot())
+            entries = checklist.parse(text)
+            known_ids = {i["id"] for i in checklist.items(entries) if i.get("id")}
+        except store.StoreError:
+            known_ids = set()
+        unknown = checklist_deps.validate_deps(deps, known_ids)
+        if unknown:
+            return jsonify({"error": f"unknown dependencies: {', '.join(unknown)}"}), 400
+        # Reject self-dependency by computing what the new id would be
+        try:
+            proposed_id = checklist.next_free_id(checklist.items(checklist.parse(store.read_file(slug, "checklist.md", froot()))))
+            if any(d == proposed_id for d in deps):
+                return jsonify({"error": "an item cannot depend on itself"}), 400
+        except store.StoreError:
+            pass  # no checklist yet, self-dep not possible
         try:
             new_id = checklist.add_item(slug=slug, title=title.strip(), body=str(body.get("body", "")),
                                   premium=premium, deps=deps, root=froot())
@@ -478,18 +556,16 @@ app = create_app()
 
 
 def _run_startup_sync():
-    """Tick every feature's merged items once at server start so nothing stays stale."""
-    try:
-        status.sync_all(app.config.get("FEATURE_ROOT"))
-    except Exception:
-        # A broken feature must not crash the server; sync failures are logged, not fatal.
-        import logging
-        logging.getLogger("feature-forge").exception("sync_all on startup failed")
+    """Tick every feature's merged items once at server start so nothing stays stale. Raises on failure: startup_sync.start records and logs it."""
+    status.sync_all(app.config.get("FEATURE_ROOT"))
 
 
 if __name__ == "__main__":
     # Guard against the Flask debug reloader: when werkzeug restarts the process it sets
     # WERKZEUG_RUN_MAIN so only the reloaded process runs the startup side-effect.
+    port = int(os.environ.get("FEATUREFORGE_PORT", "7466"))
     if os.environ.get("WERKZEUG_RUN_MAIN") != "true":
-        _run_startup_sync()
-    app.run(host="127.0.0.1", port=int(os.environ.get("FEATUREFORGE_PORT", "7466")), threaded=True)
+        # LISTEN FIRST: the sync runs in a background thread while the port opens (it used to run before app.run and kept the port closed for minutes).
+        # If another Feature Forge already serves the port, this process must not sync the same files; app.run below then fails to bind and it exits.
+        startup_sync.start(_run_startup_sync, already_serving=startup_sync.port_in_use("127.0.0.1", port))
+    app.run(host="127.0.0.1", port=port, threaded=True)

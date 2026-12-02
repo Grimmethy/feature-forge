@@ -24,6 +24,8 @@ from pathlib import Path
 
 from . import store
 from . import piece_repo
+from . import proposal_titles
+from . import proposal_resolve
 from .checklist_pieces import join_item_body, split_item_body, next_piece_label, _increment_label
 
 META_ORDER = ("task", "premium", "cloud", "deps", "after", "filed", "manual", "merged", "changed", "pipeline")
@@ -253,10 +255,10 @@ def add_item(slug: str, title, body, premium=None, deps=None, root: Path | None 
 # ---- checks ------------------------------------------------------------------------------------------------------
 
 def _clean_title(title) -> str:
-    t = " ".join(str(title or "").split())
-    if not t or len(t) > TITLE_CAP or "<!--" in t or "-->" in t:
-        raise ChecklistError(f"title must be 1-{TITLE_CAP} characters without comment marks")
-    return t
+    normalised, reason = proposal_titles.normalise_title(title)
+    if reason:
+        raise ChecklistError(reason)
+    return normalised
 
 
 def _clean_body(body) -> list[str]:
@@ -502,7 +504,11 @@ def preview(slug: str, proposal: dict, root: Path | None = None) -> list[dict]:
     if not isinstance(ops, list) or not ops:
         raise ChecklistError("the proposal has no ops")
     entries = parse(store.read_file(slug, "checklist.md", root))
-    return _run(entries, ops, None)
+    # Resolve deps in order: validates forward references and maps FF-n prefixes to assigned ids.
+    items_list = items(entries)
+    resolution = proposal_resolve.resolve_proposal(proposal, items_list)
+    proposal = proposal_resolve.remap_deps(proposal, resolution)
+    return _run(entries, proposal["ops"], None)
 
 
 def apply(slug: str, proposal: dict, only: list[int] | None = None, root: Path | None = None) -> dict:
@@ -511,7 +517,11 @@ def apply(slug: str, proposal: dict, only: list[int] | None = None, root: Path |
         raise ChecklistError("the proposal has no ops")
     selected = set(only) if only is not None else None
     entries = parse(store.read_file(slug, "checklist.md", root))
-    results = _run(entries, ops, selected)
+    # Resolve deps in order: validates forward references and maps FF-n prefixes to assigned ids.
+    items_list = items(entries)
+    resolution = proposal_resolve.resolve_proposal(proposal, items_list)
+    proposal = proposal_resolve.remap_deps(proposal, resolution)
+    results = _run(entries, proposal["ops"], selected)
     bad = [r for r in results if r["ok"] is False]
     if bad:
         raise ChecklistError("; ".join(f"op {r['index']}: {r['summary']}" for r in bad))
@@ -519,3 +529,90 @@ def apply(slug: str, proposal: dict, only: list[int] | None = None, root: Path |
         raise ChecklistError("nothing selected")
     store.write_file(slug, "checklist.md", render(entries), root)
     return {"results": results, "items": len(items(entries))}
+
+
+# ---- mark done by hand (2026-12-01) -------------------------------------------------------------------------------
+# For the items the check-off rule cannot decide (server/core/status.py: a replacement nobody recorded, lost work that was in fact done). It uses the
+# tags a hand tick already has ('manual: true superseded: <reason>', see the supersede op above) plus 'marked: <time>', which is what makes the tick
+# UNDOABLE here and tells it apart from every other tick; an optional 'done-by: <task id or commit>' says what did the work.
+
+_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{3,199}$")
+MARK_KEYS = ("manual", "superseded", "marked", "done-by")
+
+
+def _find_item(slug: str, item_id: str, root: Path | None):
+    entries = parse(store.read_file(slug, "checklist.md", root))
+    for it in items(entries):
+        if it["id"] == item_id:
+            return entries, it
+    raise ChecklistError(f"no such item {item_id}")
+
+
+def _piece_of(it: dict, piece_id: str) -> dict:
+    for p in pieces(it):
+        if p["id"] == piece_id:
+            return p
+    raise ChecklistError(f"item {it['id']} has no piece {piece_id!r}")
+
+
+def mark_done(slug: str, item_id: str, reason, ref=None, root: Path | None = None, now: str | None = None, piece: str | None = None) -> dict:
+    """Tick an open item, or ONE open sub-piece of it (`piece`, e.g. '1b'), by hand with a reason (required) and, optionally, the task id or commit
+    that did the work. Returns the new tags of what was ticked. A piece keeps its own task tag. When the piece was the item's last open one, the item
+    is ticked too, tagged 'stepped-by: <piece>' so undoing that piece opens the item again.
+    Refused: something already ticked, an empty or unusable reason (the same rules as a supersede), a ref that is not one plain token."""
+    entries, it = _find_item(slug, item_id, root)
+    piece_id = str(piece or "").strip()
+    target = _piece_of(it, piece_id) if piece_id else it
+    if target["ticked"]:
+        raise ChecklistError(f"{item_id + ('/' + piece_id if piece_id else '')} is already done")
+    clean = _clean_reason(reason)
+    ref_text = str(ref or "").strip()
+    if ref_text and not _REF_RE.match(ref_text):
+        raise ChecklistError("the task id or commit must be one word of letters, digits, dots, dashes and underscores (4 to 200 characters)")
+    stamp = now or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    tags = {"manual": "true", "superseded": clean, "marked": stamp}
+    if ref_text:
+        tags["done-by"] = ref_text
+    if piece_id:
+        update_piece(it, piece_id, tags, ticked=True)
+        if not it["ticked"] and all(p["ticked"] for p in pieces(it)):
+            it["ticked"] = True
+            it["meta"]["manual"] = "true"
+            it["meta"]["stepped-by"] = piece_id
+        out = dict(_piece_of(it, piece_id)["meta"])
+    else:
+        it["ticked"] = True
+        it["meta"].update(tags)
+        out = dict(it["meta"])
+    it["dirty"] = True
+    store.write_file(slug, "checklist.md", render(entries), root)
+    return out
+
+
+def unmark_done(slug: str, item_id: str, root: Path | None = None, piece: str | None = None) -> dict:
+    """Undo a mark_done on an item or on one sub-piece: the tick and its tags are removed and it is open again. Only something this control ticked
+    (it carries 'marked:') can be undone; a tick the pipeline wrote, or an older hand tick without that tag, is refused. Undoing the piece that
+    of an item that was ticked only because all its pieces were opens the item again as well."""
+    entries, it = _find_item(slug, item_id, root)
+    piece_id = str(piece or "").strip()
+    target = _piece_of(it, piece_id) if piece_id else it
+    if not (target["ticked"] and target["meta"].get("manual") == "true" and target["meta"].get("marked")):
+        raise ChecklistError(f"{item_id + ('/' + piece_id if piece_id else '')} was not marked done by hand here, so there is nothing to undo")
+    if piece_id:
+        update_piece(it, piece_id, None, ticked=False, drop=MARK_KEYS)
+        # The step was ticked only because every piece was (by this control: 'stepped-by'; or by the status sync: 'manual: true' with no merge
+        # time and no mark of its own). One piece is open again, so the step is too. A step with a merge time or its own hand mark is left alone.
+        by_pieces = it["meta"].get("manual") == "true" and not it["meta"].get("merged") and not it["meta"].get("marked")
+        if it["ticked"] and by_pieces:
+            it["ticked"] = False
+            it["meta"].pop("manual", None)
+            it["meta"].pop("stepped-by", None)
+        out = dict(_piece_of(it, piece_id)["meta"])
+    else:
+        it["ticked"] = False
+        for key in MARK_KEYS:
+            it["meta"].pop(key, None)
+        out = dict(it["meta"])
+    it["dirty"] = True
+    store.write_file(slug, "checklist.md", render(entries), root)
+    return out

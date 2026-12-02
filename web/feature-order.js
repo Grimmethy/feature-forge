@@ -1,0 +1,38 @@
+(function (root) {
+  // The owner's feature order in the sidebar (Sort mode). `order` is the saved list of PLACED slugs, top priority first; a feature it does not name is
+  // "not ranked". Pure helpers: the page calls them on a drop and sends the result to POST /api/features/order.
+
+  // -> { placed: [feature...] in saved order, unplaced: [feature...] in the given order }. Slugs in `order` that are no feature are ignored.
+  function splitPlaced(features, order) {
+    const bySlug = new Map((features || []).map(f => [f.slug, f]));
+    const seen = new Set();
+    const placed = [];
+    (order || []).forEach(s => { if (bySlug.has(s) && !seen.has(s)) { seen.add(s); placed.push(bySlug.get(s)); } });
+    return { placed, unplaced: (features || []).filter(f => !seen.has(f.slug)) };
+  }
+
+  // The new saved order after `slug` is dropped. target = { before: slug } (insert above that placed row), { end: true } (the bottom of the ranked part)
+  // or { unrank: true } (take it out of the order). Returns null when nothing changes or the drop makes no sense.
+  function orderAfterDrop(order, slug, target) {
+    const cur = (order || []).slice();
+    if (!slug || !target) return null;
+    const without = cur.filter(s => s !== slug);
+    let next;
+    if (target.unrank) next = without;
+    else if (target.end) next = without.concat([slug]);
+    else if (target.before && target.before !== slug && without.includes(target.before)) { next = without.slice(); next.splice(next.indexOf(target.before), 0, slug); }
+    else return null;
+    return next.length === cur.length && next.every((s, i) => s === cur[i]) ? null : next;
+  }
+
+  // The badge text: '' when there is nothing to tell. An order that was never pushed, or whose last push failed, is "not synced".
+  function syncNote(order, rankSync) {
+    if (!(order || []).length) return '';
+    if (rankSync && rankSync.synced) return '';
+    return 'Rank not synced' + (rankSync && rankSync.error ? ': ' + rankSync.error : '');
+  }
+
+  const api = { splitPlaced, orderAfterDrop, syncNote };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.featureOrder = api;
+})(typeof window !== 'undefined' ? window : globalThis);

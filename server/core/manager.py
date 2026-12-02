@@ -21,6 +21,12 @@ One item per tick. Modes: off, dry-run (the default: only the ledger says what i
 <features root>/.manager-ledger.jsonl BEFORE it is acted on; the same decision for the same task is not repeated within 24 hours, so
 a stuck item cannot spin it. A marker file <features root>/.manager-disabled turns it off. Deadlines are proposed only once at least
 10 merged items have timing rows (twice the median minutes). Nothing here polls: tick() is called by an event wake-up.
+
+Per-outcome mode resolution (see effective_mode()): each outcome may be overridden by FEATUREFORGE_MANAGER_<OUTCOME> (outcome uppercased,
+hyphens -> underscores). Defaults: bump -> dry-run (everything else follows FEATUREFORGE_MANAGER_MODE). Resolution order: per-outcome env
+var wins; else per-outcome default; else global mode. Global 'off' forces all outcomes to 'off'. Per-outcome may only reduce activity vs.
+the global mode (severity: off < dry-run < on). The --tick JSON output carries a 'modes' field: a dict mapping every OUTCOME to its
+effective mode under the current env, so operators can see what would happen without acting.
 """
 from __future__ import annotations
 
@@ -48,10 +54,59 @@ ACTIONS = ("status.sync", "filing.set_flag", "filing._post premium-priority", "f
 STALLED_LEDGER_ENV = "FEATUREFORGE_STALLED_LEDGER"
 STALLED_LEDGER_DEFAULT = "~/.local/state/pipeline-ops/stalled-ledger.jsonl"
 
+# Per-outcome defaults: bump runs dry-run unless the operator opts in; every other
+# known outcome falls back to the global mode (see effective_mode). Values are
+# normalised by effective_mode() against the global mode and the severity ordering
+# below, so any string here is clamped on the way out.
+_PER_OUTCOME_DEFAULTS: dict[str, str] = {"bump": "dry-run"}
+
+_MODE_SEVERITY = ("off", "dry-run", "on")
+
 
 def mode() -> str:
     m = os.environ.get("FEATUREFORGE_MANAGER_MODE", "dry-run").strip().lower()
     return m if m in ("off", "dry-run", "on") else "dry-run"
+
+
+def _global_mode(env: dict | os._Environ) -> str:
+    """The global mode read from FEATUREFORGE_MANAGER_MODE (or env[...])."""
+    m = env.get("FEATUREFORGE_MANAGER_MODE", "dry-run")
+    if isinstance(m, str):
+        m = m.strip().lower()
+    return m if m in ("off", "dry-run", "on") else "dry-run"
+
+
+def effective_mode(outcome: str, env: dict | os._Environ | None = None) -> str:
+    """Resolve the mode to run one outcome under.
+
+    Resolution order (per checklist.md:5):
+      1. Per-outcome override: FEATUREFORGE_MANAGER_<OUTCOME> (outcome uppercased,
+         hyphens -> underscores). If set, use it.
+      2. Per-outcome default: _PER_OUTCOME_DEFAULTS[outcome] if present, else the
+         global mode (FEATUREFORGE_MANAGER_MODE).
+      3. Global-off clamp: if the global mode is 'off', the result is forced to
+         'off' regardless of the per-outcome setting.
+      4. Reduction clamp: the resolved mode cannot exceed the global mode in
+         activity. Severity ordering is off < dry-run < on.
+    """
+    if env is None:
+        env = os.environ
+    global_m = _global_mode(env)
+    key = "FEATUREFORGE_MANAGER_" + outcome.upper().replace("-", "_")
+    raw = env.get(key)
+    if isinstance(raw, str) and raw.strip():
+        candidate = raw.strip().lower()
+        candidate = candidate if candidate in ("off", "dry-run", "on") else "dry-run"
+    else:
+        default = _PER_OUTCOME_DEFAULTS.get(outcome)
+        candidate = default if default else global_m
+    # Global off overrides everything.
+    if global_m == "off":
+        return "off"
+    # Per-outcome can only reduce activity vs. the global mode.
+    global_sev = _MODE_SEVERITY.index(global_m) if global_m in _MODE_SEVERITY else 1
+    candidate_sev = _MODE_SEVERITY.index(candidate) if candidate in _MODE_SEVERITY else 1
+    return _MODE_SEVERITY[min(global_sev, candidate_sev)]
 
 
 def _root(root: Path | None) -> Path:
@@ -262,12 +317,28 @@ def candidates(root: Path | None = None) -> list[dict]:
     return sorted(out, key=lambda c: (c["filed"] is None, c["filed"] or datetime.max.replace(tzinfo=timezone.utc)))
 
 
+def _modes_map(env: dict | os._Environ | None = None) -> dict[str, str]:
+    """The effective mode for every outcome under `env` (defaults to os.environ). Used by --tick to surface what each outcome would do."""
+    if env is None:
+        env = os.environ
+    return {outcome: effective_mode(outcome, env) for outcome in OUTCOMES}
+
+
 def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | None = None, decider=None) -> dict:
-    """One decision for one item. Returns {'result': 'idle'|'off'|'handled', ...}."""
+    """One decision for one item. Returns {'result': 'idle'|'off'|'handled', ...}.
+
+    The global mode (FEATUREFORGE_MANAGER_MODE) gates the whole manager: if it is
+    'off', nothing runs. Per-outcome resolution (effective_mode) then narrows each
+    outcome's mode; an outcome resolved to 'off' is skipped without a row, 'dry-run'
+    writes a row but takes no action, and 'on' acts as before. The row's 'mode' key
+    holds the effective mode, never the raw global mode.
+    """
     now = now or datetime.now(timezone.utc)
-    m = run_mode or mode()
-    if m == "off" or (_root(root) / ".manager-disabled").exists():
-        return {"result": "off"}
+    global_m = run_mode or mode()
+    env = dict(os.environ)
+    env["FEATUREFORGE_MANAGER_MODE"] = global_m
+    if global_m == "off" or (_root(root) / ".manager-disabled").exists():
+        return {"result": "off", "modes": _modes_map(env)}
     decider = decider or decide
     seen = _recent(root, now)
     deadline = deadline_minutes(root)
@@ -276,11 +347,14 @@ def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | 
         d = decider(c["label"], c["record"], age, c["meta"], deadline, gather_facts(c["slug"], c["item"], c["task"], c["label"], root))
         if d["outcome"] == "ok" or (c["slug"], c["item"], c["task"], d["outcome"]) in seen:
             continue
-        row = {"slug": c["slug"], "item": c["item"], "task": c["task"], "outcome": d["outcome"], "reason": d["reason"], "mode": m}
+        eff = effective_mode(d["outcome"], env)
+        if eff == "off":
+            continue
+        row = {"slug": c["slug"], "item": c["item"], "task": c["task"], "outcome": d["outcome"], "reason": d["reason"], "mode": eff}
         _append(root, dict(row, kind="intent", at=now.isoformat()))                 # write-ahead: the decision is on record before it is acted on
         if d["outcome"] not in OUTCOMES:
             done = "error: unknown outcome, held (nothing done)"                  # the list is closed; on record, and not retried for DEDUP_HOURS
-        elif m == "dry-run":
+        elif eff == "dry-run":
             done = "dry-run: nothing done"
         else:
             try:
@@ -288,8 +362,8 @@ def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | 
             except (store.StoreError, filing.FilingError, checklist.ChecklistError, manager_ledger.LedgerError, KeyError) as e:
                 done = f"error: {e}"                                              # on record, and not retried for DEDUP_HOURS
         _append(root, dict(row, kind="result", at=now.isoformat(), done=done))
-        return dict(row, result="handled", done=done)
-    return {"result": "idle"}
+        return dict(row, result="handled", done=done, modes=_modes_map(env))
+    return {"result": "idle", "modes": _modes_map(env)}
 
 
 DRAIN_MAX = 50

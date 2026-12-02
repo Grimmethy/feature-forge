@@ -313,13 +313,12 @@ class HubTests(Base):
         self.assertEqual(r["states"]["FF-1"]["state"], "hub HUB0396, 2 of 3 pieces done")
         self.assertNotIn("FF-1", r["ticked"])
 
-    def test_noop_task_ticks_as_no_change_needed(self):
+    def test_noop_task_with_empty_draft_is_not_ticked(self):
+        """A noop without a valid resolution and implementResponse is 'not decided', not ticked."""
         r = status.sync(self.slug, self.root)
-        self.assertIn("FF-2", r["ticked"])
-        it = self.items()["FF-2"]
-        self.assertEqual(it["meta"]["merged"], "noop")
-        self.assertEqual(r["states"]["FF-2"]["state"], "no change needed")
-        self.assertIn("no change needed", r["states"]["FF-2"]["reason"])
+        self.assertNotIn("FF-2", r["ticked"])
+        self.assertEqual(r["states"]["FF-2"]["state"], "not decided")
+        self.assertEqual(r["states"]["FF-2"]["reason"], "the draft was empty: nothing was built")
 
     def test_pending_merge_task_is_labelled_awaiting_merge_and_not_ticked(self):
         r = status.sync(self.slug, self.root)
@@ -367,7 +366,7 @@ class HubTests(Base):
         r = status.sync(self.slug, self.root)
         self.assertEqual(sum(r["ticked_by_reason"].values()), len(r["ticked"]))
         self.assertEqual(r["ticked_by_reason"].get("hub"), 1)
-        self.assertEqual(r["ticked_by_reason"].get("no change needed"), 1)
+        self.assertEqual(r["ticked_by_reason"].get("merged"), 1)
 
 
 if __name__ == "__main__":

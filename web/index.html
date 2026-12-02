@@ -11,6 +11,13 @@
 #q{margin:8px 12px 4px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text)}
 #filters{display:flex;flex-wrap:wrap;gap:4px;padding:4px 12px 8px}
 #list{overflow:auto;flex:1}
+#rankSync{padding:6px 12px;font-size:12px;color:var(--accent);border-bottom:1px solid var(--line)}#rankSync button{margin-left:6px;font-size:12px;padding:2px 8px}
+.card .grip{cursor:grab;color:var(--muted);margin-right:6px;user-select:none}.card .rk{color:var(--muted);font-size:11px;margin-right:4px}
+.row.done .ti .tag{display:inline-block;text-decoration:none}
+.pieces .pbtn{font-size:11px;padding:1px 7px;margin-left:6px}.pieces .markform{margin:4px 0 2px 22px}
+.markform{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 2px 52px}.markform input{flex:1;min-width:180px;padding:4px 6px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px}
+.card.dragging{opacity:.4}.card.over{box-shadow:inset 0 3px 0 var(--accent)}
+.sortline{padding:6px 12px;font-size:12px;color:var(--muted);border-top:2px dashed var(--line);background:rgba(127,127,127,.06)}.sortline.over{box-shadow:inset 0 3px 0 var(--accent)}
 .card{padding:8px 12px;border-top:1px solid var(--line);cursor:pointer}
 .card:hover{background:rgba(127,127,127,.12)}.card.on{background:rgba(217,164,65,.18)}
 .card .t{display:flex;justify-content:space-between;gap:8px}.card .t span:first-child{font-weight:600}
@@ -70,8 +77,9 @@ form.rf select,form.rf input{background:var(--bg);color:var(--text);border:1px s
 .prop-acts{margin-top:4px;text-align:right}.prop-acts button{margin-left:4px;font-size:12px;padding:3px 8px}
 </style></head><body>
 <div id="side">
-  <header><b>Feature Forge</b><button id="bNew" class="primary" title="Describe a new feature">+ New</button><button id="bRefresh" title="Reload the library">Refresh</button></header>
-  <div style="display:flex;gap:6px;padding:6px 12px 0"><button id="bBoard" title="Every item of every feature in three columns">Board</button><button id="bRepos" title="Features grouped by the repo they are built in">By repo</button><button id="bProposals" title="Scouted proposals ranked by value">Proposals</button></div>
+  <header><b>Feature Forge</b><button id="bNew" class="primary" title="Describe a new feature">+ New</button><button id="bSort" title="Put features in priority order: drag a feature above the line to rank it" aria-pressed="false">Sort</button><button id="bRefresh" title="Reload the library">Refresh</button></header>
+  <div id="rankSync" role="status" style="display:none"></div>
+  <div style="display:flex;gap:6px;padding:6px 12px 0"><button id="bBoard" title="Every item of every feature in three columns">Board</button><button id="bRepos" title="Features grouped by the repo they are built in">By repo</button><button id="bProposals" title="Scouted proposals ranked by value">Proposals</button><button id="bSweep" title="Check off items that are done but were never ticked. Shows a dry run first; nothing changes until you press the tick button.">Check off</button></div>
   <input id="q" placeholder="Search every feature (press Enter)">
   <div id="filters"></div>
   <div id="list"><div id="feature-list-status" class="card" role="status" aria-live="polite"><small>Loading features...</small></div></div>
@@ -91,12 +99,15 @@ form.rf select,form.rf input{background:var(--bg);color:var(--text);border:1px s
 </div>
 <div id="toast"></div>
 <script src="feature-counts.js"></script>
+<script src="feature-order.js"></script>
+<script src="checkoff-view.js"></script>
 <script src="grill-model-label.js"></script>
 <script src="lost-work.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const STATUSES=['Grilling','Planned','Filed','Building','Done'];
 let features=[],filter='All',cur=null,curPath=null,editing=false;
+let sorting=false,order=[],rankSync=null,dragSlug=null;   // Sort mode: the saved order of placed features and the result of the last push to Agent Manager
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function toast(m){const t=$('toast');t.textContent=m;t.classList.remove('show');void t.offsetWidth;t.classList.add('show')}
 async function api(url,opt){const r=await fetch(url,opt);const text=await r.text();let j;try{j=JSON.parse(text)}catch{j={}};if(!r.ok){const e=new Error(j.error||r.status);e.status=r.status;e.body=text;e.url=url;throw e};return j}
@@ -107,25 +118,41 @@ function renderFilters(){
   const pills=['All',...STATUSES].concat(counts.Other>0?['Other']:[]);
   $('filters').innerHTML=pills.map(s=>`<button data-f="${s}" class="${s===filter?'on':''}">${s} ${counts[s]}</button>`).join('');
 }
+function cardHtml(f,rank,drag){const pct=f.total?Math.round(100*f.ticked/f.total):0;
+  return `<div class="card ${f.slug===cur?'on':''}" data-s="${esc(f.slug)}"${drag?` draggable="true" data-drag="${rank?'placed':'unplaced'}"`:''}><div class="t"><span>${drag?'<span class="grip" title="Drag to rank">⠿</span>':''}${rank?`<span class="rk" data-rank="${rank}">#${rank}</span>`:''}${esc(f.title)}</span><span class="chip ${f.status}">${f.status}</span></div>
+    <small>${f.ticked}/${f.total} done${f.repo?' · '+esc(f.repo):''}</small><div class="bar"><i style="width:${pct}%"></i></div></div>`}
+function renderRankSync(){const note=featureOrder.syncNote(order,rankSync),el=$('rankSync');
+  el.style.display=note?'':'none';el.innerHTML=note?`<span id="rankSyncNote">${esc(note)}</span><button id="bRankRetry">Retry now</button>`:''}
+// Sort mode shows EVERY feature (the status pills are ignored): the ranked ones in order, a line, then the ones not ranked.
+function renderSortList(){const s=featureOrder.splitPlaced(features,order);
+  $('list').innerHTML=s.placed.map((f,i)=>cardHtml(f,i+1,true)).join('')
+    +`<div class="sortline" id="sortLine" data-drop="end">${s.placed.length?'':'No feature is ranked yet. '}Drag a feature above this line to rank it &middot; below it to unrank</div>`
+    +s.unplaced.map(f=>cardHtml(f,0,true)).join('')}
+async function saveOrder(next){const before=order;order=next;renderSortList();
+  try{const r=await post('/api/features/order',{order:next});order=r.order;rankSync=r.rankSync;features=r.features;renderFilters()}
+  catch(e){order=before;toast('Order not saved: '+e.message)}
+  renderList();renderRankSync()}
 function renderList(){
+  if(sorting)return renderSortList();
+  const rankOf=new Map(order.map((s,i)=>[s,i+1]));
   const rows=features.filter(f=>filter==='All'||(filter==='Other'?!STATUSES.includes(f.status):f.status===filter));
-  $('list').innerHTML=rows.length?rows.map(f=>{const pct=f.total?Math.round(100*f.ticked/f.total):0;
-    return `<div class="card ${f.slug===cur?'on':''}" data-s="${esc(f.slug)}"><div class="t"><span>${esc(f.title)}</span><span class="chip ${f.status}">${f.status}</span></div>
-    <small>${f.ticked}/${f.total} done${f.repo?' · '+esc(f.repo):''}</small><div class="bar"><i style="width:${pct}%"></i></div></div>`}).join('')
+  $('list').innerHTML=rows.length?rows.map(f=>cardHtml(f,rankOf.get(f.slug)||0,false)).join('')
     :'<div class="card"><small>No features in this view.</small></div>';
 }
 async function loadLibrary(){let r;try{r=await api('/api/features')}catch(e){
   if($('feature-list-status')||!features.length){$('list').innerHTML=`<div id="feature-list-status" class="card" role="status"><small>Could not load features. ${esc(e.message)}</small> <button id="bListRetry">Retry</button></div>`;
     $('bListRetry').onclick=()=>{$('list').innerHTML='<div id="feature-list-status" class="card" role="status" aria-live="polite"><small>Loading features...</small></div>';loadLibrary().catch(()=>{})}}
   throw e}
-  features=r;renderFilters();renderList()}
+  features=r;
+  try{const o=await api('/api/features/order');order=o.order||[];rankSync=o.rankSync||null}catch(e){/* the list still shows; ranks are just not marked */}
+  renderFilters();renderList();renderRankSync()}
 
 function clearMain(){$('view').style.maxWidth='';$('view').style.display='block';$('edit').style.display='none';editing=false}
 function showButtons(on){['bRepo','bGrill','bGraph','bView','bEdit'].forEach(b=>$(b).style.display=on?'':'none');$('bSave').style.display='none'}
 let lintArmed=new Set(),taskStates={};
 function piecesHtml(i){if(!(i.pieces||[]).length)return '';
   return '<ul class="pieces">'+i.pieces.map(p=>{const m=p.meta||{};
-    return `<li class="piece ${p.ticked?'done':''}" data-piece="${esc(p.id)}"><input type="checkbox" disabled ${p.ticked?'checked':''}><b>${esc(p.id)}</b><span class="pt">${esc(p.title)}</span>${m.merged?`<span class="tag merged">merged ${esc(m.merged)}</span>`:''}${m.task?`<span class="tag" title="The Agent Manager task for this piece">task ${esc(m.task)}${lostWork.stateText(taskStates[i.id+'/'+p.id])}</span>${lostWork.lostWorkTag(taskStates[i.id+'/'+p.id])}`:''}${m.needs?`<span class="tag need">needs: ${esc(m.needs)}</span>`:''}</li>`}).join('')+'</ul>'}
+    return `<li class="piece ${p.ticked?'done':''}" data-piece="${esc(p.id)}"><input type="checkbox" disabled ${p.ticked?'checked':''}><b>${esc(p.id)}</b><span class="pt">${esc(p.title)}</span>${m.merged?`<span class="tag merged">merged ${esc(m.merged)}</span>`:''}${m.task?`<span class="tag" title="The Agent Manager task for this piece">task ${esc(m.task)}${lostWork.stateText(taskStates[i.id+'/'+p.id])}</span>${lostWork.lostWorkTag(taskStates[i.id+'/'+p.id])}`:''}${m.needs?`<span class="tag need">needs: ${esc(m.needs)}</span>`:''}${(n=>n?`<span class="tag" data-done-note="${n.kind}" title="${esc(n.title)}">${esc(n.text)}</span>`:'')(checkoffView.doneNote(m))}${!p.ticked?`<button class="pbtn" data-markdone="${esc(i.id)}" data-markpiece="${esc(p.id)}" title="Tick this piece by hand, with a reason. For work that was done but never logged.">Mark done</button>`:(checkoffView.doneNote(m)||{}).undo?`<button class="pbtn" data-unmark="${esc(i.id)}" data-unmarkpiece="${esc(p.id)}" title="Open this piece again (removes the hand mark)">Undo mark</button>`:''}</li>`}).join('')+'</ul>'}
 function actionsHtml(i){const m=i.meta||{};let h='';
   if(!i.ticked){
     h+=`<button data-flag="premium" data-id="${esc(i.id)}" data-val="${m.premium==='true'?'false':'true'}" aria-pressed="${m.premium==='true'}" title="Premium puts the task at the front of the queue">${m.premium==='true'?'Premium: on':'Premium: off'}</button>`;
@@ -134,29 +161,48 @@ function actionsHtml(i){const m=i.meta||{};let h='';
       h+=`<button class="primary" data-file="${esc(i.id)}" title="${i.pieceTotal?'Queue each unfiled piece as its own Agent Manager task, in order':'Queue this item as an Agent Manager task'}">${armed?'File anyway':'File'}</button>`;
       if(i.lint&&i.lint.length)h+=`<br><small class="warn">Polling language: ${esc(i.lint.join(', '))}. Reword it to use a trigger${armed?', or press File anyway':''}.</small>`}
     else if(m.task)h+=`<br><small>task ${esc(m.task)}${lostWork.stateText(taskStates[i.id])}</small>${lostWork.lostWorkTag(taskStates[i.id])}`}
+  if(!i.ticked)h+=`<button data-markdone="${esc(i.id)}" title="Tick this item by hand, with a reason. For work that was done but never logged.">Mark done</button>`;
+  else if((checkoffView.doneNote(m)||{}).undo)h+=`<button data-unmark="${esc(i.id)}" title="Open this item again (removes the hand mark)">Undo mark</button>`;
   return h+`<button data-grill="${esc(i.id)}" title="Interview me about just this item">Grill</button>`}
+// The Mark done form opens inside the item's row (no browser dialog): a reason is required, a task id or commit is optional.
+function markDoneForm(id,piece){return `<form class="markform" data-markform="${esc(id)}" data-markformpiece="${esc(piece||'')}"><input name="reason" maxlength="120" placeholder="Why is it done? (required)" required><input name="ref" maxlength="200" placeholder="Task id or commit (optional)"><button class="primary" type="submit">Save</button><button type="button" data-markcancel="1">Cancel</button><small class="warn" data-markerr="1"></small></form>`}
+async function runSweep(dryRun){clearMain();showButtons(false);$('tree').style.display='none';cur=null;renderList();$('path').textContent='Check-off sweep';
+  $('view').innerHTML=`<h2>Check-off sweep</h2><p id="sweepBusy" role="status">${dryRun?'Reading every feature (dry run)':'Ticking the clear cases'}... this takes a minute or two.</p>`;
+  let r;try{r=await post('/api/features/sweep',{dryRun})}catch(e){r={error:e.message}}
+  $('view').innerHTML=checkoffView.sweepHtml(r);
+  const b=$('bSweepTick');if(b)b.onclick=()=>runSweep(false);
+  if(!dryRun)loadLibrary().catch(()=>{})}
 function checklistAddForm(){return `<form class="nf" id="checklist-add-form"><h3>Add item</h3>
 <label>Title<input id="item-title" name="title" type="text" required></label>
 <label>Body<textarea id="item-body" name="body"></textarea></label>
 <label>Premium <small>(optional)</small><input id="item-premium" name="premium" type="checkbox"></label>
-<label>Deps <small>(optional)</small><input name="deps"></label>
-<div><button class="primary" type="submit">Add item</button></div>
-<small id="add-item-error" class="warn"></small></form>`}
+<label>Deps <small>(optional, comma or space separated)</small><input name="deps"></label>
+<div><button class="primary" type="submit" id="add-item-submit">Add item</button></div>
+<small id="add-item-error" class="warn"></small>
+<small id="add-item-success" class="ok" style="color:var(--ok)"></small></form>`}
 function wireChecklistAdd(){const f=$('checklist-add-form');if(!f)return;
-  f.onsubmit=async ev=>{ev.preventDefault();const err=$('add-item-error');err.textContent='';
-    const body={title:f.elements.title.value.trim(),body:f.elements.body.value};
-    const deps=f.elements.deps.value.trim();
-    body.premium=!!f.elements.premium.checked;if(deps)body.deps=deps;
+  f.onsubmit=async ev=>{ev.preventDefault();
+    const err=$('add-item-error');const ok=$('add-item-success');err.textContent='';ok.textContent='';
+    const btn=f.querySelector('#add-item-submit');if(btn)btn.disabled=true;
+    const title=f.elements.title.value.trim();
+    const rawDeps=(f.elements.deps.value||'').split(/[,\s]+/).map(s=>s.trim()).filter(Boolean);
+    const body={title, body:f.elements.body.value, premium:!!f.elements.premium.checked};
+    if(rawDeps.length)body.deps=rawDeps;
     try{const r=await fetch(`/api/features/${encodeURIComponent(cur)}/checklist/items`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
       const t=await r.text();
       if(!r.ok){let j=null;try{j=JSON.parse(t)}catch{}err.textContent=(j&&(j.error||j.message))||r.statusText||'Request failed';return}
+      const payload=typeof t==='string'?(()=>{try{return JSON.parse(t)}catch{return null}})():t;
+      const newId=payload&&payload.id;
+      if(newId){ok.textContent=`Added ${newId}`;}
+      f.elements.title.value='';f.elements.body.value='';f.elements.deps.value='';f.elements.premium.checked=false;
       await openFile('checklist.md');
-    }catch(e){err.textContent=e.message||'Network error'}}}
+    }catch(e){err.textContent=e.message||'Network error'}
+    finally{if(btn)btn.disabled=false}}}
 function checklistHtml(items){
   if(!items.length)return '<p><small>No checklist items yet.</small></p>';
   return items.map(i=>{const m=i.meta||{};
     return `<div class="row ${i.ticked?'done':''}" data-item="${esc(i.id)}"><input type="checkbox" disabled ${i.ticked?'checked':''}><span class="id">${esc(i.id)}</span>
-    <span class="ti">${esc(i.title)}${m.premium==='true'?'<span class="tag">premium</span>':''}${m.cloud==='true'?'<span class="tag">cloud</span>':''}${i.locked?'<span class="tag lock">filed</span>':''}${m.took?`<span class="tag">took ${esc(m.took)} min</span>`:''}${m.changed?`<span class="tag">changed since filing ${esc(m.changed)}</span>`:''}${m.manual==='true'?'<span class="tag">ticked by hand</span>':''}
+    <span class="ti">${esc(i.title)}${m.premium==='true'?'<span class="tag">premium</span>':''}${m.cloud==='true'?'<span class="tag">cloud</span>':''}${i.locked?'<span class="tag lock">filed</span>':''}${m.took?`<span class="tag">took ${esc(m.took)} min</span>`:''}${m.changed?`<span class="tag">changed since filing ${esc(m.changed)}</span>`:''}${(n=>n?`<span class="tag" data-done-note="${n.kind}" title="${esc(n.title)}">${esc(n.text)}</span>`:'')(checkoffView.doneNote(m))}
     ${i.pieceTotal?`<span class="tag" title="Sub-pieces done / total">${i.pieceDone}/${i.pieceTotal} pieces</span>`:''}${(i.deps||[]).length?`<br><small>after ${esc(i.deps.join(', '))}</small>`:''}${i.body?`<br><small>${esc(i.body)}</small>`:''}${piecesHtml(i)}</span>
     <span class="acts">${actionsHtml(i)}</span></div>`}).join('');
 }
@@ -214,6 +260,12 @@ function displayError(element, response) {
 window.displayError = displayError;
 document.addEventListener('click',async ev=>{
   const gb=ev.target.closest('[data-grill]');if(gb){itemGrill(gb.dataset.grill);return}
+  const mb=ev.target.closest('[data-markdone]');
+  if(mb){const piece=mb.dataset.markpiece||'',host=piece?mb.closest('li.piece'):mb.closest('.row');   // a piece's form opens inside that piece's line
+    if(host&&!host.querySelector(':scope > [data-markform]')){host.insertAdjacentHTML('beforeend',markDoneForm(mb.dataset.markdone,piece));host.querySelector(':scope > [data-markform] input').focus()}return}
+  if(ev.target.closest('[data-markcancel]')){ev.target.closest('[data-markform]').remove();return}
+  const ub=ev.target.closest('[data-unmark]');
+  if(ub){const up=ub.dataset.unmarkpiece||'';try{await post(`/api/features/${cur}/checklist/${ub.dataset.unmark}/unmark-done`,up?{piece:up}:{});toast(ub.dataset.unmark+(up?'/'+up:'')+' is open again');await loadLibrary();await openFile('checklist.md')}catch(e){toast('Undo failed: '+e.message)}return}
   const db=ev.target.closest('[data-dismiss]');
   if(db){const[r,id]=db.dataset.dismiss.split('|');try{
     await post(`/api/proposals/${r}/${id}/dismiss`,{why:'Dismissed'});
@@ -252,6 +304,27 @@ document.addEventListener('click',async ev=>{
   }catch(e){toast(e.message)}
 });
 $('q').addEventListener('keydown',ev=>{if(ev.key==='Enter')runSearch().catch(e=>toast(e.message))});
+$('bSweep').onclick=()=>runSweep(true);
+document.addEventListener('submit',async ev=>{const f=ev.target.closest('[data-markform]');if(!f)return;ev.preventDefault();
+  const id=f.dataset.markform,err=f.querySelector('[data-markerr]');err.textContent='';
+  const fp=f.dataset.markformpiece||'';
+  try{await post(`/api/features/${cur}/checklist/${id}/mark-done`,Object.assign({reason:f.reason.value,ref:f.ref.value},fp?{piece:fp}:{}));toast(id+(fp?'/'+fp:'')+' marked done by hand');await loadLibrary();await openFile('checklist.md')}
+  catch(e){err.textContent=e.message}});
+$('bSort').onclick=()=>{sorting=!sorting;$('bSort').classList.toggle('on',sorting);$('bSort').setAttribute('aria-pressed',String(sorting));renderList()};
+$('rankSync').onclick=async ev=>{if(ev.target.id!=='bRankRetry')return;ev.stopPropagation();
+  try{rankSync=(await post('/api/features/order/push',{})).rankSync}catch(e){toast(e.message)}renderRankSync()};
+// Drag and drop in Sort mode. Each drop saves at once (POST /api/features/order); a failed save puts the list back.
+const dropTarget=ev=>{const line=ev.target.closest('#sortLine');if(line)return {el:line,target:{end:true}};
+  const card=ev.target.closest('.card[data-drag]');if(!card)return null;
+  return {el:card,target:card.dataset.drag==='placed'?{before:card.dataset.s}:{unrank:true}}};
+$('list').addEventListener('dragstart',ev=>{const c=ev.target.closest('.card[data-drag]');if(!sorting||!c)return;dragSlug=c.dataset.s;c.classList.add('dragging');ev.dataTransfer.effectAllowed='move';ev.dataTransfer.setData('text/plain',dragSlug)});
+// dragenter is accepted as well as dragover: a fast drag can enter a row and be released before the first dragover on it, and the drop would be lost.
+const dragOver=ev=>{if(!sorting||!dragSlug)return;const t=dropTarget(ev);if(!t)return;ev.preventDefault();
+  document.querySelectorAll('#list .over').forEach(e=>e.classList.remove('over'));if(!t.target.unrank)t.el.classList.add('over')};
+$('list').addEventListener('dragenter',dragOver);$('list').addEventListener('dragover',dragOver);
+$('list').addEventListener('dragend',()=>{dragSlug=null;document.querySelectorAll('#list .over,#list .dragging').forEach(e=>e.classList.remove('over','dragging'))});
+$('list').addEventListener('drop',ev=>{if(!sorting||!dragSlug)return;const t=dropTarget(ev);if(!t)return;ev.preventDefault();
+  const next=featureOrder.orderAfterDrop(order,dragSlug,t.target);dragSlug=null;if(next)saveOrder(next);else renderList()});
 $('bNew').onclick=newForm;$('bRefresh').onclick=()=>loadLibrary().then(()=>{if(cur&&!editing)openFeature(cur,curPath)}).catch(e=>toast(e.message));
 $('bView').onclick=()=>openFile(curPath).catch(e=>toast(e.message));$('bEdit').onclick=()=>startEdit().catch(e=>toast(e.message));$('bSave').onclick=save;
 /* ---- views: board, by repo, graph (read-only, computed when asked) ---- */
