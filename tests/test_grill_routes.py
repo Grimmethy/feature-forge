@@ -99,7 +99,7 @@ class GrillRouteTests(unittest.TestCase):
         r = self.client.post("/api/grill/start", json={"feature": self.slug, "node": "FF-3"})
         self.assertEqual(r.status_code, 201)
         self.assertEqual((r.get_json()["id"], r.get_json()["node"]), ("chat-1-abc", "FF-3"))
-        self.assertEqual(self.fake.calls[0][2], {"provider": "claude", "readOnly": True})
+        self.assertEqual(self.fake.calls[0][2], {"provider": "claude", "readOnly": True, "grill": True})
         self.assertEqual([s["id"] for s in self.client.get(f"/api/grill/{self.slug}/sessions").get_json()], ["chat-1-abc"])
 
     def test_start_for_an_unknown_checklist_item_is_404_before_any_chat_call(self):

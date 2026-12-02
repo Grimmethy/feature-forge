@@ -164,7 +164,7 @@ class StartUsesTheChoiceTests(unittest.TestCase):
     def test_local_chosen_opens_a_read_only_local_session_with_no_swap(self):
         self.set_facts(LOCAL_UP, LANE_UP)
         meta = grill.start(self.slug, root=self.root)
-        self.assertEqual(self.fake.calls, [("POST", "/api/chat/new", {"provider": "local", "readOnly": True})])
+        self.assertEqual(self.fake.calls, [("POST", "/api/chat/new", {"provider": "local", "readOnly": True, "grill": True})])
         self.assertEqual((meta["provider"], meta["model"], meta["account"]), ("local", "ornith:35b", None))
         saved = grill.load_meta(self.slug, "chat-9-xyz", self.root)
         self.assertEqual((saved["provider"], saved["model"], saved["modelReason"]), ("local", "ornith:35b", "local model available"))
@@ -172,7 +172,7 @@ class StartUsesTheChoiceTests(unittest.TestCase):
     def test_claude_chosen_opens_a_read_only_claude_session_and_swaps_the_account(self):
         self.set_facts(LOCAL_DOWN, LANE_UP)
         meta = grill.start(self.slug, root=self.root)
-        self.assertEqual(self.fake.calls[0], ("POST", "/api/chat/new", {"provider": "claude", "readOnly": True}))
+        self.assertEqual(self.fake.calls[0], ("POST", "/api/chat/new", {"provider": "claude", "readOnly": True, "grill": True}))
         self.assertEqual(self.fake.calls[1], ("POST", "/api/chat/chat-9-xyz/swap", {"provider": "claude", "account": "claude-main"}))
         self.assertEqual((meta["provider"], meta["model"], meta["account"]), ("claude", "sonnet", "claude-main"))
 

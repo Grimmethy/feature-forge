@@ -142,11 +142,10 @@ class SeedTests(GrillTestBase):
 
 
 class SessionTests(GrillTestBase):
-    def test_start_opens_a_read_only_claude_session_and_saves_meta(self):
+    def test_start_opens_a_read_only_local_session_and_saves_meta(self):
         slug = self.feature()
         meta = grill.start(slug, root=self.root)
-        self.assertEqual(self.fake.calls[0], ("POST", "/api/chat/new", {"provider": "claude", "readOnly": True}))
-        self.assertEqual(self.fake.calls[1], ("POST", "/api/chat/chat-1-abc/swap", {"provider": "claude", "account": "claude-main"}))
+        self.assertEqual(self.fake.calls[0], ("POST", "/api/chat/new", {"provider": "local", "readOnly": True, "grill": True}))
         self.assertEqual((meta["id"], meta["feature"], meta["node"]), ("chat-1-abc", slug, "feature"))
         self.assertEqual(grill.load_meta(slug, "chat-1-abc", self.root)["id"], "chat-1-abc")
         self.assertEqual([m["id"] for m in grill.list_sessions(slug, self.root)], ["chat-1-abc"])
