@@ -661,3 +661,51 @@ class HardLimitTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnitsFiledToAnotherRepo(Base):
+    """2026-12-02 (carried by hand): the manager looks each item/piece task up in the pipeline it was filed to (the item's Repo line, the piece's repo),
+    not always the feature's -- 'Critical state' FF-10 (Repo: feature-forge) was re-filed because its task was looked for in agent-manager."""
+
+    def setUp(self):
+        super().setUp()
+        self.pipe2 = self.tmp / "pipe2"
+        for s in ("adhoc", "pending", "review", "blocked", "done"):
+            (self.pipe2 / "queue" / s).mkdir(parents=True)
+        reg = self.tmp / "projects.json"
+        reg.write_text(json.dumps([{"repoRoot": "/r/alpha", "pipelineDir": str(self.pipe), "domainsPath": "x", "label": "alpha"},
+                                   {"repoRoot": "/r/beta", "pipelineDir": str(self.pipe2), "domainsPath": "y", "label": "beta"}]))
+        self.filed = (NOW - timedelta(minutes=150)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def put2(self, state, tid, rec):
+        (self.pipe2 / "queue" / state / f"{tid}.json").write_text(json.dumps(rec))
+
+    def test_an_item_with_its_own_repo_line_is_found_in_that_repo_and_not_refiled(self):
+        store.write_file(self.slug, "checklist.md", f"# Checklist: Thing\n\n- [ ] FF-1 One <!-- task: t-beta filed: {self.filed} deps: -->\n  Repo: beta\n  the text\n", self.root)
+        self.put2("pending", "t-beta", {"status": "pending"})
+        [c] = manager.candidates(self.root)
+        self.assertEqual((c["item"], c["label"]), ("FF-1", "pending"))
+        self.tick("on")
+        self.assertEqual(self.calls, [], "nothing re-filed")
+        self.assertEqual(self.items()["FF-1"]["meta"]["task"], "t-beta")
+
+    def test_a_piece_with_its_own_repo_is_found_in_that_repo(self):
+        store.write_file(self.slug, "checklist.md", f"# Checklist: Thing\n\n- [ ] FF-1 Step <!-- filed: {self.filed} deps: -->\n"
+                         f"  - [ ] 1a First <!-- task: p-beta filed: {self.filed} -->\n    Repo: beta\n", self.root)
+        self.put2("review", "p-beta", {"status": "review"})
+        [c] = manager.candidates(self.root)
+        self.assertEqual((c["item"], c["label"]), ("FF-1/1a", "review"))
+
+    def test_an_item_without_a_repo_line_is_still_looked_up_in_the_feature_repo(self):
+        self.put2("pending", "t-pend", {"status": "pending"})          # the same id in ANOTHER repo must not count
+        [c] = manager.candidates(self.root)
+        self.assertEqual(c["label"], None)
+        self.put("pending", "t-pend", {"status": "pending"})
+        [c] = manager.candidates(self.root)
+        self.assertEqual(c["label"], "pending")
+
+    def test_an_unregistered_repo_line_falls_back_to_the_feature_repo(self):
+        store.write_file(self.slug, "checklist.md", f"# Checklist: Thing\n\n- [ ] FF-1 One <!-- task: t-x filed: {self.filed} deps: -->\n  Repo: nowhere\n", self.root)
+        self.put("pending", "t-x", {"status": "pending"})
+        [c] = manager.candidates(self.root)
+        self.assertEqual(c["label"], "pending")

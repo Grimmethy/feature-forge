@@ -291,6 +291,16 @@ def _act(outcome: str, slug: str, key: str, reason: str, root: Path | None, now:
     return "note written"
 
 
+def _pipeline_for(unit_repo: str, feature_repo: str, feature_pipeline: str) -> str:
+    """The pipeline dir of the repo a unit was filed to; the feature's own when it is the feature repo or not a registered project."""
+    if unit_repo == feature_repo:
+        return feature_pipeline
+    try:
+        return filing.project_for(unit_repo)["pipelineDir"]
+    except filing.FilingError:
+        return feature_pipeline
+
+
 def candidates(root: Path | None = None) -> list[dict]:
     """Every filed, unticked task with where it stands, oldest filing first: an item's own task and each piece's task (item 'FF-4/4c')."""
     out = []
@@ -307,11 +317,16 @@ def candidates(root: Path | None = None) -> list[dict]:
         for it in checklist.items(entries):
             if it["ticked"]:
                 continue
-            units = [(it["id"], it["meta"])] if it["meta"].get("task") else []
-            units += [(f"{it['id']}/{p['id']}", dict(p["meta"], premium=it["meta"].get("premium", ""))) for p in checklist.pieces(it)
+            pieces = checklist.pieces(it)
+            # Each unit is looked up where filing.file_item put it (2026-12-02, carried by hand): an item without pieces honours its own Repo line,
+            # a piece its own repo, everything else the feature's repo. Looking every unit up in the feature's pipeline read a task routed to another
+            # repo as 'in no queue folder' and re-filed it ('Critical state' FF-10: a second task 3 minutes after the first was claimed).
+            item_repo = (filing._item_repo_line(it) if not pieces else None) or repo
+            units = [(it["id"], it["meta"], item_repo)] if it["meta"].get("task") else []
+            units += [(f"{it['id']}/{p['id']}", dict(p["meta"], premium=it["meta"].get("premium", "")), p.get("repo") or repo) for p in pieces
                       if not p["ticked"] and p["meta"].get("task")]
-            for key, meta in units:
-                label, rec = status.find_task(pipeline, meta["task"])
+            for key, meta, unit_repo in units:
+                label, rec = status.find_task(_pipeline_for(unit_repo, repo, pipeline), meta["task"])
                 out.append({"slug": slug, "item": key, "task": meta["task"], "label": label, "record": rec, "meta": meta,
                             "filed": status._filed_at(meta, rec or {})})
     return sorted(out, key=lambda c: (c["filed"] is None, c["filed"] or datetime.max.replace(tzinfo=timezone.utc)))
