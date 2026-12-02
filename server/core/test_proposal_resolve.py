@@ -78,6 +78,18 @@ class TestResolveProposal(unittest.TestCase):
         self.assertIn("First", str(ctx.exception))
         self.assertIn("FF-99", str(ctx.exception))
 
+    def test_piece_level_dependency_raises_proposal_dependency_error(self):
+        """A piece-level dependency such as FF-1b raises ProposalDependencyError."""
+        proposal = {
+            "ops": [
+                {"op": "add", "title": "First", "deps": ["FF-1b"]},
+            ]
+        }
+        with self.assertRaises(proposal_resolve.ProposalDependencyError) as ctx:
+            proposal_resolve.resolve_proposal(proposal, items=[])
+        self.assertIn("dependencies must be whole items like FF-1", str(ctx.exception))
+        self.assertIn("FF-1b", str(ctx.exception))
+
     def test_real_list_not_mutated(self):
         """The input items list is not mutated by resolve_proposal."""
         original_items = [
