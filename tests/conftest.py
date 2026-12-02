@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from server.core import grill_model  # noqa: E402
 
 CLOUD_ONLY = {"local": {"ok": False, "why": "test default: local off"},
-              "cloud": {"ok": True, "why": "test default: 1 cloud lane(s) active or idle", "paused": False, "model": "sonnet"}}
+              "cloud": {"ok": True, "why": "test default: 1 cloud lane(s) active or idle", "model": "sonnet"}}
 
 
 @pytest.fixture(autouse=True)

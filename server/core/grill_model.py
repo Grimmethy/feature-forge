@@ -5,12 +5,11 @@ asks the model server itself: it asks the two services that own the facts.
   * local: the chat plugin (it runs the local provider; the turn then waits its place in the GPU arbiter).
     Local counts as available when the chat plugin's /healthz answers ok.
   * cloud: the Agent Manager dashboard. A cloud lane counts as available when /api/cloud-dial says the dial is
-    available and at least one lane is active or idle. Claude paused comes from /api/worker-models (claudePaused),
-    the Claude model name from /api/settings/claude.
+    available and at least one lane is active or idle. The Claude model name comes from /api/settings/claude.
 
 choose(facts) is pure: it takes the gathered facts and returns {"provider", "model", "reason"}.
-Order: the owner's override for this session (claude unless Claude is paused, local when local is available),
-then local, then a cloud lane (never while Claude is paused), else a refusal that names both reasons
+Order: the owner's override for this session (claude wins outright), then local when the chat plugin answers,
+then a cloud lane (when one is available), else a refusal that names both reasons
 (provider and model are None and the reason starts with 'refused:').
 """
 from __future__ import annotations
@@ -54,20 +53,19 @@ def local_facts() -> dict:
 
 
 def cloud_facts() -> dict:
-    """{"ok", "why", "paused", "model"}: is a cloud lane switched on, and is Claude paused?"""
+    """{"ok", "why", "model"}: is a cloud lane switched on?"""
     try:
         dial = _get(am_base() + "/api/cloud-dial")
-        paused = _get(am_base() + "/api/worker-models").get("claudePaused") is True
         model = _get(am_base() + "/api/settings/claude").get("model") or "sonnet"
     except (urllib.error.URLError, OSError, ValueError) as e:
-        return {"ok": False, "why": f"the dashboard is unavailable ({e})", "paused": None, "model": None}
+        return {"ok": False, "why": f"the dashboard is unavailable ({e})", "model": None}
     lanes = [lane for lane in (dial.get("lanes") or []) if isinstance(lane, dict)]
     ready = [lane for lane in lanes if lane.get("state") in LANE_READY_STATES]
     if dial.get("available") is not True:
-        return {"ok": False, "why": "the cloud dial is not available", "paused": paused, "model": model}
+        return {"ok": False, "why": "the cloud dial is not available", "model": model}
     if not ready:
-        return {"ok": False, "why": f"no cloud lane is switched on ({len(lanes)} lanes, none active or idle)", "paused": paused, "model": model}
-    return {"ok": True, "why": f"{len(ready)} cloud lane(s) active or idle", "paused": paused, "model": model}
+        return {"ok": False, "why": f"no cloud lane is switched on ({len(lanes)} lanes, none active or idle)", "model": model}
+    return {"ok": True, "why": f"{len(ready)} cloud lane(s) active or idle", "model": model}
 
 
 def gather(override: str | None = None) -> dict:
@@ -75,7 +73,7 @@ def gather(override: str | None = None) -> dict:
     local is available and nobody asked for claude -> the cloud facts are left unchecked."""
     local = local_facts()
     if local["ok"] and override != "claude":
-        cloud = {"ok": False, "why": "not checked (local is available)", "paused": None, "model": None}
+        cloud = {"ok": False, "why": "not checked (local is available)", "model": None}
     else:
         cloud = cloud_facts()
     return {"override": override, "local": local, "cloud": cloud}
@@ -85,17 +83,13 @@ def choose(facts: dict) -> dict:
     override = facts.get("override")
     local = facts.get("local") or {}
     cloud = facts.get("cloud") or {}
-    paused = cloud.get("paused") is True
     claude = {"provider": "claude", "model": cloud.get("model") or "sonnet"}
     here = {"provider": "local", "model": local_model()}
-    if override == "claude" and not paused:
-        return {**claude, "reason": "owner override: claude"}
-    if override == "local" and local.get("ok"):
-        return {**here, "reason": "owner override: local"}
+    if override == "claude":
+        return {**claude, "reason": "owner override"}
     if local.get("ok"):
         return {**here, "reason": "local model available"}
-    if cloud.get("ok") and not paused:
+    if cloud.get("ok"):
         return {**claude, "reason": f"local unavailable ({local.get('why') or 'unknown'}); {cloud.get('why')}"}
-    cloud_why = "Claude is paused" if paused else (cloud.get("why") or "unknown")
     return {"provider": None, "model": None,
-            "reason": f"refused: local: {local.get('why') or 'unknown'}; cloud: {cloud_why}"}
+            "reason": f"refused: local: {local.get('why') or 'unknown'}; cloud: {cloud.get('why') or 'unknown'}"}
