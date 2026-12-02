@@ -286,10 +286,10 @@ def start(slug: str, node: str = "feature", account: str | None = None, root: Pa
         raise GrillError(f"no model for the grill: {choice['reason']}")
     if choice["provider"] == "local":
         used_account = None
-        sid = _call("POST", "/api/chat/new", {"provider": "local", "readOnly": True})["id"]
+        sid = _call("POST", "/api/chat/new", {"provider": "local", "readOnly": True, "grill": True})["id"]
     else:
         used_account = account or DEFAULT_ACCOUNT
-        sid = _call("POST", "/api/chat/new", {"provider": "claude", "readOnly": True})["id"]
+        sid = _call("POST", "/api/chat/new", {"provider": "claude", "readOnly": True, "grill": True})["id"]
         _call("POST", f"/api/chat/{sid}/swap", {"provider": "claude", "account": used_account})
     meta = {"id": sid, "feature": slug, "node": node, "provider": choice["provider"], "model": choice["model"],
             "modelReason": choice["reason"], "account": used_account,
