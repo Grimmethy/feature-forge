@@ -19,7 +19,7 @@ import markdown as md
 from flask import Flask, Response, abort, jsonify, request, send_from_directory, stream_with_context
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import checklist, checklist_deps, checkoff, filing, grill, proposals, rank_push, repo_create, startup_sync, status, store, views  # noqa: E402
+from server.core import checklist, checklist_deps, checkoff, filing, grill, proposals, proposal_resolve, rank_push, repo_create, startup_sync, status, store, views  # noqa: E402
 
 HREF_RE = re.compile(r'href="(?![a-z][a-z0-9+.-]*:|/|#)([^"#]+\.md)"', re.I)
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
@@ -396,7 +396,11 @@ def create_app(root: Path | None = None) -> Flask:
     @app.post("/api/grill/<slug>/<sid>/proposal")
     def grill_proposal(slug, sid):
         proposal = grill.proposal_from_session(slug, sid, froot())
-        return jsonify({"proposal": proposal, "preview": checklist.preview(slug, proposal, froot())})
+        try:
+            preview = checklist.preview(slug, proposal, froot())
+        except proposal_resolve.ProposalDependencyError as e:
+            return jsonify({"error": str(e)}), 400
+        return jsonify({"proposal": proposal, "preview": preview})
 
     @app.get("/api/repos")
     def repos():

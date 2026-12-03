@@ -35,6 +35,10 @@ from . import checklist
 _FF_PREFIX_RE = re.compile(r"^FF-\d+\s*:\s*")
 
 
+class ProposalDependencyError(ValueError):
+    """Raised when a proposal dependency is not a whole item ID (e.g. ``FF-1b``)."""
+
+
 def _short_title(op: dict) -> str:
     """Return a short human-readable name for an op (its title without prefix)."""
     title = op.get("title") or ""
@@ -98,8 +102,9 @@ def resolve_proposal(proposal: dict, items: list[dict]) -> dict:
             if not dep:
                 continue
             if not re.fullmatch(r"FF-\d+", dep):
-                raise ValueError(
-                    f"op {_short_title(op)}: bad dependency {dep!r}"
+                raise ProposalDependencyError(
+                    f"the proposal names {dep} as a dependency; "
+                    f"dependencies must be whole items like FF-1"
                 )
             if dep == new_id:
                 raise ValueError(
