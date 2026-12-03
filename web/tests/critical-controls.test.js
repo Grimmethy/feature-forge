@@ -1,0 +1,93 @@
+// Critical-state controls tests: client behaviour with a fake fetch, plus
+// static checks that index.html wires the controls, badge and status element.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createCriticalClient } = require('../critical-client.js');
+
+const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+
+function withFakeFetch(responder, fn) {
+  const calls = [];
+  const original = global.fetch;
+  global.fetch = async (url, init) => {
+    calls.push({ url, init });
+    const { status, body } = responder(url, init);
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      text: async () => (body === undefined ? '' : JSON.stringify(body)),
+    };
+  };
+  return Promise.resolve(fn(calls)).finally(() => { global.fetch = original; });
+}
+
+test('a 200 set resolves ok and posts the feature slot', async () => {
+  await withFakeFetch(() => ({ status: 200, body: { type: 'feature', id: 'alpha' } }), async (calls) => {
+    const client = createCriticalClient('');
+    const res = await client.setCritical('alpha', 'tester');
+    assert.equal(res.ok, true);
+    assert.equal(res.status, 200);
+    assert.equal(calls[0].url, '/api/critical');
+    assert.equal(calls[0].init.method, 'POST');
+    assert.deepEqual(JSON.parse(calls[0].init.body), { type: 'feature', id: 'alpha', by: 'tester' });
+  });
+});
+
+test('a 200 clear resolves ok and posts to /api/critical/clear', async () => {
+  await withFakeFetch(() => ({ status: 200, body: {} }), async (calls) => {
+    const client = createCriticalClient('');
+    const res = await client.clearCritical('tester');
+    assert.equal(res.ok, true);
+    assert.equal(calls[0].url, '/api/critical/clear');
+    assert.equal(calls[0].init.method, 'POST');
+  });
+});
+
+test('a 409 set returns the reason from the body without throwing', async () => {
+  await withFakeFetch(() => ({ status: 409, body: { reason: 'slot held by another feature' } }), async () => {
+    const client = createCriticalClient('');
+    const res = await client.setCritical('alpha', 'tester');
+    assert.equal(res.ok, false);
+    assert.equal(res.status, 409);
+    assert.equal(res.body.reason, 'slot held by another feature');
+  });
+});
+
+test('getCritical issues exactly one GET /api/critical', async () => {
+  await withFakeFetch(() => ({ status: 200, body: { type: null, id: null } }), async (calls) => {
+    const client = createCriticalClient('');
+    await client.getCritical();
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, '/api/critical');
+    assert.equal(calls[0].init.method, 'GET');
+  });
+});
+
+test('index.html loads the critical client via a script tag', () => {
+  assert.ok(html.includes('<script src="critical-client.js"></script>'));
+});
+
+test('index.html has Set critical, Clear critical buttons, badge and status element', () => {
+  assert.ok(html.includes('id="bSetCrit"'));
+  assert.ok(html.includes('id="bClearCrit"'));
+  assert.ok(html.includes('id="slotBadge"'));
+  assert.ok(html.includes('id="critStatus"'));
+});
+
+test('badge condition checks type feature and id against the open slug, without setBy', () => {
+  assert.ok(html.includes("c.type==='feature'&&c.id===slug"));
+  const seg = html.split('function renderCrit')[1].slice(0, 200);
+  assert.ok(!seg.includes('setBy'));
+});
+
+test('409 reason is written into the status element and no alert, confirm or prompt is used', () => {
+  assert.ok(html.includes('st.textContent=j.reason'));
+  assert.ok(!/alert\(|confirm\(|prompt\(/.test(html));
+});
+
+test('controls refetch GET /api/critical after set or clear', () => {
+  assert.ok(html.includes("fetch('/api/critical')"));
+  assert.ok(html.includes('await refreshCrit(slug);'));
+});
