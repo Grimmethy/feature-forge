@@ -19,7 +19,7 @@ import markdown as md
 from flask import Flask, Response, abort, jsonify, request, send_from_directory, stream_with_context
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import checklist, checklist_deps, checkoff, filing, grill, proposals, rank_push, repo_create, startup_sync, status, store, views  # noqa: E402
+from server.core import checklist, checklist_deps, checkoff, filing, grill, proposals, rank_push, repo_create, search_utils, startup_sync, status, store, views  # noqa: E402
 
 HREF_RE = re.compile(r'href="(?![a-z][a-z0-9+.-]*:|/|#)([^"#]+\.md)"', re.I)
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
@@ -199,21 +199,48 @@ def create_app(root: Path | None = None) -> Flask:
 
     @app.get("/api/search")
     def search():
-        q = request.args.get("q", "").strip().lower()
+        q = request.args.get("q", "").strip()
         if not q:
             return jsonify([])
-        hits: list[dict] = []
-        for f in store.list_features(froot()):
-            base = store.feature_dir(f["slug"], froot())
-            for p in _md_files(f["slug"], froot()):
-                text = p.read_text(encoding="utf-8")
-                i = text.lower().find(q)
-                if i >= 0:
-                    snip = text[max(0, i - SNIPPET): i + len(q) + SNIPPET].replace("\n", " ")
-                    hits.append({"slug": f["slug"], "path": p.relative_to(base).as_posix(), "snippet": snip})
-                    if len(hits) >= SEARCH_CAP:
-                        return jsonify(hits)
-        return jsonify(hits)
+        # Mode-aware: extract words for multi-word queries, use exact matching for single words/phrases
+        words = search_utils.extract_words(q)
+        if len(words) > 1:
+            # Multi-word: use word-based matching via search_features
+            hits = store.search_features(froot(), words)
+            # Enrich with snippets
+            result = []
+            for hit in hits:
+                slug = hit["slug"]
+                base = store.feature_dir(slug, froot())
+                # Find which file has the best match
+                best_snip = ""
+                for p in _md_files(slug, froot()):
+                    text = p.read_text(encoding="utf-8")
+                    for w in words:
+                        i = text.lower().find(w.lower())
+                        if i >= 0:
+                            snip = text[max(0, i - SNIPPET): i + len(w) + SNIPPET].replace("\n", " ")
+                            if not best_snip or len(snip) > len(best_snip):
+                                best_snip = snip
+                result.append({"slug": slug, "path": "", "snippet": best_snip, "words_matched": hit["words_matched"], "title_hits": hit["title_hits"], "checklist_hits": hit["checklist_hits"]})
+                if len(result) >= SEARCH_CAP:
+                    break
+            return jsonify(result)
+        else:
+            # Single word/phrase: use exact substring matching (original behavior)
+            q_lower = q.lower()
+            hits: list[dict] = []
+            for f in store.list_features(froot()):
+                base = store.feature_dir(f["slug"], froot())
+                for p in _md_files(f["slug"], froot()):
+                    text = p.read_text(encoding="utf-8")
+                    i = text.lower().find(q_lower)
+                    if i >= 0:
+                        snip = text[max(0, i - SNIPPET): i + len(q) + SNIPPET].replace("\n", " ")
+                        hits.append({"slug": f["slug"], "path": p.relative_to(base).as_posix(), "snippet": snip})
+                        if len(hits) >= SEARCH_CAP:
+                            return jsonify(hits)
+            return jsonify(hits)
 
     @app.get("/api/features/<slug>/checklist")
     def get_checklist(slug):
