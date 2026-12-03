@@ -86,7 +86,7 @@ form.rf select,form.rf input{background:var(--bg);color:var(--text);border:1px s
 </div>
 <div id="main">
   <div id="top"><span class="path" id="path">Pick a feature, or create one.</span><span id="file-msg" class="warn" style="display:none;margin-left:8px;font-size:13px"></span>
-    <button id="bRepo" style="display:none" title="Which repo is this feature built in?">Choose repo</button><button id="bGrill" class="primary" style="display:none" title="Interview me about this feature">&#128293; Grill</button><button id="bGraph" style="display:none" title="The dependency graph of this feature">Graph</button><button id="bView" class="on" style="display:none">View</button><button id="bEdit" style="display:none">Edit</button><button id="bSave" class="primary" style="display:none">Save</button></div>
+    <button id="bRepo" style="display:none" title="Which repo is this feature built in?">Choose repo</button><button id="bGrill" class="primary" style="display:none" title="Interview me about this feature">&#128293; Grill</button><button id="bGraph" style="display:none" title="The dependency graph of this feature">Graph</button><button id="bView" class="on" style="display:none">View</button><button id="bEdit" style="display:none">Edit</button><button id="bSave" class="primary" style="display:none">Save</button><button id="bSetCrit" style="display:none" title="Make this feature the critical one">Set critical</button><button id="bClearCrit" style="display:none" title="Clear the critical slot">Clear critical</button><span id="slotBadge" class="tag need" style="display:none">critical</span><span id="critStatus" class="warn" style="font-size:13px"></span></div>
   <div id="body"><div id="tree"></div><div id="view"></div><textarea id="edit" spellcheck="false"></textarea></div>
 </div>
 <div id="grill" data-state="idle">
@@ -103,6 +103,7 @@ form.rf select,form.rf input{background:var(--bg);color:var(--text);border:1px s
 <script src="checkoff-view.js"></script>
 <script src="grill-model-label.js"></script>
 <script src="lost-work.js"></script>
+<script src="critical-client.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const STATUSES=['Grilling','Planned','Filed','Building','Done'];
@@ -148,7 +149,13 @@ async function loadLibrary(){let r;try{r=await api('/api/features')}catch(e){
   renderFilters();renderList();renderRankSync()}
 
 function clearMain(){$('view').style.maxWidth='';$('view').style.display='block';$('edit').style.display='none';editing=false}
-function showButtons(on){['bRepo','bGrill','bGraph','bView','bEdit'].forEach(b=>$(b).style.display=on?'':'none');$('bSave').style.display='none'}
+function showButtons(on){['bRepo','bGrill','bGraph','bView','bEdit','bSetCrit','bClearCrit'].forEach(b=>$(b).style.display=on?'':'none');$('bSave').style.display='none'}
+let critState=null;
+function renderCrit(slug){const c=critState;$('slotBadge').style.display=(c&&c.type==='feature'&&c.id===slug)?'':'none';}
+async function refreshCrit(slug){try{const r=await fetch('/api/critical');critState=await r.json();}catch(e){critState=null;}renderCrit(slug);}
+async function critAct(slug,action){const st=$('critStatus');st.textContent='';try{const r=await fetch('/api/critical/'+action,{method:'POST',headers:{'content-type':'application/json'},body:action==='set'?JSON.stringify({type:'feature',id:slug}):'{}'});if(r.status===409){const j=await r.json().catch(()=>({}));st.textContent=j.reason||j.error||'Refused (409)';}else if(!r.ok){st.textContent='Error '+r.status;}}catch(e){st.textContent='Error: '+e.message;}await refreshCrit(slug);}
+$('bSetCrit').onclick=()=>critAct(cur,'set');
+$('bClearCrit').onclick=()=>critAct(cur,'clear');
 let lintArmed=new Set(),taskStates={};
 function piecesHtml(i){if(!(i.pieces||[]).length)return '';
   return '<ul class="pieces">'+i.pieces.map(p=>{const m=p.meta||{};
@@ -207,6 +214,7 @@ function checklistHtml(items){
     <span class="acts">${actionsHtml(i)}</span></div>`}).join('');
 }
 async function openFeature(slug,path){
+refreshCrit(slug);
   cur=slug;renderList();clearMain();showButtons(true);$('tree').style.display='block';refreshRepo().catch(()=>{});
   const tree=await api(`/api/features/${slug}/tree`);
   $('tree').innerHTML=tree.map(t=>`<div class="f" data-p="${esc(t.path)}"><span>${esc(t.path)}</span><small>${t.words}</small></div>`).join('');
