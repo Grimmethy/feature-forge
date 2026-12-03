@@ -387,6 +387,43 @@ def list_features(root: Path | None = None) -> list[dict]:
     return [rows[s] for s in listed + sorted(s for s in rows if s not in listed)]
 
 
+def search_features(root: Path | None, words) -> list[dict]:
+    """Features whose title, request.md text, or checklist item titles together contain every query word (case-insensitive substring).
+
+    Each hit is the list_features row plus words_matched (query words found), title_hits (query words in the title) and checklist_hits
+    (checklist items whose title contains at least one query word). Sorted by title_hits + checklist_hits, descending; ties keep list_features order.
+    An empty query returns []."""
+    terms: list[str] = []
+    for w in words or []:
+        t = str(w).strip().lower()
+        if t and t not in terms:
+            terms.append(t)
+    if not terms:
+        return []
+    hits: list[dict] = []
+    for row in list_features(root):
+        slug = row["slug"]
+        title_l = row["title"].lower()
+        try:
+            request_l = read_file(slug, "request.md", root).lower()
+        except StoreError:
+            request_l = ""
+        item_titles = [i["title"].lower() for i in parse_checklist(slug, root)]
+        found = 0
+        for t in terms:
+            if t in title_l or t in request_l or any(t in it for it in item_titles):
+                found += 1
+        if found != len(terms):
+            continue
+        title_hits = sum(1 for t in terms if t in title_l)
+        checklist_hits = sum(1 for it in item_titles if any(t in it for t in terms))
+        hit = dict(row)
+        hit.update(words_matched=found, title_hits=title_hits, checklist_hits=checklist_hits)
+        hits.append(hit)
+    hits.sort(key=lambda h: h["title_hits"] + h["checklist_hits"], reverse=True)
+    return hits
+
+
 def placed_ranks(root: Path | None = None) -> dict[str, int]:
     """{slug: rank} for the features the owner has PLACED: named in order.json, existing, and not Done. 1 = top; ranks close up over Done ones.
     A feature the saved order does not name has no rank here (feature_ranks below gives it one by name; that is the list position, not a priority).
