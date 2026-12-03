@@ -2,13 +2,15 @@
  * Critical-state client for the dashboard critical routes.
  *
  * createCriticalClient(baseUrl) returns a client bound to the base URL the
- * caller supplies, so the same code can target the dashboard directly or a
- * feature-forge proxy path. Each function is a single request triggered by its
- * caller; nothing here polls or re-sends on its own.
+ * caller supplies. Each function is a single request triggered by its caller;
+ * nothing here polls or re-sends on its own.
  *
  * Every function resolves to {ok, status, body} for any HTTP status, so a 409
  * is returned as {ok: false, status: 409, body} and does not throw. Network
  * failures (fetch rejects) are not caught and propagate to the caller.
+ *
+ * Loads as a plain browser <script> (exposes createCriticalClient globally)
+ * and as a CommonJS module under node --test.
  */
 
 /**
@@ -71,6 +73,6 @@ function createCriticalClient(baseUrl) {
   return { getCritical, setCritical, clearCritical };
 }
 
-module.exports = {
-  createCriticalClient
-};
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { createCriticalClient };
+}
