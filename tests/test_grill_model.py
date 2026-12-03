@@ -133,6 +133,59 @@ class GatherTests(unittest.TestCase):
 REAL_GATHER = grill_model.gather      # taken at import, before the shared fixture replaces it for each test
 
 
+class ParseModelOverrideTests(unittest.TestCase):
+    def test_valid_provider_model(self):
+        self.assertEqual(grill_model.parse_model_override("claude:opus"), ("claude", "opus"))
+
+    def test_valid_provider_model_with_extra_colons(self):
+        # partition keeps everything after the first colon in model
+        self.assertEqual(grill_model.parse_model_override("claude:op1:beta"), ("claude", "op1:beta"))
+
+    def test_missing_colon_returns_none_none(self):
+        self.assertEqual(grill_model.parse_model_override("claude"), (None, None))
+
+    def test_empty_string_returns_none_none(self):
+        self.assertEqual(grill_model.parse_model_override(""), (None, None))
+
+    def test_none_returns_none_none(self):
+        self.assertEqual(grill_model.parse_model_override(None), (None, None))
+
+    def test_whitespace_is_stripped(self):
+        self.assertEqual(grill_model.parse_model_override("  claude : opus  "), ("claude", "opus"))
+
+    def test_empty_provider_returns_none_for_provider(self):
+        self.assertEqual(grill_model.parse_model_override(":opus"), (None, "opus"))
+
+    def test_empty_model_returns_none_for_model(self):
+        self.assertEqual(grill_model.parse_model_override("claude:"), ("claude", None))
+
+
+class CloudFactsModelOverrideTests(unittest.TestCase):
+    def test_model_override_is_used_when_present(self):
+        fake = FakeServices(healthz=None, lane_states=("active",), available=True)
+        saved = grill_model._urlopen
+        grill_model._urlopen = fake
+        self.addCleanup(lambda: setattr(grill_model, "_urlopen", saved))
+        result = grill_model.cloud_facts(model_override="claude:haiku")
+        self.assertEqual(result["model"], "haiku")
+
+    def test_model_override_invalid_format_falls_back_to_dashboard(self):
+        fake = FakeServices(healthz=None, lane_states=("active",), available=True)
+        saved = grill_model._urlopen
+        grill_model._urlopen = fake
+        self.addCleanup(lambda: setattr(grill_model, "_urlopen", saved))
+        result = grill_model.cloud_facts(model_override="no-colon-here")
+        self.assertEqual(result["model"], "opus")  # from FakeServices /api/settings/claude
+
+    def test_model_override_none_uses_dashboard(self):
+        fake = FakeServices(healthz=None, lane_states=("active",), available=True)
+        saved = grill_model._urlopen
+        grill_model._urlopen = fake
+        self.addCleanup(lambda: setattr(grill_model, "_urlopen", saved))
+        result = grill_model.cloud_facts(model_override=None)
+        self.assertEqual(result["model"], "opus")  # from FakeServices /api/settings/claude
+
+
 class FakeChat:
     def __init__(self):
         self.calls = []

@@ -52,13 +52,29 @@ def local_facts() -> dict:
         return {"ok": False, "why": f"the chat plugin is unavailable ({e})"}
 
 
-def cloud_facts() -> dict:
+def parse_model_override(value: str) -> tuple[str | None, str | None]:
+    """Parse 'provider:model' into (provider, model). Returns (None, None) on failure."""
+    if not value or not isinstance(value, str):
+        return None, None
+    if ":" not in value:
+        return None, None
+    provider, _, model = value.partition(":")
+    provider = provider.strip() or None
+    model = model.strip() or None
+    return provider, model
+
+
+def cloud_facts(model_override: str | None = None) -> dict:
     """{"ok", "why", "model"}: is a cloud lane switched on?"""
     try:
         dial = _get(am_base() + "/api/cloud-dial")
         model = _get(am_base() + "/api/settings/claude").get("model") or "sonnet"
     except (urllib.error.URLError, OSError, ValueError) as e:
         return {"ok": False, "why": f"the dashboard is unavailable ({e})", "model": None}
+    if model_override is not None:
+        _provider, override_model = parse_model_override(model_override)
+        if override_model is not None:
+            model = override_model
     lanes = [lane for lane in (dial.get("lanes") or []) if isinstance(lane, dict)]
     ready = [lane for lane in lanes if lane.get("state") in LANE_READY_STATES]
     if dial.get("available") is not True:
@@ -68,15 +84,17 @@ def cloud_facts() -> dict:
     return {"ok": True, "why": f"{len(ready)} cloud lane(s) active or idle", "model": model}
 
 
-def gather(override: str | None = None) -> dict:
+def gather(override: str | None = None, model_override: str | None = None) -> dict:
     """The facts choose() needs. The dashboard is only asked when the answer can depend on it:
-    local is available and nobody asked for claude -> the cloud facts are left unchecked."""
+    local is available and nobody asked for claude -> the cloud facts are left unchecked.
+    model_override is a session-level 'provider:model' string that, when present, is forwarded to cloud_facts()
+    and used to pick the model (after parse_model_override succeeds) regardless of provider."""
     local = local_facts()
     if local["ok"] and override != "claude":
         cloud = {"ok": False, "why": "not checked (local is available)", "model": None}
     else:
-        cloud = cloud_facts()
-    return {"override": override, "local": local, "cloud": cloud}
+        cloud = cloud_facts(model_override=model_override)
+    return {"override": override, "local": local, "cloud": cloud, "model_override": model_override}
 
 
 def choose(facts: dict) -> dict:
