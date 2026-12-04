@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import checklist, filing, grill, store
+from .archive_rules import owner_drop, sha_candidates, is_merged_sha, prefix_matches
 
 QUEUE_STATES = ("adhoc", "pending", "drafting", "review", "approved", "blocked", "needs-clarification", "awaiting-confirm",
                 "coordinating", "done")
@@ -268,6 +269,46 @@ def _replacement(rec: dict, own_id: str, projects: list[dict], preferred: str | 
     return {"ids": found, "done": done, "open": open_, "stamp": (max(real) if real else "noop") if stamps and not open_ else None}
 
 
+def _archive_rule(decisions: dict, git_cache: dict, slug: str, item_id: str, rec: dict, task_id: str, project: dict,
+                   projects: list[dict], preferred: str | None, extra_ids=()):
+    """The owner, sha and prefix rules for an item that no replacing task explains. Runs only when _replacement found nothing, in that order.
+    The decision is kept per (feature, item) in `decisions`. Returns {'rule', 'label', 'reason', 'stamp'} (stamp None = undecided, not ticked),
+    or None when no rule applies (the item falls through to _lost_work)."""
+    key = (slug, item_id)
+    if key in decisions:
+        return decisions[key]
+    manual = rec.get("manualArchive") if isinstance(rec.get("manualArchive"), dict) else {}
+    reason = str(manual.get("reason") or "")
+    result = None
+    label = owner_drop(reason) if reason else None
+    if label:
+        result = {"rule": "owner", "label": label, "reason": reason, "stamp": "noop"}
+    if result is None:
+        repo, base = project.get("repoRoot"), project.get("baseBranch") or "master"
+        for sha in sha_candidates(reason):
+            if is_merged_sha(repo, sha, base, git_cache):
+                result = {"rule": "sha", "label": "done by a merged commit", "reason": "done by merged commit %s" % sha, "stamp": "noop"}
+                break
+    if result is None:
+        stem = re.split(r"[-_./:]", task_id, 1)[0]
+        matches = prefix_matches(stem, list(extra_ids))
+        found = []
+        for tid in matches:
+            state, r, proj = _find_in_projects(projects, preferred, tid, exact=True)
+            if state is None:
+                continue
+            _l, _r, stamp, category = _classify(state, r or {}, proj["pipelineDir"])
+            if stamp is not None and category in ("merged", "hub"):
+                found.append((tid, stamp))
+        if len(found) == 1:
+            tid, stamp = found[0]
+            result = {"rule": "prefix", "label": "done by another task", "reason": "done by %s (merged, prefix rule)" % tid, "stamp": stamp}
+        elif matches:
+            result = {"rule": "prefix", "label": "undecided", "reason": "prefix rule: %d of %d matching tasks merged" % (len(found), len(matches)), "stamp": None}
+    decisions[key] = result
+    return result
+
+
 def sync(slug: str, root: Path | None = None, dry_run: bool = False, replaced_index: dict | None = None) -> dict:
     """Tick finished items and pieces and report every filed task's state:
     {'ticked': [keys], 'states': {key: {'state', 'status', 'reason'}}, 'ticked_by_reason': {category: count}}.
@@ -291,6 +332,8 @@ def sync(slug: str, root: Path | None = None, dry_run: bool = False, replaced_in
         return out
     registered_labels = {p.get("label") for p in projects}
     rows = []
+    decisions: dict = {}                                # (feature, item) -> owner/sha/prefix decision, made once per sync
+    git_cache: dict = {}
     finished: dict[str, list[str]] = {}                 # item id -> merge times of the pieces merged in this run
     for key, it, piece, meta in units:
         stamp = _parse_stamp(meta.get("comments", "") or "")
@@ -307,8 +350,12 @@ def sync(slug: str, root: Path | None = None, dry_run: bool = False, replaced_in
         # in its own text that it replaces this one. Every replacing task finished -> the item ticks, tagged 'done-by: <ids>'. Some finished ->
         # it stays open and says how many. A reason that names no task that exists changes nothing (it stays lost work, for a person to decide).
         repl = None
+        rule = None
         if tick_stamp is None:
             repl = _replacement(rec or {}, meta["task"], projects, preferred, (replaced_index or {}).get(meta["task"], ()))
+            if repl is None:
+                rule = _archive_rule(decisions, git_cache, slug, key, rec or {}, meta["task"], project, projects, preferred,
+                                     (replaced_index or {}).get(meta["task"], ()))
         if repl is not None:
             category = REPLACED
             if repl["stamp"] is not None:
@@ -317,7 +364,12 @@ def sync(slug: str, root: Path | None = None, dry_run: bool = False, replaced_in
             else:
                 label = "replaced: %d of %d parts merged" % (len(repl["done"]), len(repl["ids"]))
                 reason = "%s; not merged yet: %s" % (label, ", ".join(repl["open"]))
+        elif rule is not None:
+            category = REPLACED if rule["stamp"] is not None else "undecided"
+            label, reason, tick_stamp = rule["label"], rule["reason"], rule["stamp"]
         out["states"][key] = {"state": label, "status": status, "reason": reason}
+        if rule is not None:
+            out["states"][key]["rule"] = rule["rule"]
         if repl is not None:
             out["states"][key]["replacedBy"] = repl["ids"]
         if category == "lost work":
