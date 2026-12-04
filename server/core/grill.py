@@ -236,13 +236,25 @@ def build_seed(slug: str, root: Path | None = None, repos: Path | None = None, p
                   "from the list below or a new one (propose its name), say why, and let the owner decide.")
     if node != "feature":
         target += item_section(slug, node, root)
+    system_note = (
+        f"You are operating with a constrained context window of {num_ctx} tokens. "
+        "Be efficient with your questions — only ask what you cannot determine yourself.\n\n"
+    )
+    round1_instructions = (
+        "Read the context, then ask the owner the first round: the whole frontier, numbered, each question "
+        "with your recommended answer. Do not ask for anything you can look up.\n\n"
+        "RULES:\n"
+        "- Only read files explicitly mentioned in the request. Do not browse the repo.\n"
+        "- Only ask questions whose answers would change the checklist. Skip cosmetic questions (chart type, color scheme, formatting preferences).\n"
+    )
     return (
         f"You are running a Feature Forge grill session for the feature `{slug}`.\n\n"
+        f"{system_note}"
         "Follow this protocol exactly. This conversation is READ-ONLY: use Read, Grep and Glob to look things up, never try "
         "to change a file. The Forge saves the transcript itself.\n\n"
         f"## Protocol\n\n{protocol_text}\n\n## Target\n\n{target}\n\n## Context\n\n" + "\n\n".join(parts) +
-        "\n\n## Now\n\nRead the context, then ask the owner the first round: the whole frontier, numbered, each question "
-        "with your recommended answer. Do not ask for anything you can look up.\n")
+        f"\n\n## Now\n\n{round1_instructions}"
+    )
 
 
 # ---- sessions (features/<slug>/.grill/<id>.json) ------------------------------------------------------------
