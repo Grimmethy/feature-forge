@@ -28,15 +28,12 @@ import re
 from typing import Iterable
 
 from . import checklist
+from .proposal_dependency_error import ProposalDependencyError, validate_deps
 
 # Strip a leading "FF-n: " (or "FF-n:") from a title.  The model sometimes
 # writes the id twice -- once here and once as the assigned id -- so we
 # normalise it away before handing the title to the checklist layer.
 _FF_PREFIX_RE = re.compile(r"^FF-\d+\s*:\s*")
-
-
-class ProposalDependencyError(ValueError):
-    """Raised when a proposal dependency is not a whole item ID (e.g. ``FF-1b``)."""
 
 
 def _short_title(op: dict) -> str:
@@ -96,6 +93,8 @@ def resolve_proposal(proposal: dict, items: list[dict]) -> dict:
             ff_to_id[f"FF-{prefix_match.group(1)}"] = new_id
         # Validate deps against the working copy.
         raw_deps = op.get("deps") or []
+        # Reject piece-level dependency references (e.g. FF-1a) early.
+        validate_deps(raw_deps)
         validated_deps: list[str] = []
         for dep in raw_deps:
             dep = str(dep).strip()
