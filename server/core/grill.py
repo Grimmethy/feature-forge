@@ -29,6 +29,7 @@ PROPOSAL_RE = re.compile(r"```checklist-diff[ \t]*\n(.*?)\n[ \t]*```", re.S)
 
 _urlopen = urllib.request.urlopen     # tests replace this
 TURN_TIME_LIMIT_S = 900         # seconds a single model turn may take before it is reported as timed out
+num_ctx = 49152                 # context window size (hardcoded)
 
 
 def _sse_frame(payload: dict) -> str:
@@ -293,7 +294,8 @@ def start(slug: str, node: str = "feature", account: str | None = None, root: Pa
         _call("POST", f"/api/chat/{sid}/swap", {"provider": "claude", "account": used_account})
     meta = {"id": sid, "feature": slug, "node": node, "provider": choice["provider"], "model": choice["model"],
             "modelReason": choice["reason"], "account": used_account,
-            "started": time.strftime("%Y-%m-%dT%H:%M:%S"), "saved": False, "seeded": False}
+            "started": time.strftime("%Y-%m-%dT%H:%M:%S"), "saved": False, "seeded": False,
+            "prompt_eval_count": 0, "eval_count": 0}
     save_meta(slug, meta, root)
     return meta
 
@@ -308,6 +310,20 @@ def stream_turn(slug: str, sid: str, message: str | None, root: Path | None = No
     else:
         text = message
     turn = int(meta.get("turns") or 0) + 1      # a retried turn reuses its number: the count only advances after the model accepts it
+    # Check if we should compact before sending the next turn
+    try:
+        session_for_check = dict(meta)
+        session_for_check["transcript"] = transcript(sid)
+        if would_exceed_ctx(session_for_check, session_for_check["transcript"]):
+            compacted = compact_session(session_for_check)
+            _call("POST", f"/api/chat/{sid}/compact", {"compacted_transcript": compacted["compacted_transcript"]})
+            meta["compacted"] = True
+            meta["prompt_eval_count"] = 0
+            meta["eval_count"] = 0
+            save_meta(slug, meta, root)
+            yield _sse_frame({"type": "session-compact", "turn": turn, "reason": "ctx_limit"})
+    except GrillError:
+        pass  # compaction not supported by this provider; continue anyway
     yield _sse_frame({"type": "turn-start", "turn": turn, "started_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "phase": "model"})
     terminal_sent = False
     content_seen = False
@@ -365,6 +381,16 @@ def stream_turn(slug: str, sid: str, message: str | None, root: Path | None = No
                     continue
                 if isinstance(frame, dict) and frame.get("type") == "text":
                     content_seen = True
+                # Track token usage from model responses
+                if isinstance(frame, dict):
+                    pec = frame.get("prompt_eval_count")
+                    ec = frame.get("eval_count")
+                    if pec is not None:
+                        meta["prompt_eval_count"] = meta.get("prompt_eval_count", 0) + int(pec)
+                    if ec is not None:
+                        meta["eval_count"] = meta.get("eval_count", 0) + int(ec)
+                    if pec is not None or ec is not None:
+                        save_meta(slug, meta, root)
                 yield line + "\n"
     except Exception as e:
         if terminal_sent:
@@ -453,6 +479,107 @@ def proposal_from_session(slug: str, sid: str, root: Path | None = None) -> dict
 
 def transcript(sid: str) -> list[dict]:
     return _call("GET", f"/api/chat/{sid}").get("transcript") or []
+
+
+# ---- compaction ------------------------------------------------------------------------------------------
+
+def _estimate_tokens(text: str) -> int:
+    """Rough token estimate: ~4 chars per token, minimum 1."""
+    return max(1, len(text) // 4)
+
+
+def _session_token_usage(session: dict, transcript: list[dict]) -> int:
+    """Estimated total tokens consumed by this session (prompt + eval counts already tracked)."""
+    return session.get("prompt_eval_count", 0) + session.get("eval_count", 0)
+
+
+def _summarize_proposal(entry: dict) -> str:
+    """Collapse an assistant entry's proposal into a compact one-line summary."""
+    text = entry.get("display_text") or entry.get("text") or ""
+    blocks = PROPOSAL_RE.findall(text)
+    if not blocks:
+        return ""
+    try:
+        proposal = json.loads(blocks[-1])
+    except ValueError:
+        return ""
+    ops = proposal.get("ops", [])
+    summaries = []
+    for op in ops:
+        op_type = op.get("type", "")
+        path = op.get("path", "")
+        if op_type == "create_file":
+            summaries.append(f"+{path}")
+        elif op_type == "delete_file":
+            summaries.append(f"-{path}")
+        elif op_type == "update_file":
+            summaries.append(f"~{path}")
+        elif op_type == "add_checklist_item":
+            summaries.append(f"☐ {op.get('item', '').strip()[:60]}")
+        elif op_type == "remove_checklist_item":
+            summaries.append(f"☒ {op.get('item', '').strip()[:60]}")
+    return ", ".join(summaries) if summaries else ""
+
+
+def compact_session(session: dict) -> dict:
+    """Return a compacted view of the session: keep the original request, all answered decisions,
+    and the last proposal; drop file dumps and intermediate questions.
+
+    The returned dict has the same shape as a session meta plus a ``compacted_transcript`` key
+    containing the trimmed conversation history.
+    """
+    transcript = session.get("transcript", [])
+    compacted = []
+    last_proposal_idx = -1
+
+    for i, entry in enumerate(transcript):
+        role = entry.get("role")
+        # Keep the original request (first user message -- the seed)
+        if i == 0 and role == "user":
+            compacted.append(entry)
+            continue
+        # Keep all assistant entries that contain a proposal (answer/decision)
+        if role == "assistant":
+            text = entry.get("display_text") or entry.get("text") or ""
+            if PROPOSAL_RE.search(text):
+                last_proposal_idx = len(compacted)
+                summary = _summarize_proposal(entry)
+                compacted.append({
+                    "role": "assistant",
+                    "summary": summary or "proposal",
+                    "marker": entry.get("marker"),
+                })
+                continue
+        # Keep user entries that are marked as decisions/answers (not intermediate questions)
+        if role == "user" and entry.get("marker"):
+            compacted.append({
+                "role": "user",
+                "summary": (entry.get("display_text") or entry.get("text") or "")[:200],
+            })
+            continue
+        # Drop everything else: file dumps, intermediate questions, etc.
+
+    # If we never saw a proposal, keep the full transcript as-is (don't discard everything)
+    if last_proposal_idx < 0:
+        compacted = list(transcript)
+
+    result = dict(session)
+    result["compacted_transcript"] = compacted
+    result["compacted"] = True
+    return result
+
+
+def would_exceed_ctx(session: dict, transcript: list[dict]) -> bool:
+    """True when the current session's token usage plus an estimated cost for the pending
+    transcript would exceed ``num_ctx`` (49152). Used to decide whether to compact before
+    sending the next turn."""
+    current_usage = _session_token_usage(session, transcript)
+    if current_usage >= num_ctx:
+        return True
+    estimated_pending = sum(_estimate_tokens((e.get("display_text") or e.get("text") or "").strip())
+                           for e in transcript)
+    # Add a safety margin: trigger compaction when we'd be within 20% of the limit
+    return (current_usage + estimated_pending) > int(num_ctx * 0.8)
 
 
 # ---- saving ----------------------------------------------------------------------------------------------
