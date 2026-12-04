@@ -244,5 +244,32 @@ class SaveTests(GrillTestBase):
         self.assertIn("ended", grill.end(slug, "chat-1-abc", self.root))
 
 
+class ModelOverrideSessionTests(GrillTestBase):
+    """Tests that session files record provider and model fields when modelOverride is used."""
+    
+    def test_session_records_provider_and_model_when_override_is_used(self):
+        """When a modelOverride is passed, the session meta should record provider and model."""
+        slug = self.feature()
+        # Mock grill_model.gather to return a choice with claude provider
+        original_gather = grill_model.gather
+        def fake_gather(override=None):
+            return {
+                "override": override,
+                "local": {"ok": False, "why": "local down"},
+                "cloud": {"ok": True, "why": "lane up", "model": "haiku"},
+                "provider": "claude",
+                "model": "haiku",
+                "reason": "model override"
+            }
+        import server.core.grill_model as gm
+        gm.gather = fake_gather
+        try:
+            meta = grill.start(slug, root=self.root, modelOverride="claude:haiku")
+            self.assertEqual(meta["provider"], "claude")
+            self.assertEqual(meta["model"], "haiku")
+        finally:
+            gm.gather = original_gather
+
+
 if __name__ == "__main__":
     unittest.main()

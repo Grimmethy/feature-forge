@@ -83,6 +83,24 @@ try {
   await page.click('#bRepo'); await page.waitForSelector('#rnew'); await page.fill('#rnew', '../etc'); await page.click('#rf button[type=submit]');
   await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('letters, digits'), null, { timeout: 10000 });
   ok(true, 'an unsafe repo name is refused with the server\'s message');
+  // ---- model selector test ----
+  const settingsResponse = { model: 'sonnet', modelChoices: ['opus', 'sonnet', 'haiku'] };
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (url === '/api/settings/claude') {
+      return { ok: true, json: async () => settingsResponse };
+    }
+    return origFetch(url);
+  };
+  await page.click('#bGrill'); await page.waitForSelector('#grill', { state: 'visible' });
+  await page.waitForSelector('#gmodel', { state: 'visible' });
+  const modelOpts = await page.$$eval('#gmodel option', os => os.map(o => o.textContent));
+  ok(modelOpts.includes('Automatic'), 'the model select includes Automatic');
+  ok(modelOpts.includes('Claude opus'), 'the model select includes Claude opus');
+  ok(modelOpts.includes('Claude sonnet'), 'the model select includes Claude sonnet');
+  ok(modelOpts.includes('Claude haiku'), 'the model select includes Claude haiku');
+  ok(modelOpts.includes('Local'), 'the model select includes Local');
+  globalThis.fetch = origFetch;
   // ---- hygiene ----
   const src = await page.content();
   ok(!/setInterval|setTimeout/.test(await page.evaluate(() => document.documentElement.innerHTML.split('<script>').slice(-1)[0])), 'the page script has no timers');

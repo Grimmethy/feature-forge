@@ -8,8 +8,8 @@
     const raw = str(i.lane || i.provider).toLowerCase();
     const lane = raw === 'cloud' || raw === 'claude' || raw === 'cloud lane' ? 'cloud' : raw === 'local' || raw === 'ollama' ? 'local' : '';
     let label;
-    if (lane === 'local') label = 'local ' + (str(i.model) || 'model');
-    else if (lane === 'cloud') label = 'cloud lane';
+    if (lane === 'local') label = 'Local';
+    else if (lane === 'cloud') label = 'Claude ' + (str(i.model) || 'model');
     else label = 'model unknown';
     let reasons = [];
     const r = i.reasons;
