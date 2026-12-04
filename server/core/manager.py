@@ -38,7 +38,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import checklist, filing, grill, manager_ledger, status, store
+from . import checkoff, checklist, filing, grill, manager_ledger, status, store
 
 UNCLAIMED_MIN = 30
 STALLED_MIN = 120
@@ -148,6 +148,8 @@ def decide(label: str | None, record: dict | None, age_min: float | None, item_m
             return {"outcome": "tick", "reason": "the task merged"}
         return {"outcome": "flag", "reason": "the task is done but has no merge time (finished without a merge)"}
     if label == "archived":
+        if f.get("replacedTicked"):
+            return {"outcome": "tick", "reason": "replaced by merged work: " + (f.get("replacedReason") or "its replacement merged")}
         return {"outcome": "flag", "reason": "the task was archived"}
     if label in UNCLAIMED and age_min is not None and age_min > UNCLAIMED_MIN and item_meta.get("premium") != "true" and not item_meta.get("bumped"):
         return {"outcome": "bump", "reason": f"unclaimed for {round(age_min)} minutes"}
@@ -217,7 +219,7 @@ def _fix_merged(fix: dict) -> bool:
     return label == "done" and bool((rec or {}).get("mergedAt"))
 
 
-def gather_facts(slug: str, key: str, task: str, label: str | None, root: Path | None = None) -> dict:
+def gather_facts(slug: str, key: str, task: str, label: str | None, root: Path | None = None, replaced_index: dict | None = None) -> dict:
     """The facts decide() needs beyond the queue label: the system fix this task waits on (only looked up for a stalled task), whether that fix
     merged, whether the dependency is already recorded, and how often this piece was filed again. All I/O of a decision is here."""
     rows = manager_ledger.rows(slug, root)
@@ -229,10 +231,14 @@ def gather_facts(slug: str, key: str, task: str, label: str | None, root: Path |
             facts.update(fix=fix["fix"], fixProject=fix["project"], fixMerged=_fix_merged(fix),
                          linked=any(r["kind"] == "decision" and r.get("outcome") == "LINK" and (r.get("evidence") or {}).get("key") == key
                                     and (r.get("evidence") or {}).get("fix") == fix["fix"] for r in rows))
+    if label == "archived":
+        dry = status.sync(slug, root, dry_run=True, replaced_index=replaced_index)   # the same pass the write uses; nothing is written here
+        facts["replacedTicked"] = key in dry.get("ticked", [])
+        facts["replacedReason"] = (dry.get("states", {}).get(key) or {}).get("reason")
     return facts
 
 
-def _act(outcome: str, slug: str, key: str, reason: str, root: Path | None, now: datetime, decision: dict | None = None) -> str:
+def _act(outcome: str, slug: str, key: str, reason: str, root: Path | None, now: datetime, decision: dict | None = None, replaced_index: dict | None = None) -> str:
     """Do one decision. `key` is an item id ('FF-4') or a piece ('FF-4/4c'). Everything it can do is listed in ACTIONS."""
     item_id, _, piece_id = key.partition("/")
     stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -255,7 +261,7 @@ def _act(outcome: str, slug: str, key: str, reason: str, root: Path | None, now:
         _note(slug, key, f"OWNER: {reason}. {d.get('click') or ''}".strip(), root, now)
         return "owner gate recorded"
     if outcome == "tick":
-        status.sync(slug, root)
+        status.sync(slug, root, replaced_index=replaced_index)
         return "ticked via status sync"
     if outcome == "bump":
         entries = checklist.parse(store.read_file(slug, "checklist.md", root))
@@ -356,10 +362,19 @@ def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | 
         return {"result": "off", "modes": _modes_map(env)}
     decider = decider or decide
     seen = _recent(root, now)
+    index = {}
+
+    def replaced():                      # built at most once per tick, and only when an archived item needs it
+        if "index" not in index:
+            index["index"] = checkoff.replaced_index(filing.all_projects())
+        return index["index"]
+
     deadline = deadline_minutes(root)
     for c in candidates(root):
         age = (now - c["filed"]).total_seconds() / 60 if c["filed"] else None
-        d = decider(c["label"], c["record"], age, c["meta"], deadline, gather_facts(c["slug"], c["item"], c["task"], c["label"], root))
+        archived = c["label"] == "archived"
+        facts = gather_facts(c["slug"], c["item"], c["task"], c["label"], root, replaced() if archived else None)
+        d = decider(c["label"], c["record"], age, c["meta"], deadline, facts)
         if d["outcome"] == "ok" or (c["slug"], c["item"], c["task"], d["outcome"]) in seen:
             continue
         eff = effective_mode(d["outcome"], env)
@@ -373,7 +388,7 @@ def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | 
             done = "dry-run: nothing done"
         else:
             try:
-                done = _act(d["outcome"], c["slug"], c["item"], d["reason"], root, now, d)
+                done = _act(d["outcome"], c["slug"], c["item"], d["reason"], root, now, d, replaced() if archived else None)
             except (store.StoreError, filing.FilingError, checklist.ChecklistError, manager_ledger.LedgerError, KeyError) as e:
                 done = f"error: {e}"                                              # on record, and not retried for DEDUP_HOURS
         _append(root, dict(row, kind="result", at=now.isoformat(), done=done))
