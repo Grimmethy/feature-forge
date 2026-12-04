@@ -32,6 +32,12 @@ class DecideTests(unittest.TestCase):
         self.assertEqual(self.d("review"), "ok")
         self.assertEqual(self.d("approved", age=9999), "ok")
 
+    def test_an_archived_item_is_ticked_only_when_its_replacement_merged(self):
+        r = manager.decide("archived", {}, 5, {}, None, {"replacedTicked": True, "replacedReason": "REPLACES t-new, merged"})
+        self.assertEqual(r["outcome"], "tick")
+        self.assertTrue(r["reason"].startswith("replaced by merged work:"))
+        self.assertEqual(manager.decide("archived", {}, 5, {}, None, {"replacedTicked": False})["outcome"], "flag")
+
     def test_bump_only_when_unclaimed_long_enough_not_premium_and_not_bumped_before(self):
         self.assertEqual(self.d("pending", age=31), "bump")
         self.assertEqual(self.d("adhoc", age=31), "bump")
@@ -112,6 +118,21 @@ class Base(unittest.TestCase):
                     os.environ.pop(k, None)
                 else:
                     os.environ[k] = v
+
+
+class GatherTests(Base):
+    def test_an_archived_item_is_ticked_only_when_the_dry_run_ticks_its_own_key(self):
+        sibling = {"ticked": ["FF-4a"], "states": {"FF-4a": {"state": "done", "status": "done", "reason": "merged"}}}
+        with mock.patch.object(manager.status, "sync", return_value=sibling) as sync:
+            facts = manager.gather_facts(self.slug, "FF-4", "t-old", "archived", self.root, {})
+        self.assertFalse(facts["replacedTicked"])
+        self.assertTrue(sync.call_args.kwargs["dry_run"])
+        self.assertEqual(manager.decide("archived", {}, 5, {}, None, facts)["outcome"], "flag")
+        own = {"ticked": ["FF-4"], "states": {"FF-4": {"state": "done", "status": "done", "reason": "REPLACES t-new merged"}}}
+        with mock.patch.object(manager.status, "sync", return_value=own):
+            facts = manager.gather_facts(self.slug, "FF-4", "t-old", "archived", self.root, {})
+        self.assertTrue(facts["replacedTicked"])
+        self.assertEqual(manager.decide("archived", {}, 5, {}, None, facts)["outcome"], "tick")
 
 
 class TickTests(Base):
