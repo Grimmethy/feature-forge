@@ -143,6 +143,24 @@ class ProposalTests(Base):
                 with self.assertRaisesRegex(grill.GrillError, msg):
                     grill.extract_proposal(text)
 
+    def test_a_trailing_comma_in_the_newest_block_is_repaired(self):
+        text = '```checklist-diff\n{"ops": [{"op": "add", "title": "Docs"},]}\n```'
+        result = grill.extract_proposal(text)
+        self.assertEqual(result["ops"][0]["title"], "Docs")
+        self.assertIn("repair", result["warning"])
+
+    def test_a_broken_newest_block_falls_back_to_the_older_one_with_a_warning(self):
+        text = BLOCK.replace("Docs", "Old") + "\ntext\n" + "```checklist-diff\n{not json}\n```"
+        result = grill.extract_proposal(text)
+        self.assertEqual(result["ops"][0]["title"], "Old")
+        self.assertIn("index 1", result["warning"])
+        self.assertIn("block 0", result["warning"])
+
+    def test_when_no_block_parses_it_raises(self):
+        text = "```checklist-diff\n{not json}\n```\n```checklist-diff\n[1,2]\n```"
+        with self.assertRaisesRegex(grill.GrillError, "none parses"):
+            grill.extract_proposal(text)
+
     def test_the_newest_proposal_in_a_conversation_is_used(self):
         grill.start(self.slug, "feature", root=self.root)
         self.fake.transcript = [
