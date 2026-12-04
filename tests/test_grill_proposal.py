@@ -91,6 +91,40 @@ class StartAndStreamTests(Base):
         self.assertIn("checklist item FF-2", sent[0]["message"])
 
 
+class DependencyErrorTests(unittest.TestCase):
+    """Tests for dependency validation errors in grill_proposal endpoint."""
+
+    def test_bad_dependency_returns_400_with_json_error(self):
+        """A proposal with deps=['FF-1b'] returns 400 and names the bad dep."""
+        from server.app import create_app
+        from server.core import grill, store
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        slug = store.create_feature("Thing", "build a thing", root)
+        store.write_file(slug, "checklist.md", CHECKLIST, root)
+        fake = FakeChat()
+        saved = grill._urlopen
+        grill._urlopen = fake
+        self.addCleanup(lambda: setattr(grill, "_urlopen", saved))
+
+        app = create_app(root=root)
+        client = app.test_client()
+
+        grill.start(slug, "FF-2", root=root)
+        fake.transcript = [
+            {"role": "assistant", "text": '```checklist-diff\n{"ops": [{"op": "add", "title": "Docs", "deps": ["FF-1b"]}]}\n```'},
+        ]
+        resp = client.post(f"/api/grill/{slug}/chat-1-abc/proposal")
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.content_type, "application/json")
+        body = resp.get_json()
+        self.assertIn("error", body)
+        self.assertIn("FF-1b", body["error"])
+        self.assertIn("dependencies must be whole items like FF-1", body["error"])
+
+
 class ProposalTests(Base):
     def test_extract_the_only_block(self):
         self.assertEqual(grill.extract_proposal("here you go\n" + BLOCK), {"ops": [{"op": "add", "title": "Docs"}]})
