@@ -1,0 +1,181 @@
+"""Tests for server/core/file_next.py and the manager's file-next outcome: which unit is fed next, per managed feature, and what a tick does with it
+(dry-run by default, filing when the outcome is switched on, an owner gate for lint, no repeats). Plain unittest, standard library only."""
+import json
+import os
+import sys
+import unittest
+from datetime import timedelta
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parents[0]))
+from test_manager import NOW, Base                              # the temp project, fake queue script and dashboard
+from server.core import checklist, file_next, manager, store
+
+FILED = (NOW - timedelta(minutes=150)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class FeedBase(Base):
+    def setUp(self):
+        super().setUp()
+        self.managed = self.tmp / "managed.txt"
+        self.managed.write_text(f"# managed\n\n{self.slug}\n")
+        patcher = mock.patch.dict(os.environ, {"FEATUREFORGE_MANAGED_FEATURES": str(self.managed)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def checklist(self, text):
+        store.write_file(self.slug, "checklist.md", "# Checklist: Thing\n\n" + text, self.root)
+
+    def fed(self):
+        return [r for r in self.ledger() if r.get("outcome") == "file-next" and r.get("kind") == "result"]
+
+
+class ManagedListTests(FeedBase):
+    def test_the_list_skips_comments_and_blank_lines_and_a_missing_file_means_none(self):
+        self.managed.write_text("# c\n\na\n  b  \n#d\n")
+        self.assertEqual(file_next.managed_slugs({"FEATUREFORGE_MANAGED_FEATURES": str(self.managed)}), ["a", "b"])
+        self.assertEqual(file_next.managed_slugs({"FEATUREFORGE_MANAGED_FEATURES": str(self.tmp / "nope.txt")}), [])
+
+    def test_the_forge_setting_wins_over_the_overseer_setting(self):
+        other = self.tmp / "o.txt"
+        other.write_text("x\n")
+        env = {"FEATUREFORGE_MANAGED_FEATURES": str(self.managed), "OVERSEER_MANAGED_FEATURES": str(other)}
+        self.assertEqual(file_next.managed_slugs(env), [self.slug])
+        self.assertEqual(file_next.managed_slugs({"OVERSEER_MANAGED_FEATURES": str(other)}), ["x"])
+
+
+class NextUnitTests(FeedBase):
+    def test_the_first_unfiled_item_is_next_and_filed_or_ticked_ones_are_skipped(self):
+        self.checklist(f"- [x] FF-1 Done <!-- -->\n- [ ] FF-2 Filed <!-- task: t-a filed: {FILED} -->\n- [ ] FF-3 Three <!-- -->\n- [ ] FF-4 Four <!-- -->\n")
+        u = file_next.next_unit(self.slug, self.root)
+        self.assertEqual((u["item"], u["piece"], u["key"]), ("FF-3", None, "FF-3"))
+
+    def test_an_item_whose_dependency_is_unfiled_is_skipped_for_the_next_free_one(self):
+        self.checklist("- [ ] FF-1 One <!-- -->\n- [ ] FF-2 Two <!-- deps: FF-1 -->\n- [ ] FF-3 Three <!-- -->\n")
+        self.assertEqual(file_next.next_unit(self.slug, self.root)["key"], "FF-1")
+        self.checklist(f"- [ ] FF-1 One <!-- task: t-a filed: {FILED} -->\n- [ ] FF-2 Two <!-- deps: FF-1 -->\n")
+        self.assertEqual(file_next.next_unit(self.slug, self.root)["key"], "FF-2")
+        self.checklist("- [ ] FF-2 Two <!-- deps: FF-9 -->\n")
+        self.assertIsNone(file_next.next_unit(self.slug, self.root))
+
+    def test_an_item_with_pieces_gives_its_first_unfiled_piece(self):
+        self.checklist(f"- [ ] FF-1 One <!-- -->\n  - [x] 1a first\n  - [ ] 1b second <!-- task: t-b filed: {FILED} -->\n  - [ ] 1c third\n  - [ ] 1d fourth\n")
+        u = file_next.next_unit(self.slug, self.root)
+        self.assertEqual((u["item"], u["piece"], u["key"]), ("FF-1", "1c", "FF-1/1c"))
+
+    def test_nothing_is_next_when_everything_is_filed_or_done(self):
+        self.checklist(f"- [x] FF-1 Done <!-- -->\n- [ ] FF-2 Filed <!-- task: t-a filed: {FILED} -->\n")
+        self.assertIsNone(file_next.next_unit(self.slug, self.root))
+
+    def test_no_repo_means_nothing_to_file(self):
+        slug = store.create_feature("Norepo", "x", self.root)
+        store.write_file(slug, "checklist.md", "# Checklist: Norepo\n\n- [ ] FF-1 One <!-- -->\n", self.root)
+        self.assertIsNone(file_next.next_unit(slug, self.root))
+
+
+class DecideTests(FeedBase):
+    def cand(self, label, slug=None):
+        return {"slug": slug or self.slug, "item": "FF-1", "task": "t", "label": label}
+
+    def test_a_feature_with_a_moving_task_is_not_fed(self):
+        self.checklist(f"- [ ] FF-1 One <!-- task: t-a filed: {FILED} -->\n- [ ] FF-2 Two <!-- -->\n")
+        for label in ("adhoc", "pending", "review", "approved", "blocked", "needs-clarification"):
+            self.assertIsNone(file_next.decide([self.cand(label)], self.root), label)
+
+    def test_a_feature_whose_filed_units_are_all_finished_is_fed(self):
+        self.checklist(f"- [ ] FF-1 One <!-- task: t-a filed: {FILED} -->\n- [ ] FF-2 Two <!-- -->\n")
+        for labels in ([], ["done"], ["archived"], ["done", "archived"]):
+            d = file_next.decide([self.cand(l) for l in labels], self.root)
+            self.assertEqual((d["outcome"], d["slug"], d["key"]), ("file-next", self.slug, "FF-2"), labels)
+
+    def test_a_managed_name_that_is_not_a_feature_is_ignored(self):
+        self.managed.write_text("no-such-feature\n")
+        self.assertIsNone(file_next.decide([], self.root))
+
+    def test_an_unmanaged_feature_is_never_fed(self):
+        self.checklist("- [ ] FF-1 One <!-- -->\n")
+        self.managed.write_text("some-other-feature\n")
+        self.assertIsNone(file_next.decide([], self.root))
+
+    def test_only_the_features_with_moving_work_are_skipped_the_next_managed_one_is_fed(self):
+        other = store.create_feature("Other", "x\nrepo: alpha", self.root)
+        store.write_file(other, "checklist.md", "# Checklist: Other\n\n- [ ] FF-1 First <!-- -->\n", self.root)
+        self.managed.write_text(f"{self.slug}\n{other}\n")
+        self.checklist(f"- [ ] FF-1 One <!-- task: t-a filed: {FILED} -->\n- [ ] FF-2 Two <!-- -->\n")
+        d = file_next.decide([self.cand("pending")], self.root)
+        self.assertEqual((d["slug"], d["key"]), (other, "FF-1"))
+
+
+class TickTests(FeedBase):
+    def setUp(self):
+        super().setUp()
+        self.checklist(f"- [x] FF-1 One <!-- task: t-pend filed: {FILED} -->\n- [ ] FF-2 Two\n  body of two\n")
+
+    def test_the_default_is_dry_run_it_writes_what_it_would_file_and_files_nothing(self):
+        r = self.tick(env_overrides={"FEATUREFORGE_MANAGER_MODE": "on", "FEATUREFORGE_MANAGER_FILE_NEXT": None})
+        self.assertEqual((r["result"], r["outcome"], r["mode"]), ("handled", "file-next", "dry-run"))
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(self.items()["FF-2"]["meta"].get("task"))
+        self.assertEqual(self.fed()[0]["done"], "dry-run: nothing done")
+
+    def test_switched_on_it_files_the_next_item_and_stamps_it(self):
+        r = self.tick(env_overrides={"FEATUREFORGE_MANAGER_MODE": "on", "FEATUREFORGE_MANAGER_FILE_NEXT": "on"})
+        self.assertEqual((r["outcome"], r["mode"]), ("file-next", "on"))
+        self.assertTrue(r["done"].startswith("filed FF-2 as "), r["done"])
+        self.assertTrue(self.calls)
+        self.assertTrue(self.items()["FF-2"]["meta"].get("task"))
+        self.assertTrue(self.items()["FF-2"]["meta"].get("filed"))
+
+    def test_a_filed_unit_leaves_a_note_for_the_owner_to_read(self):
+        self.tick(env_overrides={"FEATUREFORGE_MANAGER_MODE": "on", "FEATUREFORGE_MANAGER_FILE_NEXT": "on"})
+        notes = (self.root / self.slug / "notes.md").read_text()
+        self.assertIn("FF-2: filed automatically as ", notes)
+
+    def test_an_item_with_pieces_files_exactly_one_piece_per_decision(self):
+        self.checklist(f"- [x] FF-0 Done <!-- task: t-old filed: {FILED} -->\n- [ ] FF-1 One <!-- -->\n  - [ ] 1a first\n  - [ ] 1b second\n")
+        r = self.tick(env_overrides={"FEATUREFORGE_MANAGER_MODE": "on", "FEATUREFORGE_MANAGER_FILE_NEXT": "on"})
+        self.assertEqual(r["item"], "FF-1/1a")
+        pieces = {p["id"]: p for p in checklist.pieces(self.items()["FF-1"])}
+        self.assertTrue(pieces["1a"]["meta"].get("task"))
+        self.assertIsNone(pieces["1b"]["meta"].get("task"))
+        self.assertEqual(len(self.calls), 1)
+
+    def test_the_same_unit_is_not_decided_twice_inside_the_dedup_window(self):
+        env = {"FEATUREFORGE_MANAGER_MODE": "on", "FEATUREFORGE_MANAGER_FILE_NEXT": None}
+        self.assertEqual(self.tick(env_overrides=env)["result"], "handled")
+        self.assertEqual(self.tick(env_overrides=env)["result"], "idle")
+
+    def test_polling_language_goes_to_the_owner_and_nothing_is_filed(self):
+        self.checklist(f"- [x] FF-1 One <!-- task: t-pend filed: {FILED} -->\n- [ ] FF-2 Two\n  poll the queue every 5 minutes\n")
+        r = self.tick(env_overrides={"FEATUREFORGE_MANAGER_MODE": "on", "FEATUREFORGE_MANAGER_FILE_NEXT": "on"})
+        self.assertEqual(r["done"], "owner gate recorded")
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(self.items()["FF-2"]["meta"].get("task"))
+        self.assertTrue(any(row.get("kind") == "gate" for row in (json.loads(l) for l in (self.root / self.slug / "manager.jsonl").read_text().splitlines())))
+
+    def test_the_global_off_switch_and_a_per_outcome_off_stop_it(self):
+        self.assertEqual(self.tick(env_overrides={"FEATUREFORGE_MANAGER_MODE": "off"})["result"], "off")
+        r = self.tick(env_overrides={"FEATUREFORGE_MANAGER_MODE": "on", "FEATUREFORGE_MANAGER_FILE_NEXT": "off"})
+        self.assertEqual(r["result"], "idle")
+        self.assertEqual(self.calls, [])
+
+    def test_a_moving_task_is_judged_first_and_blocks_feeding(self):
+        self.checklist(f"- [ ] FF-1 One <!-- task: t-pend filed: {FILED} -->\n- [ ] FF-2 Two\n")
+        self.put("review", "t-pend", {"status": "review"})
+        r = self.tick(env_overrides={"FEATUREFORGE_MANAGER_MODE": "on", "FEATUREFORGE_MANAGER_FILE_NEXT": "on"})
+        self.assertEqual(r["result"], "idle")
+        self.assertEqual(self.calls, [])
+
+
+class ClosedListTests(unittest.TestCase):
+    def test_file_next_is_a_known_outcome_dry_run_by_default(self):
+        self.assertIn("file-next", manager.OUTCOMES)
+        self.assertEqual(manager.effective_mode("file-next", {"FEATUREFORGE_MANAGER_MODE": "on"}), "dry-run")
+        self.assertEqual(manager.effective_mode("file-next", {"FEATUREFORGE_MANAGER_MODE": "on", "FEATUREFORGE_MANAGER_FILE_NEXT": "on"}), "on")
+
+
+if __name__ == "__main__":
+    unittest.main()
