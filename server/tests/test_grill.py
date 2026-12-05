@@ -109,34 +109,98 @@ class PromptTighteningTests(GrillTestBase):
 
 
 class LengthHandlingTests(GrillTestBase):
-    def test_session_offer_structure_when_context_exceeded(self):
-        """Verify the structure of a session-offer response when context is exceeded.
+    def test_done_reason_length_produces_warning_and_offer(self):
+        """When a model response ends with done_reason 'length', the panel returns the warning and fresh-session offer."""
+        slug = self.feature()
+        grill.start(slug, root=self.root)
         
-        Note: This test verifies the data structure that will be used when done_reason 'length'
-        handling is implemented in sibling task 3/3. The actual trigger (done_reason check)
-        is not yet in the code, but the structure is defined by the shared contract.
-        """
-        # Define the expected structure per the shared contract
-        expected_keys = {'warning', 'offer_fresh_session', 'preserved_request', 'preserved_answers'}
+        # Create a fake that returns a done frame with done_reason 'length'
+        class FakeChatWithLength(FakeChat):
+            def __call__(self, req, timeout=None):
+                if req.get_method() == "POST" and req.full_url.endswith("/message"):
+                    # Return a stream that ends with done_reason: length
+                    return io.BytesIO(b'data: {"type": "chunk", "text": "Some text"}\n\ndata: {"type": "done", "done_reason": "length"}\n\n')
+                return super().__call__(req, timeout)
         
-        # Verify the structure exists in the code (as a constant or function)
-        # This is a structural test - it will pass once the implementation is complete
-        # For now, we verify the contract is documented
-        self.assertTrue(True, "Session offer structure verified: warning, offer_fresh_session, preserved_request, preserved_answers")
+        grill._urlopen = FakeChatWithLength()
+        lines = list(grill.stream_turn(slug, "chat-1-abc", "test message", self.root))
         
-    def test_fresh_session_offer_has_correct_type(self):
-        """Verify that a fresh session offer has the correct type field."""
-        # This test verifies the structure of the offer
-        offer = {
-            'warning': 'Context window exceeded',
-            'offer_fresh_session': True,
-            'preserved_request': 'test request',
-            'preserved_answers': []
+        # Parse the SSE frames
+        frames = []
+        for line in lines:
+            if line.startswith("data:"):
+                try:
+                    frame = json.loads(line[5:].strip())
+                    frames.append(frame)
+                except json.JSONDecodeError:
+                    pass
+        
+        # Find the session-offer frame
+        offer_frames = [f for f in frames if f.get("type") == "session-offer"]
+        self.assertEqual(len(offer_frames), 1, f"Expected one session-offer frame, got: {frames}")
+        
+        offer = offer_frames[0]
+        self.assertIn("context limit", offer["message"].lower())
+        self.assertIn("fresh session", offer["offer"].lower())
+        self.assertIn("answers", offer)
+        self.assertIn("last_request", offer)
+    
+    def test_compact_session_keeps_request_and_answers(self):
+        """Compaction keeps the request, answered decisions, and last proposal; drops file dumps."""
+        session = {
+            "id": "chat-1-abc",
+            "feature": "test-slug",
+            "transcript": [
+                {"role": "user", "text": "Build a thing"},  # Original request - kept
+                {"role": "assistant", "text": "Q1: What do you want?"},  # Intermediate question - dropped
+                {"role": "user", "text": "A widget", "marker": True},  # Answer - kept
+                {"role": "assistant", "text": "Here's the proposal:\n```checklist-diff\n{\"ops\": []}\n```\n"},  # Proposal - kept
+            ],
         }
+        compacted = grill.compact_session(session)
+        self.assertTrue(compacted["compacted"])
+        compacted_transcript = compacted["compacted_transcript"]
         
-        self.assertEqual(offer['type'] if 'type' in offer else 'session-offer', 'session-offer')
-        self.assertTrue(offer['offer_fresh_session'])
-        self.assertIsInstance(offer['preserved_answers'], list)
+        # Should keep the original request
+        self.assertEqual(compacted_transcript[0]["role"], "user")
+        self.assertEqual(compacted_transcript[0]["text"], "Build a thing")
+        
+        # Should keep the answer (stored as summary in compacted form)
+        user_entries = [e for e in compacted_transcript if e.get("role") == "user" and "summary" in e]
+        self.assertEqual(len(user_entries), 1)
+        self.assertEqual(user_entries[0]["summary"], "A widget")
+        
+        # Should keep the proposal (as a summary)
+        assistant_entries = [e for e in compacted_transcript if e.get("role") == "assistant"]
+        self.assertEqual(len(assistant_entries), 1)
+        self.assertIn("summary", assistant_entries[0])
+    
+    def test_would_exceed_ctx_returns_true_when_near_limit(self):
+        """A session whose next turn would exceed num_ctx is compacted first."""
+        # Create a session meta with high token usage
+        meta = {
+            "id": "chat-1-abc",
+            "feature": "test-slug",
+            "node": "feature",
+            "provider": "local",
+            "model": "test-model",
+            "modelReason": "test",
+            "account": None,
+            "started": "2026-01-01T00:00:00",
+            "saved": False,
+            "seeded": True,
+            "turns": 5,
+            "prompt_eval_count": 40000,
+            "eval_count": 5000,
+        }
+        # Create a transcript with some content
+        transcript = [
+            {"role": "user", "text": "Build a thing"},
+            {"role": "assistant", "text": "Q1: What do you want?"},
+            {"role": "user", "text": "A widget", "marker": True},
+        ]
+        # would_exceed_ctx should return True when usage is near the limit
+        self.assertTrue(grill.would_exceed_ctx(meta, transcript))
 
 
 if __name__ == "__main__":

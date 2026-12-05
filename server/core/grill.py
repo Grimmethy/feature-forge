@@ -419,6 +419,21 @@ def stream_turn(slug: str, sid: str, message: str | None, root: Path | None = No
                     continue
                 if isinstance(frame, dict) and frame.get("type") == "text":
                     content_seen = True
+                if isinstance(frame, dict) and frame.get("type") == "done" and frame.get("done_reason") == "length":
+                    # The model's context limit was hit; yield a warning and a fresh-session offer.
+                    yield _sse_frame({
+                        "type": "session-offer",
+                        "turn": turn,
+                        "message": (
+                            "The model's context limit was reached and your reply was cut short. "
+                            "Nothing you said was lost -- here are the answers you already gave, "
+                            "and the last proposal the model produced before it ran out of room:"
+                        ),
+                        "answers": _extract_answers_from_transcript(transcript(sid)),
+                        "last_request": meta.get("feature", ""),
+                        "offer": "start a fresh session seeded with this request and the answers so far",
+                    })
+                    continue
                 # Track token usage from model responses
                 if isinstance(frame, dict):
                     pec = frame.get("prompt_eval_count")
@@ -647,6 +662,31 @@ def would_exceed_ctx(session: dict, transcript: list[dict]) -> bool:
 
 
 # ---- saving ----------------------------------------------------------------------------------------------
+
+def _extract_answers_from_transcript(transcript: list[dict]) -> list[dict]:
+    """Pull the owner's answered decisions out of a transcript for a fresh-session seed.
+    
+    Returns a list of {role, text} entries that represent the owner's substantive answers
+    (not the initial request, not intermediate questions). Preserves the request too so the
+    fresh session knows what it is continuing.
+    """
+    out = []
+    for entry in transcript:
+        role = entry.get("role")
+        text = (entry.get("display_text") or entry.get("text") or "").strip()
+        if not text:
+            continue
+        if role == "user":
+            # Keep the original request (first user message) and any marked decisions
+            if entry.get("marker") or not out:
+                out.append({"role": "user", "text": text})
+        elif role == "assistant":
+            # Keep assistant messages that contain a proposal (the last one is most useful)
+            if PROPOSAL_RE.search(text):
+                out = [e for e in out if e.get("role") != "assistant"]  # drop earlier proposals
+                out.append({"role": "assistant", "text": text})
+    return out
+
 
 def format_transcript(entries: list[dict]) -> str:
     """Question and answer blocks. The seed (the first user message) and marker rows are left out; the owner's answers stay verbatim."""
