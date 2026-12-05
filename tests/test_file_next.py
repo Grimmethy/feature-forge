@@ -95,6 +95,18 @@ class DecideTests(FeedBase):
         self.managed.write_text("no-such-feature\n")
         self.assertIsNone(file_next.decide([], self.root))
 
+    def test_a_unit_already_decided_is_skipped_so_the_next_feature_is_fed(self):
+        other = store.create_feature("Other", "x\nrepo: alpha", self.root)
+        store.write_file(other, "checklist.md", "# Checklist: Other\n\n- [ ] FF-1 First <!-- -->\n", self.root)
+        self.managed.write_text(f"{self.slug}\n{other}\n")
+        self.checklist("- [ ] FF-1 One <!-- -->\n")
+        first = file_next.decide([], self.root)
+        self.assertEqual(first["slug"], self.slug)
+        seen = {(self.slug, "FF-1", "", "file-next")}
+        self.assertEqual(file_next.decide([], self.root, seen=seen)["slug"], other)
+        seen.add((other, "FF-1", "", "file-next"))
+        self.assertIsNone(file_next.decide([], self.root, seen=seen))
+
     def test_an_unmanaged_feature_is_never_fed(self):
         self.checklist("- [ ] FF-1 One <!-- -->\n")
         self.managed.write_text("some-other-feature\n")
@@ -146,6 +158,17 @@ class TickTests(FeedBase):
     def test_the_same_unit_is_not_decided_twice_inside_the_dedup_window(self):
         env = {"FEATUREFORGE_MANAGER_MODE": "on", "FEATUREFORGE_MANAGER_FILE_NEXT": None}
         self.assertEqual(self.tick(env_overrides=env)["result"], "handled")
+        self.assertEqual(self.tick(env_overrides=env)["result"], "idle")
+
+    def test_a_stuck_feature_does_not_starve_the_next_one_across_ticks(self):
+        other = store.create_feature("Other", "x\nrepo: alpha", self.root)
+        store.write_file(other, "checklist.md", "# Checklist: Other\n\n- [ ] FF-1 First <!-- -->\n", self.root)
+        self.managed.write_text(f"{self.slug}\n{other}\n")
+        env = {"FEATUREFORGE_MANAGER_MODE": "on", "FEATUREFORGE_MANAGER_FILE_NEXT": None}
+        a = self.tick(env_overrides=env)
+        b = self.tick(env_overrides=env)
+        self.assertEqual((a["result"], b["result"]), ("handled", "handled"))
+        self.assertEqual({a["slug"], b["slug"]}, {self.slug, other})
         self.assertEqual(self.tick(env_overrides=env)["result"], "idle")
 
     def test_polling_language_goes_to_the_owner_and_nothing_is_filed(self):

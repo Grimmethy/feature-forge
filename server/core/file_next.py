@@ -63,9 +63,10 @@ def next_unit(slug: str, root: Path | None = None) -> dict | None:
     return None
 
 
-def decide(candidates: list[dict], root: Path | None = None, env=None) -> dict | None:
+def decide(candidates: list[dict], root: Path | None = None, env=None, seen=frozenset()) -> dict | None:
     """The first managed feature that needs its next unit, as a manager decision {'outcome','slug','key','reason'}, or None.
-    `candidates` is manager.candidates(): every filed, unticked unit with its queue label."""
+    `candidates` is manager.candidates(): every filed, unticked unit with its queue label. `seen` holds the (slug, item, task, outcome) keys decided inside the dedup window:
+    a unit already decided is skipped so the NEXT managed feature is considered (one stuck unit must never starve the others)."""
     moving = {c["slug"] for c in candidates if c.get("label") not in FINISHED_LABELS}
     try:
         known = {f["slug"] for f in store.list_features(root)}
@@ -75,6 +76,6 @@ def decide(candidates: list[dict], root: Path | None = None, env=None) -> dict |
         if slug not in known or slug in moving:
             continue
         unit = next_unit(slug, root)
-        if unit:
+        if unit and (slug, unit["key"], "", OUTCOME) not in seen:
             return {"outcome": OUTCOME, "slug": slug, "key": unit["key"], "reason": f"nothing is in flight; next unfiled: {unit['key']} {unit['title'][:70]}"}
     return None
