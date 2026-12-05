@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import checklist, grill_model, store
+from . import checklist, grill_model, prior_art, store
 
 PROTOCOL_PATH = Path(__file__).resolve().parents[2] / "Docs" / "GRILL_PROTOCOL.md"
 DEFAULT_ACCOUNT = "claude-main"
@@ -211,6 +211,32 @@ def build_seed(slug: str, root: Path | None = None, repos: Path | None = None, p
         if text.strip() and used < CONTEXT_CAP:
             used += len(text)
             parts.append(f"### {label}\n\n{text}")
+
+    # Read prior-art.md and add adopt-or-build questions (before other seed content)
+    prior_art_path = fdir / "prior-art.md"
+    prior_art_text = prior_art_path.read_text(encoding="utf-8") if prior_art_path.is_file() else ""
+    adopt_pending = []
+    if prior_art_text:
+        try:
+            parsed = prior_art.parse_prior_art(prior_art_text)
+        except prior_art.PriorArtError:
+            parsed = None
+        if parsed and parsed.get("status") == "failed":
+            question = "Previous prior-art search failed. Retry the search before proceeding?"
+            add("prior-art retry", question)
+            adopt_pending.append(question)
+        elif parsed and parsed.get("status") in ("done", "nothing-found"):
+            for result in parsed.get("results", []):
+                label = result.get("label", "")
+                name = result.get("name", "")
+                if label in ("use", "adapt"):
+                    question = f"Adopt or build `{name}`?"
+                    add("prior-art adopt-or-build questions", question)
+                    adopt_pending.append(question)
+    # Write adopt-pending file if at least one question was added
+    if adopt_pending:
+        adopt_pending_path = fdir / "adopt-pending"
+        adopt_pending_path.write_text("\n".join(adopt_pending) + "\n", encoding="utf-8")
 
     for name in ("request.md", "plan.md", "interview.md", "checklist.md"):
         f = fdir / name
