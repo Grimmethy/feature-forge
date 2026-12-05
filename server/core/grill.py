@@ -250,8 +250,11 @@ def build_seed(slug: str, root: Path | None = None, repos: Path | None = None, p
             if (repo / doc).is_file():
                 add(f"target repo `{tgt['name']}`: `{doc}`", _capped(repo / doc, FILE_CAP))
         add(f"target repo `{tgt['name']}`: file tree", _tree(repo))
-        target = (f"The target repo is `{tgt['name']}` at `{tgt['path']}`. You can Read, Grep and Glob there (and in the "
-                  "other repos); look things up instead of asking the owner.")
+        target = (f"The target repo is `{tgt['name']}` at `{tgt['path']}`. "
+                  "Embedded files and tree are included so the feature can be grounded even if the session cannot read the repo directly. "
+                  "If a Read/Grep call is refused with 'path is not inside any accessible repo, refusing to read', "
+                  "that means the repo is not readable from this session -- NOT that the repo is missing. "
+                  "Use the embedded content above instead of trying to read the repo again.")
     elif tgt["name"]:
         target = (f"The owner named a NEW repo `{tgt['name']}` that does not exist yet (it would live at `{tgt['path']}`). "
                   "Read the existing repos listed below for conventions.")
@@ -313,27 +316,40 @@ def list_sessions(slug: str, root: Path | None = None) -> list[dict]:
 
 
 def start(slug: str, node: str = "feature", account: str | None = None, root: Path | None = None,
-          provider: str | None = None) -> dict:
+          provider: str | None = None, repos: Path | None = None) -> dict:
     """Open a read-only chat session for this feature (node: 'feature' or a checklist item id like FF-3).
     The model is chosen by grill_model: local first, a cloud lane only when one is available; `provider`
-    ('local' or 'claude') is the owner's override for this session. A refusal is a GrillError before any chat call."""
+    ('local' or 'claude') is the owner's override for this session. A refusal is a GrillError before any chat call.
+    
+    If the target repo exists on disk but is not registered with agent-manager, its path is passed to the chat
+    session as a read-only root so the model can read it (e.g. FORMAT.md, README.md) without getting a
+    'not inside any accessible repo' refusal. The repo is never written to: readOnly=True still applies."""
     store.feature_dir(slug, root)
     if node != "feature":
         item_section(slug, node, root)        # refuses an item that does not exist before any chat call
     choice = grill_model.choose(grill_model.gather(provider))
     if not choice["provider"]:
         raise GrillError(f"no model for the grill: {choice['reason']}")
+    # Find the target repo if one is named in request.md and it exists on disk
+    tgt = target_repo(slug, root, repos)
+    extra_body: dict = {}
+    if tgt["exists"] and tgt["name"]:
+        # Pass the unregistered repo path as a read-only root so the model can read it
+        extra_body["siblingRoots"] = [{"path": tgt["path"], "readOnly": True, "name": tgt["name"]}]
     if choice["provider"] == "local":
         used_account = None
-        sid = _call("POST", "/api/chat/new", {"provider": "local", "readOnly": True, "grill": True})["id"]
+        body = {"provider": "local", "readOnly": True, "grill": True, **extra_body}
+        sid = _call("POST", "/api/chat/new", body)["id"]
     else:
         used_account = account or DEFAULT_ACCOUNT
-        sid = _call("POST", "/api/chat/new", {"provider": "claude", "readOnly": True, "grill": True})["id"]
+        body = {"provider": "claude", "readOnly": True, "grill": True, **extra_body}
+        sid = _call("POST", "/api/chat/new", body)["id"]
         _call("POST", f"/api/chat/{sid}/swap", {"provider": "claude", "account": used_account})
     meta = {"id": sid, "feature": slug, "node": node, "provider": choice["provider"], "model": choice["model"],
             "modelReason": choice["reason"], "account": used_account,
             "started": time.strftime("%Y-%m-%dT%H:%M:%S"), "saved": False, "seeded": False,
-            "prompt_eval_count": 0, "eval_count": 0}
+            "prompt_eval_count": 0, "eval_count": 0,
+            "targetRepo": tgt if tgt.get("name") else None}
     save_meta(slug, meta, root)
     return meta
 
