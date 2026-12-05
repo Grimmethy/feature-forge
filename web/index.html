@@ -468,13 +468,17 @@ $('gend').onclick=async()=>{if(!G)return;
 let PROP=null;
 function showProp(){
   const box=$('prop');box.style.display='block';
+  if(PROP.error){
+    box.setAttribute('data-count','0');
+    box.innerHTML='<b style="color:var(--accent)">Proposal rejected</b><p>'+esc(PROP.error)+'</p>';}
+  else{
   box.setAttribute('data-count', String(PROP.proposal.ops.length));
   box.innerHTML='<b>Proposed checklist changes</b>'+PROP.proposal.ops.map((op,n)=>{const r=PROP.preview[n]||{};
     return `<label class="pop ${r.ok?'':'bad'}" data-op="${n}" data-op-id="${esc(op.op)}"><input type="checkbox" ${r.ok?'checked':'disabled'}> ${esc(r.summary||op.op)}${r.ok?'':' (refused)'}</label>`}).join('')
     +'<div class="row2" style="margin-top:6px"><button id="gapply" class="primary">Apply selected</button>'
     +(PROP.preview.some(r=>r&&r.needsNumbering)?'<button id="gnumber">Number items</button>':'')+'</div>';
   $('gapply').onclick=applyProp;
-  const nb=$('gnumber');if(nb)nb.onclick=numberItems}
+  const nb=$('gnumber');if(nb)nb.onclick=numberItems}}
 async function numberItems(){
   try{await post(`/api/features/${G.slug}/checklist/number`,{});
     gadd('sys','Checklist items numbered.');
@@ -488,6 +492,6 @@ async function applyProp(){
     gadd('sys','Checklist updated.');await loadLibrary();if(cur===G.slug)await openFeature(cur,'checklist.md')}
   catch(e){gadd('sys','Apply failed: '+e.message)}}
 $('grev').onclick=async()=>{if(!G)return;
-  try{PROP=await post(`/api/grill/${G.slug}/${G.sid}/proposal`,{});showProp()}catch(e){gadd('sys',e.message)}};
+  try{PROP=await post(`/api/grill/${G.slug}/${G.sid}/proposal`,{});showProp()}catch(e){PROP={error:e.message};showProp()}};
 loadLibrary().catch(e=>toast(e.message));
 </script></body></html>

@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import checklist, grill_model, store
+from . import checklist, grill_model, prior_art, store
 
 PROTOCOL_PATH = Path(__file__).resolve().parents[2] / "Docs" / "GRILL_PROTOCOL.md"
 DEFAULT_ACCOUNT = "claude-main"
@@ -211,6 +211,32 @@ def build_seed(slug: str, root: Path | None = None, repos: Path | None = None, p
         if text.strip() and used < CONTEXT_CAP:
             used += len(text)
             parts.append(f"### {label}\n\n{text}")
+
+    # Read prior-art.md and add adopt-or-build questions (before other seed content)
+    prior_art_path = fdir / "prior-art.md"
+    prior_art_text = prior_art_path.read_text(encoding="utf-8") if prior_art_path.is_file() else ""
+    adopt_pending = []
+    if prior_art_text:
+        try:
+            parsed = prior_art.parse_prior_art(prior_art_text)
+        except prior_art.PriorArtError:
+            parsed = None
+        if parsed and parsed.get("status") == "failed":
+            question = "Previous prior-art search failed. Retry the search before proceeding?"
+            add("prior-art retry", question)
+            adopt_pending.append(question)
+        elif parsed and parsed.get("status") in ("done", "nothing-found"):
+            for result in parsed.get("results", []):
+                label = result.get("label", "")
+                name = result.get("name", "")
+                if label in ("use", "adapt"):
+                    question = f"Adopt or build `{name}`?"
+                    add("prior-art adopt-or-build questions", question)
+                    adopt_pending.append(question)
+    # Write adopt-pending file if at least one question was added
+    if adopt_pending:
+        adopt_pending_path = fdir / "adopt-pending"
+        adopt_pending_path.write_text("\n".join(adopt_pending) + "\n", encoding="utf-8")
 
     for name in ("request.md", "plan.md", "interview.md", "checklist.md"):
         f = fdir / name
@@ -426,18 +452,44 @@ def _restart_session(slug: str, sid: str, root: Path | None = None) -> dict:
     }
 
 
+TRAILING_COMMA_RE = re.compile(r",\s*([}\]])")
+
+
+def _parse_proposal_block(body: str) -> tuple[dict | None, bool, str | None]:
+    """Parse one checklist-diff body -> (proposal, repaired, error). One repair only: trim, then drop trailing commas before } or ]."""
+    try:
+        raw, repaired = json.loads(body), False
+    except ValueError as e:
+        try:
+            raw, repaired = json.loads(TRAILING_COMMA_RE.sub(r"\1", body.strip())), True
+        except ValueError:
+            return None, False, f"the checklist-diff block is not valid JSON: {e}"
+    if not isinstance(raw, dict) or not isinstance(raw.get("ops"), list) or not raw["ops"]:
+        return None, repaired, "the checklist-diff block has no ops"
+    return raw, repaired, None
+
+
 def extract_proposal(text: str) -> dict:
-    """The LAST fenced block tagged checklist-diff in a model reply, parsed: {"ops": [...]}."""
+    """The newest checklist-diff block in a model reply that parses, as {"ops": [...]}. The newest block is tried first (with one repair); if it does not parse, the newest older block that does is used and the result carries a "warning". Raises GrillError when no block parses."""
     blocks = PROPOSAL_RE.findall(text or "")
     if not blocks:
         raise GrillError("no checklist-diff block found")
-    try:
-        proposal = json.loads(blocks[-1])
-    except ValueError as e:
-        raise GrillError(f"the checklist-diff block is not valid JSON: {e}") from e
-    if not isinstance(proposal, dict) or not isinstance(proposal.get("ops"), list) or not proposal["ops"]:
-        raise GrillError("the checklist-diff block has no ops")
-    return proposal
+    newest = len(blocks) - 1
+    first_error = None
+    for i in range(newest, -1, -1):
+        proposal, repaired, error = _parse_proposal_block(blocks[i])
+        if proposal is None:
+            first_error = first_error or error
+            continue
+        notes = []
+        if i != newest:
+            notes.append(f"newest checklist-diff block (index {newest}) did not parse; used block {i}")
+        if repaired:
+            notes.append(f"block {i} needed a repair (trailing comma) to parse")
+        if notes:
+            proposal["warning"] = "; ".join(notes)
+        return proposal
+    raise GrillError(f"{first_error} (blocks found: {len(blocks)}, none parses)")
 
 
 def proposal_from_session(slug: str, sid: str, root: Path | None = None) -> dict:
