@@ -406,8 +406,8 @@ def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | 
                 done = f"error: {e}"                                              # on record, and not retried for DEDUP_HOURS
         _append(root, dict(row, kind="result", at=now.isoformat(), done=done))
         return dict(row, result="handled", done=done, modes=_modes_map(env))
-    fd = file_next.decide(cands, root)                                                   # nothing to judge: keep a managed feature fed (file-next)
-    if fd is not None and (fd["slug"], fd["key"], "", fd["outcome"]) not in seen:
+    fd = file_next.decide(cands, root, seen=seen)                                        # nothing to judge: keep a managed feature fed (file-next)
+    if fd is not None:
         eff = effective_mode(fd["outcome"], env)
         if eff != "off":
             row = {"slug": fd["slug"], "item": fd["key"], "task": "", "outcome": fd["outcome"], "reason": fd["reason"], "mode": eff}
