@@ -108,6 +108,59 @@ class PromptTighteningTests(GrillTestBase):
         self.assertIn("only ask what you cannot determine", seed)
 
 
+class UnregisteredRepoTests(GrillTestBase):
+    """Tests for the unregistered-repo fix: an existing repo that is not registered with agent-manager
+    should be passed as a read-only root to the chat session, and the prompt should not claim
+    unreadable repos are readable."""
+    
+    def test_start_passes_sibling_roots_for_unregistered_repo(self):
+        """When the target repo exists on disk but is unregistered, start() should pass it as a siblingRoot."""
+        slug = self.feature("repo: bomforge")
+        # Create the unregistered repo
+        self.make_repo("bomforge", readme="# BOM Forge")
+        
+        grill.start(slug, root=self.root, repos=self.repos)
+        
+        # Check that the new session call included siblingRoots
+        new_calls = [c for c in self.fake.calls if c[1] == "/api/chat/new"]
+        self.assertEqual(len(new_calls), 1)
+        _, _, body = new_calls[0]
+        self.assertIn("siblingRoots", body)
+        self.assertEqual(len(body["siblingRoots"]), 1)
+        self.assertEqual(body["siblingRoots"][0]["name"], "bomforge")
+        self.assertTrue(body["siblingRoots"][0]["readOnly"])
+    
+    def test_build_seed_embeds_repo_content_for_existing_repo(self):
+        """When the target repo exists, build_seed embeds its docs and tree."""
+        slug = self.feature("repo: cadforge")
+        self.make_repo("cadforge", readme="# CAD Forge", context="Context: CAD")
+        
+        seed = grill.build_seed(slug, self.root, self.repos, self.proto)
+        self.assertIn("target repo `cadforge`", seed)
+        self.assertIn("# CAD Forge", seed)
+        self.assertIn("CONTEXT.md", seed)
+    
+    def test_build_seed_explains_refusal_for_unregistered_repo(self):
+        """When the target repo is unregistered, the prompt explains how to interpret a refusal."""
+        slug = self.feature("repo: bomforge")
+        # Create the unregistered repo OUTSIDE the repos root (simulating /media/model-cache/github/bomforge)
+        external_repos = Path(tempfile.gettempdir()) / "external-repos-test"
+        external_repos.mkdir(exist_ok=True)
+        unregistered = external_repos / "bomforge"
+        unregistered.mkdir()
+        (unregistered / ".git").mkdir()
+        (unregistered / "README.md").write_text("# BOM Forge", encoding="utf-8")
+        
+        try:
+            seed = grill.build_seed(slug, self.root, external_repos, self.proto)
+            # The prompt should explain the refusal, not claim readability
+            self.assertIn("not readable from this session", seed)
+            self.assertIn("NOT that the repo is missing", seed)
+        finally:
+            import shutil
+            shutil.rmtree(external_repos, ignore_errors=True)
+
+
 class LengthHandlingTests(GrillTestBase):
     def test_done_reason_length_produces_warning_and_offer(self):
         """When a model response ends with done_reason 'length', the panel returns the warning and fresh-session offer."""
