@@ -563,7 +563,8 @@ class NewDecideTests(unittest.TestCase):
                 for rec in ({}, {"mergedAt": "x"}):
                     for age in (5, 9999):
                         seen.add(manager.decide(label, rec, age, {}, 60, facts)["outcome"])
-        self.assertEqual(seen, set(manager.OUTCOMES))
+        self.assertEqual(seen, set(manager.OUTCOMES) - {"file-next"})      # file-next comes from file_next.decide (a feature to feed), not from a filed task's state
+        self.assertIn("file-next", manager.OUTCOMES)
         self.assertNotIn("file-fix", manager.OUTCOMES)
 
 

@@ -15,7 +15,7 @@ closed list; it never carries, verifies, merges, discards or archives anything (
   ask-owner    a step only the owner can do (a confirmation that waits; a task that vanished again after it was already filed again):
                a gate row in manager.jsonl with the evidence and the exact click, mirrored as one line in notes.md
 The list is closed (OUTCOMES): an outcome outside it is written to the ledger as an error and nothing is done. The manager files NO fix tasks
-(owner 2026-11-30: the stalled-task worker files fixes, the manager tracks them). What _act can do is ACTIONS, and nothing else: it has no code
+(owner 2026-11-30: the stalled-task worker files fixes, the manager tracks them); it does file the next piece of a managed feature (file-next, owner 2026-12-05). What _act can do is ACTIONS, and nothing else: it has no code
 path that edits code, merges, discards, archives, deletes a branch, pushes, restarts, records a verdict or answers a grill-bot question.
 One item per tick. Modes: off, dry-run (the default: only the ledger says what it would do) and on. Every decision is written to
 <features root>/.manager-ledger.jsonl BEFORE it is acted on; the same decision for the same task is not repeated within 24 hours, so
@@ -38,7 +38,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import checkoff, checklist, filing, grill, manager_ledger, status, store
+from . import checkoff, checklist, file_next, filing, grill, manager_ledger, status, store
 
 UNCLAIMED_MIN = 30
 STALLED_MIN = 120
@@ -47,7 +47,7 @@ DEDUP_HOURS = 24
 UNCLAIMED = ("adhoc", "pending")
 MOVING = ("drafting", "review", "approved", "coordinating")
 STALLED = ("blocked", "needs-clarification", "awaiting-confirm")
-OUTCOMES = ("ok", "tick", "bump", "refile", "flag", "link", "track-fix", "ask-owner")
+OUTCOMES = ("ok", "tick", "bump", "refile", "flag", "link", "track-fix", "ask-owner", "file-next")
 # Everything _act may do, by name. tests/test_manager.py asserts this list against the calls _act really makes.
 ACTIONS = ("status.sync", "filing.set_flag", "filing._post premium-priority", "filing.file_item", "store.write_file",
            "manager_ledger.append", "manager_ledger.add_hit", "notes.md line")
@@ -58,7 +58,7 @@ STALLED_LEDGER_DEFAULT = "~/.local/state/pipeline-ops/stalled-ledger.jsonl"
 # known outcome falls back to the global mode (see effective_mode). Values are
 # normalised by effective_mode() against the global mode and the severity ordering
 # below, so any string here is clamped on the way out.
-_PER_OUTCOME_DEFAULTS: dict[str, str] = {"bump": "dry-run"}
+_PER_OUTCOME_DEFAULTS: dict[str, str] = {"bump": "dry-run", "file-next": "dry-run"}
 
 _MODE_SEVERITY = ("off", "dry-run", "on")
 
@@ -293,6 +293,18 @@ def _act(outcome: str, slug: str, key: str, reason: str, root: Path | None, now:
         manager_ledger.append(slug, {"kind": "decision", "outcome": "REFILE", "evidence": {"key": key, "task": r["task"]}}, root)   # once per piece: decide() reads the count
         _note(slug, key, f"task vanished, filed again as {r['task']}", root, now)
         return f"filed again as {r['task']}"
+    if outcome == "file-next":
+        try:
+            r = filing.file_item(slug, item_id, accept_lint=False, root=root, piece=piece_id or None)
+        except filing.FilingError as e:
+            if "polling language" in str(e) or "choose the repo" in str(e):          # only the owner may accept a lint warning or pick a repo
+                manager_ledger.append(slug, {"kind": "gate", "id": key, "gateKind": "owner-click", "evidence": {"reason": str(e)}, "click": "Reword the item or accept the warning, then File it."}, root)
+                _note(slug, key, f"OWNER: not filed automatically: {e}", root, now)
+                return "owner gate recorded"
+            raise
+        manager_ledger.append(slug, {"kind": "decision", "outcome": "FILE-NEXT", "evidence": {"key": key, "task": r["task"]}}, root)
+        _note(slug, key, f"filed automatically as {r['task']}", root, now)
+        return f"filed {key} as {r['task']}"
     _note(slug, key, reason, root, now)
     return "note written"
 
@@ -370,7 +382,8 @@ def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | 
         return index["index"]
 
     deadline = deadline_minutes(root)
-    for c in candidates(root):
+    cands = candidates(root)
+    for c in cands:
         age = (now - c["filed"]).total_seconds() / 60 if c["filed"] else None
         archived = c["label"] == "archived"
         facts = gather_facts(c["slug"], c["item"], c["task"], c["label"], root, replaced() if archived else None)
@@ -393,6 +406,21 @@ def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | 
                 done = f"error: {e}"                                              # on record, and not retried for DEDUP_HOURS
         _append(root, dict(row, kind="result", at=now.isoformat(), done=done))
         return dict(row, result="handled", done=done, modes=_modes_map(env))
+    fd = file_next.decide(cands, root)                                                   # nothing to judge: keep a managed feature fed (file-next)
+    if fd is not None and (fd["slug"], fd["key"], "", fd["outcome"]) not in seen:
+        eff = effective_mode(fd["outcome"], env)
+        if eff != "off":
+            row = {"slug": fd["slug"], "item": fd["key"], "task": "", "outcome": fd["outcome"], "reason": fd["reason"], "mode": eff}
+            _append(root, dict(row, kind="intent", at=now.isoformat()))
+            if eff == "dry-run":
+                done = "dry-run: nothing done"
+            else:
+                try:
+                    done = _act(fd["outcome"], fd["slug"], fd["key"], fd["reason"], root, now, fd, None)
+                except (store.StoreError, filing.FilingError, checklist.ChecklistError, manager_ledger.LedgerError, KeyError) as e:
+                    done = f"error: {e}"
+            _append(root, dict(row, kind="result", at=now.isoformat(), done=done))
+            return dict(row, result="handled", done=done, modes=_modes_map(env))
     return {"result": "idle", "modes": _modes_map(env)}
 
 
