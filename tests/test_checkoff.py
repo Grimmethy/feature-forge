@@ -2,6 +2,7 @@
 Plain unittest; each test has its own temp features folder and pipeline queue, and FEATUREFORGE_PROJECTS points at a temp registry."""
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -330,3 +331,308 @@ class StepCatchUpTests(Base):
         before = self.text()
         self.assertEqual(sorted(status.sync(self.slug, self.root, dry_run=True)["ticked"]), ["FF-1", "FF-3"])
         self.assertEqual(self.text(), before)
+
+
+# --- pytest-style tests for archive rules and sweep summary (use tmp_path) ---
+
+import pytest
+
+
+@pytest.fixture
+def archive_features(tmp_path):
+    """A temp features dir with one item per archive rule, plus a lost-work item."""
+    pipe = tmp_path / "pipe"
+    for s in ("done", "pending", "coordinating", "done/_archived_no_action"):
+        (pipe / "queue" / s).mkdir(parents=True)
+    arch = pipe / "queue" / "done" / "_archived_no_action"
+
+    # Owner-drop: archived with owner-drop reason, no replacement
+    owner_reason = "owner dropped: the work is no longer needed"
+    owner_task = "adhoc-owner-drop-1796000000001"
+    arch.joinpath(f"{owner_task}.json").write_text(
+        json.dumps({"status": "done", "terminalDisposition": "abandoned",
+                    "manualArchive": {"at": "2026-12-01T05:00:00+00:00", "from": "blocked", "reason": owner_reason}})
+    )
+
+    # Owner-drop with an open replacement: should NOT tick
+    owner_open_reason = "owner dropped: replaced by adhoc-owner-open-1796000000002"
+    owner_open_task = "adhoc-owner-open-1796000000003"
+    arch.joinpath(f"{owner_open_task}.json").write_text(
+        json.dumps({"status": "done", "terminalDisposition": "abandoned",
+                    "manualArchive": {"at": "2026-12-01T05:00:00+00:00", "from": "blocked", "reason": owner_open_reason}})
+    )
+    # The replacement is open (pending)
+    pipe.joinpath("queue/pending/adhoc-owner-open-1796000000002.json").write_text(
+        json.dumps({"id": "adhoc-owner-open-1796000000002", "status": "pending"})
+    )
+
+    # SHA ancestor: archived with a sha in reason, sha IS an ancestor of HEAD
+    sha_ancestor_task = "adhoc-sha-ancestor-1796000000004"
+    arch.joinpath(f"{sha_ancestor_task}.json").write_text(
+        json.dumps({"status": "done", "terminalDisposition": "abandoned",
+                    "manualArchive": {"at": "2026-12-01T05:00:00+00:00", "from": "blocked",
+                                     "reason": "replaced by commit a" + "b" * 38}})  # 40 hex chars
+    )
+
+    # SHA not ancestor: archived with a sha in reason, sha is NOT an ancestor
+    sha_no_task = "adhoc-sha-no-1796000000005"
+    arch.joinpath(f"{sha_no_task}.json").write_text(
+        json.dumps({"status": "done", "terminalDisposition": "abandoned",
+                    "manualArchive": {"at": "2026-12-01T05:00:00+00:00", "from": "blocked",
+                                     "reason": "replaced by commit c" + "d" * 38}})  # 40 hex chars
+    )
+
+    # Prefix: one merged match
+    prefix_one_task = "adhoc-prefix-one-1796000000006"
+    arch.joinpath(f"{prefix_one_task}.json").write_text(
+        json.dumps({"status": "done", "terminalDisposition": "abandoned",
+                    "manualArchive": {"at": "2026-12-01T05:00:00+00:00", "from": "blocked",
+                                     "reason": "replaced by HUB0127-abc"}})
+    )
+    # The merged match (done state, has mergedAt)
+    pipe.joinpath("queue/done/adhoc-prefix-merged-1796000000007.json").write_text(
+        json.dumps({"id": "adhoc-prefix-merged-1796000000007", "status": "done",
+                    "mergedAt": "2026-12-01T06:00:00+00:00"})
+    )
+
+    # Prefix: two matches, only one merged -> undecided
+    prefix_two_task = "adhoc-prefix-two-1796000000008"
+    arch.joinpath(f"{prefix_two_task}.json").write_text(
+        json.dumps({"status": "done", "terminalDisposition": "abandoned",
+                    "manualArchive": {"at": "2026-12-01T05:00:00+00:00", "from": "blocked",
+                                     "reason": "replaced by HUB0127-xyz"}})
+    )
+    pipe.joinpath("queue/done/adhoc-prefix-merged-1796000000009.json").write_text(
+        json.dumps({"id": "adhoc-prefix-merged-1796000000009", "status": "done",
+                    "mergedAt": "2026-12-01T06:00:00+00:00"})
+    )
+    pipe.joinpath("queue/pending/adhoc-prefix-open-1796000000010.json").write_text(
+        json.dumps({"id": "adhoc-prefix-open-1796000000010", "status": "pending"})
+    )
+
+    # Unexplained: archived with no useful reason
+    unex_task = "adhoc-unex-1796000000011"
+    arch.joinpath(f"{unex_task}.json").write_text(
+        json.dumps({"status": "done", "terminalDisposition": "abandoned",
+                    "manualArchive": {"at": "2026-12-01T05:00:00+00:00", "from": "blocked",
+                                     "reason": "some unhelpful note"}})
+    )
+
+    # Projects registry
+    reg = tmp_path / "projects.json"
+    reg.write_text(json.dumps([{"repoRoot": str(tmp_path / "repo"), "pipelineDir": str(pipe),
+                                 "domainsPath": "x", "label": "alpha"}]))
+
+    # Create a git repo so sha_candidates can run merge-base
+    (tmp_path / "repo").mkdir()
+    (tmp_path / "repo").joinpath("README").write_text("initial\n")
+    r = subprocess.run(["git", "-C", str(tmp_path / "repo"), "init"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    r = subprocess.run(["git", "-C", str(tmp_path / "repo"), "config", "user.email", "t@t"], capture_output=True)
+    r = subprocess.run(["git", "-C", str(tmp_path / "repo"), "config", "user.name", "t"], capture_output=True)
+    r = subprocess.run(["git", "-C", str(tmp_path / "repo"), "add", "README"], capture_output=True)
+    r = subprocess.run(["git", "-C", str(tmp_path / "repo"), "commit", "-m", "init"],
+                       capture_output=True, text=True,
+                       env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+                            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"})
+    assert r.returncode == 0, r.stderr
+    # Make the sha in the reason an ancestor of HEAD
+    # We need to find the commit hash of the initial commit
+    r = subprocess.run(["git", "-C", str(tmp_path / "repo"), "rev-parse", "HEAD"], capture_output=True, text=True)
+    initial_sha = r.stdout.strip()
+    # The reason for sha_ancestor_task uses a + b*38 = 'a' + 38*'b' = 40 chars, all 'b' except first 'a'
+    # Let's use the actual initial_sha for the ancestor case
+    # Actually, let's just use a simple approach: make the sha in the reason match the initial commit
+    # For the ancestor case, we need the sha to be an ancestor of HEAD
+    # Let's just use the initial commit sha
+    fake_sha_ancestor = initial_sha  # this is an ancestor of HEAD (it IS HEAD's parent or HEAD itself)
+    fake_sha_no = "e" * 40  # definitely not in the repo
+
+    # Rewrite the archive records with real shas
+    arch.joinpath(f"{sha_ancestor_task}.json").write_text(
+        json.dumps({"status": "done", "terminalDisposition": "abandoned",
+                    "manualArchive": {"at": "2026-12-01T05:00:00+00:00", "from": "blocked",
+                                     "reason": "replaced by commit " + fake_sha_ancestor}})
+    )
+    arch.joinpath(f"{sha_no_task}.json").write_text(
+        json.dumps({"status": "done", "terminalDisposition": "abandoned",
+                    "manualArchive": {"at": "2026-12-01T05:00:00+00:00", "from": "blocked",
+                                     "reason": "replaced by commit " + fake_sha_no}})
+    )
+
+    return tmp_path
+
+
+def test_owner_drop_no_replacement_ticks_with_owner_label(archive_features):
+    """Owner-drop with no replacement is ticked with the 'dropped by the owner' label."""
+    tmp = archive_features
+    pipe = tmp / "pipe"
+    # Set up FEATUREFORGE_PROJECTS
+    reg = tmp / "projects.json"
+    saved = os.environ.get("FEATUREFORGE_PROJECTS")
+    os.environ["FEATUREFORGE_PROJECTS"] = str(reg)
+    try:
+        slug = store.create_feature("Thing", "x\nrepo: alpha", tmp / "features")
+        # Create a checklist with an item whose task is the owner-drop archived task
+        owner_task = "adhoc-owner-drop-1796000000001"
+        checklist_text = f"- [ ] FF-1 Owner drop <!-- task: {owner_task} deps: -->\n"
+        store.write_file(slug, "checklist.md", checklist_text, tmp / "features")
+        r = status.sync(slug, tmp / "features")
+        assert "FF-1" in r["ticked"], f"expected FF-1 to tick, states: {r['states'].get('FF-1')}"
+        assert r["states"]["FF-1"]["state"].startswith("dropped by the owner: "), \
+            f"expected owner label, got: {r['states']['FF-1']['state']}"
+        assert r["states"]["FF-1"]["rule"] == "owner"
+    finally:
+        if saved:
+            os.environ["FEATUREFORGE_PROJECTS"] = saved
+        else:
+            os.environ.pop("FEATUREFORGE_PROJECTS", None)
+
+
+def test_owner_drop_with_open_replacement_not_ticked(archive_features):
+    """Owner-drop plus an open full-id replacement is not ticked."""
+    tmp = archive_features
+    pipe = tmp / "pipe"
+    reg = tmp / "projects.json"
+    saved = os.environ.get("FEATUREFORGE_PROJECTS")
+    os.environ["FEATUREFORGE_PROJECTS"] = str(reg)
+    try:
+        slug = store.create_feature("Thing", "x\nrepo: alpha", tmp / "features")
+        owner_task = "adhoc-owner-open-1796000000003"
+        checklist_text = f"- [ ] FF-1 Owner drop with open replacement <!-- task: {owner_task} deps: -->\n"
+        store.write_file(slug, "checklist.md", checklist_text, tmp / "features")
+        r = status.sync(slug, tmp / "features")
+        assert "FF-1" not in r["ticked"], f"FF-1 should not tick, states: {r['states'].get('FF-1')}"
+        # The state should reflect the open replacement
+        state = r["states"]["FF-1"]["state"]
+        assert "replaced:" in state or state == status.LOST_WORK, \
+            f"expected replaced or lost work state, got: {state}"
+    finally:
+        if saved:
+            os.environ["FEATUREFORGE_PROJECTS"] = saved
+        else:
+            os.environ.pop("FEATUREFORGE_PROJECTS", None)
+
+
+def test_sha_ancestor_ticks_and_non_ancestor_stays_lost_work(archive_features):
+    """A sha that is an ancestor is ticked and one that is not stays LOST_WORK."""
+    tmp = archive_features
+    pipe = tmp / "pipe"
+    reg = tmp / "projects.json"
+    saved = os.environ.get("FEATUREFORGE_PROJECTS")
+    os.environ["FEATUREFORGE_PROJECTS"] = str(reg)
+    try:
+        slug = store.create_feature("Thing", "x\nrepo: alpha", tmp / "features")
+        ancestor_task = "adhoc-sha-ancestor-1796000000004"
+        no_task = "adhoc-sha-no-1796000000005"
+        checklist_text = (f"- [ ] FF-1 Sha ancestor <!-- task: {ancestor_task} deps: -->\n"
+                          f"- [ ] FF-2 Sha not ancestor <!-- task: {no_task} deps: -->\n")
+        store.write_file(slug, "checklist.md", checklist_text, tmp / "features")
+        r = status.sync(slug, tmp / "features")
+        assert "FF-1" in r["ticked"], f"FF-1 should tick, states: {r['states'].get('FF-1')}"
+        assert r["states"]["FF-1"]["rule"] == "sha"
+        assert "FF-2" not in r["ticked"], f"FF-2 should not tick, states: {r['states'].get('FF-2')}"
+        assert r["states"]["FF-2"]["state"] == status.LOST_WORK
+    finally:
+        if saved:
+            os.environ["FEATUREFORGE_PROJECTS"] = saved
+        else:
+            os.environ.pop("FEATUREFORGE_PROJECTS", None)
+
+
+def test_prefix_one_match_ticks_two_matches_undecided(archive_features):
+    """A prefix with one merged match is ticked and with two matches is undecided."""
+    tmp = archive_features
+    pipe = tmp / "pipe"
+    reg = tmp / "projects.json"
+    saved = os.environ.get("FEATUREFORGE_PROJECTS")
+    os.environ["FEATUREFORGE_PROJECTS"] = str(reg)
+    try:
+        slug = store.create_feature("Thing", "x\nrepo: alpha", tmp / "features")
+        one_task = "adhoc-prefix-one-1796000000006"
+        two_task = "adhoc-prefix-two-1796000000008"
+        checklist_text = (f"- [ ] FF-1 Prefix one match <!-- task: {one_task} deps: -->\n"
+                          f"- [ ] FF-2 Prefix two matches <!-- task: {two_task} deps: -->\n")
+        store.write_file(slug, "checklist.md", checklist_text, tmp / "features")
+        r = status.sync(slug, tmp / "features")
+        assert "FF-1" in r["ticked"], f"FF-1 should tick, states: {r['states'].get('FF-1')}"
+        assert r["states"]["FF-1"]["rule"] == "prefix"
+        assert "FF-2" not in r["ticked"], f"FF-2 should not tick, states: {r['states'].get('FF-2')}"
+        assert r["states"]["FF-2"]["state"] == "undecided"
+    finally:
+        if saved:
+            os.environ["FEATUREFORGE_PROJECTS"] = saved
+        else:
+            os.environ.pop("FEATUREFORGE_PROJECTS", None)
+
+
+def test_unexplained_reason_stays_lost_work(archive_features):
+    """An unexplained reason stays LOST_WORK."""
+    tmp = archive_features
+    pipe = tmp / "pipe"
+    reg = tmp / "projects.json"
+    saved = os.environ.get("FEATUREFORGE_PROJECTS")
+    os.environ["FEATUREFORGE_PROJECTS"] = str(reg)
+    try:
+        slug = store.create_feature("Thing", "x\nrepo: alpha", tmp / "features")
+        unex_task = "adhoc-unex-1796000000011"
+        checklist_text = f"- [ ] FF-1 Unexplained <!-- task: {unex_task} deps: -->\n"
+        store.write_file(slug, "checklist.md", checklist_text, tmp / "features")
+        r = status.sync(slug, tmp / "features")
+        assert "FF-1" not in r["ticked"], f"FF-1 should not tick, states: {r['states'].get('FF-1')}"
+        assert r["states"]["FF-1"]["state"] == status.LOST_WORK
+    finally:
+        if saved:
+            os.environ["FEATUREFORGE_PROJECTS"] = saved
+        else:
+            os.environ.pop("FEATUREFORGE_PROJECTS", None)
+
+
+def test_sweep_dry_run_summary_has_per_rule_counts(archive_features):
+    """A dry-run sweep over a temp features dir with one item per rule asserts ticks, labels and per-rule summary."""
+    tmp = archive_features
+    pipe = tmp / "pipe"
+    reg = tmp / "projects.json"
+    saved = os.environ.get("FEATUREFORGE_PROJECTS")
+    os.environ["FEATUREFORGE_PROJECTS"] = str(reg)
+    try:
+        feat_root = tmp / "features"
+        slug = store.create_feature("Thing", "x\nrepo: alpha", feat_root)
+        # One item per rule
+        owner_task = "adhoc-owner-drop-1796000000001"
+        ancestor_task = "adhoc-sha-ancestor-1796000000004"
+        one_prefix_task = "adhoc-prefix-one-1796000000006"
+        unex_task = "adhoc-unex-1796000000011"
+        checklist_text = (f"- [ ] FF-1 Owner <!-- task: {owner_task} deps: -->\n"
+                          f"- [ ] FF-2 Sha <!-- task: {ancestor_task} deps: -->\n"
+                          f"- [ ] FF-3 Prefix <!-- task: {one_prefix_task} deps: -->\n"
+                          f"- [ ] FF-4 Unex <!-- task: {unex_task} deps: -->\n")
+        store.write_file(slug, "checklist.md", checklist_text, feat_root)
+        result = checkoff.sweep(feat_root, dry_run=True)
+        # Check per-rule summary
+        assert "rule_summary" in result
+        assert "owner" in result["rule_summary"], f"expected owner in rule_summary, got: {result['rule_summary'].keys()}"
+        assert "sha" in result["rule_summary"], f"expected sha in rule_summary"
+        assert "prefix" in result["rule_summary"], f"expected prefix in rule_summary"
+        assert result["rule_summary"]["owner"]["count"] == 1
+        assert result["rule_summary"]["sha"]["count"] == 1
+        assert result["rule_summary"]["prefix"]["count"] == 1
+        # Check ticks
+        ticked_items = {row["item"] for row in result["ticked"]}
+        assert "FF-1" in ticked_items, f"FF-1 should be ticked, ticked: {ticked_items}"
+        assert "FF-2" in ticked_items, f"FF-2 should be ticked"
+        assert "FF-3" in ticked_items, f"FF-3 should be ticked"
+        assert "FF-4" not in ticked_items, f"FF-4 should not be ticked"
+        # Check rule field on ticked items
+        ticked_by_item = {row["item"]: row for row in result["ticked"]}
+        assert ticked_by_item["FF-1"].get("rule") == "owner"
+        assert ticked_by_item["FF-2"].get("rule") == "sha"
+        assert ticked_by_item["FF-3"].get("rule") == "prefix"
+        # Check undecided includes FF-4
+        undecided_items = {row["item"] for row in result["undecided"]}
+        assert "FF-4" in undecided_items, f"FF-4 should be undecided, undecided: {undecided_items}"
+    finally:
+        if saved:
+            os.environ["FEATUREFORGE_PROJECTS"] = saved
+        else:
+            os.environ.pop("FEATUREFORGE_PROJECTS", None)

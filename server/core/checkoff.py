@@ -56,8 +56,8 @@ def replaced_index(projects: list[dict]) -> dict[str, list[str]]:
 
 
 def sweep(root: Path | None = None, dry_run: bool = True) -> dict:
-    """{'dryRun', 'ticked': [{slug, item, why}], 'undecided': [{slug, item, why}], 'features': n}. With dry_run nothing is written."""
-    out = {"dryRun": bool(dry_run), "ticked": [], "undecided": [], "features": 0}
+    """{'dryRun', 'ticked': [{slug, item, why, rule?}], 'undecided': [{slug, item, why}], 'rule_summary': {rule: {count, items: [{slug, item}]}}, 'features': n}. With dry_run nothing is written."""
+    out = {"dryRun": bool(dry_run), "ticked": [], "undecided": [], "rule_summary": {}, "features": 0}
     try:
         index = replaced_index(filing.all_projects())
     except filing.FilingError as e:
@@ -74,7 +74,14 @@ def sweep(root: Path | None = None, dry_run: bool = True) -> dict:
         ticked = set(result["ticked"])
         for key in result["ticked"]:
             state = result["states"].get(key) or {}
-            out["ticked"].append({"slug": slug, "item": key, "why": state.get("reason") or "every piece is done"})
+            row = {"slug": slug, "item": key, "why": state.get("reason") or "every piece is done"}
+            rule = state.get("rule")
+            if rule:
+                row["rule"] = rule
+                out["rule_summary"].setdefault(rule, {"count": 0, "items": []})
+                out["rule_summary"][rule]["count"] += 1
+                out["rule_summary"][rule]["items"].append({"slug": slug, "item": key})
+            out["ticked"].append(row)
         for key, state in result["states"].items():
             if key in ticked:
                 continue
@@ -90,6 +97,12 @@ def main(argv: list[str]) -> int:
         print(json.dumps(result))
         return 0
     print("Check-off sweep (%s): %d feature(s) read." % ("DRY RUN, nothing written" if result["dryRun"] else "written", result["features"]))
+    if result.get("rule_summary"):
+        print("\nBy rule:")
+        for rule, info in result["rule_summary"].items():
+            print("  %s: %d" % (rule, info["count"]))
+            for row in info["items"]:
+                print("    %s | %s" % (row["slug"][:60], row["item"]))
     for name, title in (("ticked", "Would tick" if result["dryRun"] else "Ticked"), ("undecided", "Not decided (left unticked)")):
         print("\n%s: %d" % (title, len(result[name])))
         for row in result[name]:
