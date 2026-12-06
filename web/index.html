@@ -25,6 +25,7 @@
 .chip{font-size:11px;padding:1px 7px;border-radius:10px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
 .chip.Done{color:var(--ok);border-color:var(--ok)}.chip.Building,.chip.Filed{color:var(--accent);border-color:var(--accent)}
 .bar{height:5px;background:var(--line);border-radius:3px;margin-top:5px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}.bar.red{background:rgba(229,83,75,.35)}.bar.red i{background:#e5534b}.bar.yellow{background:rgba(212,167,44,.35)}.bar.yellow i{background:#d4a72c}.stall{font-size:12px;margin-top:4px;cursor:pointer;text-decoration:underline dotted}.stall.red{color:#e5534b}.stall.green{color:var(--ok);cursor:default;text-decoration:none;display:flex;white-space:nowrap}.stall.green .t{overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1 1 auto}.stall.green .a{flex:none}.stall.yellow{color:#d4a72c}.stallnote{border-left:4px solid #d4a72c;padding:6px 10px;margin:0 0 10px}.stallnote.red{border-color:#e5534b}.stallnote pre{white-space:pre-wrap;font-size:12px;max-height:240px;overflow:auto}
+.pa-summary{padding:6px 10px;margin:0 0 10px;border:1px solid var(--line);border-radius:6px;cursor:pointer;font-size:13px}.pa-summary.red,.pa-state.red{color:#e5534b;border-color:#e5534b}.pa-summary.muted,.pa-state.muted{color:var(--muted)}.pa-answer{display:inline-flex;gap:4px;flex-wrap:wrap}.pa-answer input{width:140px}
 #main{flex:1;display:flex;flex-direction:column;min-width:0}
 #top{display:flex;gap:8px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--panel)}
 #top .path{flex:1;font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -104,6 +105,7 @@ form.rf select,form.rf input{background:var(--bg);color:var(--text);border:1px s
 <script src="grill-model-label.js"></script>
 <script src="lost-work.js"></script>
 <script src="stall-view.js"></script>
+<script src="prior-art-view.js"></script>
 <script src="critical-client.js"></script>
 <script>
 const $=id=>document.getElementById(id);
@@ -227,7 +229,9 @@ async function openFile(path){
   document.querySelectorAll('#tree .f').forEach(e=>e.classList.toggle('on',e.dataset.p===path));
   if(path==='checklist.md'){
     try{const r=await post(`/api/features/${cur}/sync`,{});taskStates=r.states||{};if(r.ticked&&r.ticked.length){toast('Merged: '+r.ticked.join(', '));loadLibrary().catch(()=>{})}}catch(e){taskStates={}}
-    $('view').innerHTML=checklistHtml(await api(`/api/features/${cur}/checklist`));$('view').insertAdjacentHTML('beforeend',checklistAddForm());wireChecklistAdd();return}
+    $('view').innerHTML=checklistHtml(await api(`/api/features/${cur}/checklist`));$('view').insertAdjacentHTML('beforeend',checklistAddForm());wireChecklistAdd();
+    const slugNow=cur;api(`/api/features/${slugNow}/prior-art`).then(p=>{if(cur===slugNow&&curPath==='checklist.md')$('view').insertAdjacentHTML('afterbegin',priorArtView.summaryHtml(p))}).catch(()=>{});return}
+  if(path==='prior-art.md'){$('view').innerHTML=priorArtView.panelHtml(await api(`/api/features/${cur}/prior-art`));return}
   const r=await api(`/api/features/${cur}/render?path=${encodeURIComponent(path)}`);$('view').innerHTML=r.html;
 }
 async function startEdit(){
@@ -268,6 +272,11 @@ function displayError(element, response) {
 }
 window.displayError = displayError;
 document.addEventListener('click',async ev=>{
+  if(ev.target.closest('[data-pa-open]')){await openFile('prior-art.md');return}
+  const pa=ev.target.closest('[data-pa-answer]');
+  if(pa){const box=pa.closest('[data-pa-key]');const reason=(box.querySelector('.pa-reason')||{}).value||'';
+    try{await post(`/api/features/${cur}/prior-art/answer`,{key:box.dataset.paKey,answer:pa.dataset.paAnswer,reason});toast('Recorded: '+pa.dataset.paAnswer);await openFile('prior-art.md')}
+    catch(e){toast('Answer failed: '+e.message)}return}
   const gb=ev.target.closest('[data-grill]');if(gb){itemGrill(gb.dataset.grill);return}
   const mb=ev.target.closest('[data-markdone]');
   if(mb){const piece=mb.dataset.markpiece||'',host=piece?mb.closest('li.piece'):mb.closest('.row');   // a piece's form opens inside that piece's line

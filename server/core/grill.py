@@ -15,7 +15,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import checklist, grill_model, prior_art, store
+from . import adopt_cases, checklist, grill_model, prior_art, store
+from . import adopt_pending as adopt_pending_mod
 
 PROTOCOL_PATH = Path(__file__).resolve().parents[2] / "Docs" / "GRILL_PROTOCOL.md"
 DEFAULT_ACCOUNT = "claude-main"
@@ -227,17 +228,17 @@ def build_seed(slug: str, root: Path | None = None, repos: Path | None = None, p
             add("prior-art retry", question)
             adopt_pending.append(question)
         elif parsed and parsed.get("status") in ("done", "nothing-found"):
-            for result in parsed.get("results", []):
-                label = result.get("label", "")
-                name = result.get("name", "")
-                if label in ("use", "adapt"):
-                    question = f"Adopt or build `{name}`?"
-                    add("prior-art adopt-or-build questions", question)
-                    adopt_pending.append(question)
+            # a result the owner already answered (adopt-cases.jsonl) is not asked again
+            answered = adopt_cases.answered_keys(fdir)
+            for result in adopt_cases.adopt_results(parsed):
+                if (result.get("url") or result.get("name")) in answered:
+                    continue
+                question = adopt_pending_mod.adopt_question(result)
+                add("prior-art adopt-or-build questions", question)
+                adopt_pending.append(question)
     # Write adopt-pending file if at least one question was added
     if adopt_pending:
-        adopt_pending_path = fdir / "adopt-pending"
-        adopt_pending_path.write_text("\n".join(adopt_pending) + "\n", encoding="utf-8")
+        adopt_pending_mod.mark_pending(fdir, adopt_pending)
 
     for name in ("request.md", "plan.md", "interview.md", "checklist.md"):
         f = fdir / name
