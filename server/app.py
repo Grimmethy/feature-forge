@@ -19,7 +19,7 @@ import markdown as md
 from flask import Flask, Response, abort, jsonify, request, send_from_directory, stream_with_context
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import checklist, checklist_deps, checkoff, filing, grill, proposals, proposal_resolve, rank_push, repo_create, startup_sync, status, store, views  # noqa: E402
+from server.core import checklist, checklist_deps, checkoff, filing, grill, proposals, proposal_resolve, rank_push, repo_create, stall, startup_sync, status, store, views  # noqa: E402
 
 HREF_RE = re.compile(r'href="(?![a-z][a-z0-9+.-]*:|/|#)([^"#]+\.md)"', re.I)
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
@@ -122,7 +122,8 @@ def create_app(root: Path | None = None) -> Flask:
 
     @app.get("/api/features")
     def features():
-        return jsonify(store.list_features(froot()))
+        # Each feature with open work carries its stall colour (server/core/stall.py): one queue index per request, no timer.
+        return jsonify(stall.annotate(store.list_features(froot()), froot()))
 
     @app.post("/api/features")
     def new_feature():
@@ -327,7 +328,7 @@ def create_app(root: Path | None = None) -> Flask:
             return jsonify({"error": f"no such feature: {unknown[0]}"}), 400
         store.write_order(froot(), order)
         sync = rank_push.push(froot())
-        return jsonify({"order": store.read_order(froot()), "ranks": store.placed_ranks(froot()), "rankSync": sync, "features": store.list_features(froot())})
+        return jsonify({"order": store.read_order(froot()), "ranks": store.placed_ranks(froot()), "rankSync": sync, "features": stall.annotate(store.list_features(froot()), froot())})
 
     @app.post("/api/features/order/push")
     def features_order_push():
