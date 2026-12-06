@@ -19,7 +19,7 @@ import markdown as md
 from flask import Flask, Response, abort, jsonify, request, send_from_directory, stream_with_context
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import adopt_cases, checklist, checklist_deps, checkoff, filing, grill, prior_art_panel, proposals, proposal_resolve, rank_push, refile, repo_create, stall, startup_sync, status, store, views  # noqa: E402
+from server.core import adopt_cases, checklist, checklist_deps, checkoff, filing, grill, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, rank_push, refile, repo_create, stall, startup_sync, status, store, views  # noqa: E402
 
 HREF_RE = re.compile(r'href="(?![a-z][a-z0-9+.-]*:|/|#)([^"#]+\.md)"', re.I)
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
@@ -503,6 +503,12 @@ def create_app(root: Path | None = None) -> Flask:
                 return jsonify({"error": str(e)}), 409
         return jsonify({"error": "Session not found"}), 404
 
+
+    @app.get("/api/proposals/prior-art")
+    def list_prior_art_proposals():
+        """The Proposals page's main list (design D12): every use/adapt prior-art result across features, with its feature, its Grill
+        adopt question, whether the feature waits on the owner's answer, and the recorded answer."""
+        return jsonify(prior_art_proposals.adopt_rows(froot())), 200
 
     @app.get("/api/proposals")
     def list_proposals():

@@ -33,3 +33,19 @@ test('failed and error states never say nothing found; summary only when there w
   assert.strictEqual(v.summaryHtml({ state: 'no-search' }), '');
   assert.match(v.summaryHtml(done), /data-pa-open/);
 });
+
+test('Proposals list: rows carry their feature slug for the answer, waiting shown only while unanswered', () => {
+  const rows = [
+    { slug: 'beta', title: 'Beta feature', key: 'https://github.com/b/one', name: 'b/one', url: 'https://github.com/b/one', label: 'adapt', reason: 'close', question: 'Adopt or build `b/one`?', waiting: true, answer: null },
+    { slug: 'alpha', title: 'Alpha', key: 'https://github.com/a/one', name: 'a/one', url: 'https://github.com/a/one', label: 'use', reason: 'x', question: 'q', waiting: true, answer: { answer: 'build', ownerReason: '' } },
+  ];
+  const html = v.proposalsHtml(rows);
+  assert.match(html, /data-pa-props="2"/);
+  assert.match(html, /1 waiting on your answer, 1 answered/);
+  assert.match(html, /data-pa-slug="beta"/);
+  assert.ok(!/data-pa-slug="alpha"/.test(html));
+  assert.strictEqual((html.match(/waiting on your answer<\/b>/g) || []).length, 1);
+  assert.match(html, /class="pa-feature" data-s="beta"/);
+  assert.match(v.proposalsHtml([]), /No use or adapt result/);
+  assert.ok(!/data-pa-slug/.test(v.answerHtml({ key: 'k', answer: null })));
+});
