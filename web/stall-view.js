@@ -30,7 +30,11 @@
     const t = lineText(f);
     if (t) return `<div class="stall ${colour(f)}" data-stall="${esc(f.slug)}" title="Open the feature at the stuck piece">${esc(t)}</div>`;
     const m = mergeText(f, nowSeconds);
-    return m ? `<div class="stall green" title="The newest merge of this feature">${esc(m)}</div>` : '';
+    if (!m) return '';
+    // The age must stay visible on a narrow card (owner asked for "how long ago"): only the title part is cut with an ellipsis.
+    const cut = m.lastIndexOf(' · ');
+    if (cut < 0) return `<div class="stall green" title="The newest merge of this feature"><span class="t">${esc(m)}</span></div>`;
+    return `<div class="stall green" title="${esc(m)}"><span class="t">${esc(m.slice(0, cut))}</span><span class="a">${esc(m.slice(cut))}</span></div>`;
   }
   function stalledCount(features) { return (features || []).filter(isStalled).length; }
   // The note shown at the top of the feature when it was opened from its stall line.
