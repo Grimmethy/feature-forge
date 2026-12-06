@@ -24,7 +24,7 @@
 .card small{color:var(--muted)}
 .chip{font-size:11px;padding:1px 7px;border-radius:10px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
 .chip.Done{color:var(--ok);border-color:var(--ok)}.chip.Building,.chip.Filed{color:var(--accent);border-color:var(--accent)}
-.bar{height:5px;background:var(--line);border-radius:3px;margin-top:5px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}
+.bar{height:5px;background:var(--line);border-radius:3px;margin-top:5px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}.bar.red{background:rgba(229,83,75,.35)}.bar.red i{background:#e5534b}.bar.yellow{background:rgba(212,167,44,.35)}.bar.yellow i{background:#d4a72c}.stall{font-size:12px;margin-top:4px;cursor:pointer;text-decoration:underline dotted}.stall.red{color:#e5534b}.stall.yellow{color:#d4a72c}.stallnote{border-left:4px solid #d4a72c;padding:6px 10px;margin:0 0 10px}.stallnote.red{border-color:#e5534b}.stallnote pre{white-space:pre-wrap;font-size:12px;max-height:240px;overflow:auto}
 #main{flex:1;display:flex;flex-direction:column;min-width:0}
 #top{display:flex;gap:8px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--panel)}
 #top .path{flex:1;font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -103,6 +103,7 @@ form.rf select,form.rf input{background:var(--bg);color:var(--text);border:1px s
 <script src="checkoff-view.js"></script>
 <script src="grill-model-label.js"></script>
 <script src="lost-work.js"></script>
+<script src="stall-view.js"></script>
 <script src="critical-client.js"></script>
 <script>
 const $=id=>document.getElementById(id);
@@ -116,12 +117,12 @@ const post=(url,body,method)=>api(url,{method:method||'POST',headers:{'Content-T
 
 function renderFilters(){
   const counts=featureCounts(features,STATUSES);
-  const pills=['All',...STATUSES].concat(counts.Other>0?['Other']:[]);
+  const pills=['All',...STATUSES].concat(counts.Other>0?['Other']:[]).concat(['Stalled']);counts.Stalled=stallView.stalledCount(features);
   $('filters').innerHTML=pills.map(s=>`<button data-f="${s}" class="${s===filter?'on':''}">${s} ${counts[s]}</button>`).join('');
 }
 function cardHtml(f,rank,drag){const pct=f.total?Math.round(100*f.ticked/f.total):0;
   return `<div class="card ${f.slug===cur?'on':''}" data-s="${esc(f.slug)}"${drag?` draggable="true" data-drag="${rank?'placed':'unplaced'}"`:''}><div class="t"><span>${drag?'<span class="grip" title="Drag to rank">⠿</span>':''}${rank?`<span class="rk" data-rank="${rank}">#${rank}</span>`:''}${esc(f.title)}</span><span class="chip ${f.status}">${f.status}</span></div>
-    <small>${f.ticked}/${f.total} done${f.repo?' · '+esc(f.repo):''}</small><div class="bar"><i style="width:${pct}%"></i></div></div>`}
+    <small>${f.ticked}/${f.total} done${f.repo?' · '+esc(f.repo):''}</small><div class="${stallView.barClass(f)}"><i style="width:${pct}%"></i></div>${stallView.lineHtml(f)}</div>`}
 function renderRankSync(){const note=featureOrder.syncNote(order,rankSync),el=$('rankSync');
   el.style.display=note?'':'none';el.innerHTML=note?`<span id="rankSyncNote">${esc(note)}</span><button id="bRankRetry">Retry now</button>`:''}
 // Sort mode shows EVERY feature (the status pills are ignored): the ranked ones in order, a line, then the ones not ranked.
@@ -136,7 +137,7 @@ async function saveOrder(next){const before=order;order=next;renderSortList();
 function renderList(){
   if(sorting)return renderSortList();
   const rankOf=new Map(order.map((s,i)=>[s,i+1]));
-  const rows=features.filter(f=>filter==='All'||(filter==='Other'?!STATUSES.includes(f.status):f.status===filter));
+  const rows=features.filter(f=>filter==='All'||(filter==='Stalled'?stallView.isStalled(f):filter==='Other'?!STATUSES.includes(f.status):f.status===filter));
   $('list').innerHTML=rows.length?rows.map(f=>cardHtml(f,rankOf.get(f.slug)||0,false)).join('')
     :'<div class="card"><small>No features in this view.</small></div>';
 }
@@ -302,6 +303,8 @@ document.addEventListener('click',async ev=>{
       const made=(r.pieces&&r.pieces.length)?r.pieces.map(x=>x.piece+' '+x.task).join(', '):r.task;const pe=r.premiumError||(r.pieces||[]).map(x=>x.premiumError).find(Boolean);
       toast(`Filed ${id} as ${made}${pe?' (premium not set: '+pe+')':''}`);await loadLibrary()}
     await openFile('checklist.md')}catch(e){toast(e.message)}return}
+  const sl=ev.target.closest('[data-stall]');
+  if(sl){try{const f=features.find(x=>x.slug===sl.dataset.stall);await openFeature(sl.dataset.stall,'checklist.md');if(f)$('view').insertAdjacentHTML('afterbegin',stallView.noteHtml(f))}catch(e){toast(e.message)}return}
   const t=ev.target.closest('[data-f],[data-s],[data-p],a[data-md]');if(!t)return;
   try{
     if(t.dataset.f){filter=t.dataset.f;renderFilters();renderList()}
