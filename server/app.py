@@ -448,7 +448,15 @@ def create_app(root: Path | None = None) -> Flask:
         meta = grill.load_meta(slug, sid, froot())
         # Check if the session is failed
         if meta.get("failed"):
-            return jsonify({"error": "The interviewer was stopped (killed by the system, usually memory pressure). Nothing was lost. Please use the Retry button or start a new session."}), 409
+            failed = meta["failed"]
+            signal = failed.get("signal", "unknown")
+            message = failed.get("message", "The interviewer was stopped")
+            # Build a clear error message with the real failure info
+            error_msg = f"The interviewer was stopped: {message}"
+            if signal and signal != "unknown":
+                error_msg += f" (signal={signal})"
+            error_msg += ". Use the Retry button to re-run the last round, or start a new session."
+            return jsonify({"error": error_msg, "failed": failed}), 409
         return _sse(grill.stream_turn(slug, sid, text, froot()))
 
     @app.post("/api/grill/<slug>/<sid>/save")
