@@ -19,7 +19,7 @@ import markdown as md
 from flask import Flask, Response, abort, jsonify, request, send_from_directory, stream_with_context
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import checklist, checklist_deps, checkoff, filing, grill, proposals, proposal_resolve, rank_push, repo_create, stall, startup_sync, status, store, views  # noqa: E402
+from server.core import adopt_cases, checklist, checklist_deps, checkoff, filing, grill, prior_art_panel, proposals, proposal_resolve, rank_push, repo_create, stall, startup_sync, status, store, views  # noqa: E402
 
 HREF_RE = re.compile(r'href="(?![a-z][a-z0-9+.-]*:|/|#)([^"#]+\.md)"', re.I)
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
@@ -226,6 +226,25 @@ def create_app(root: Path | None = None) -> Flask:
                          "pieceUnfiled": sum(1 for p in checklist.pieces(i) if not p["ticked"] and not p["meta"].get("task")),
                          "lint": filing.lint(i["title"] + "\n" + "\n".join(i["body"]))}
                         for i in checklist.items(entries)])
+
+    @app.get("/api/features/<slug>/prior-art")
+    def get_prior_art(slug):
+        """The Prior art panel: search state, use/adapt results with their recorded answers, the first learn/ignore rows."""
+        return jsonify(prior_art_panel.panel(store.feature_dir(slug, froot())))
+
+    @app.post("/api/features/<slug>/prior-art/answer")
+    def answer_prior_art(slug):
+        """Record the owner's adopt-or-build answer for one use/adapt result as a labelled case (adopt-cases.jsonl)."""
+        body = request.get_json(silent=True) or {}
+        key, answer = body.get("key"), body.get("answer")
+        if not isinstance(key, str) or not key or not isinstance(answer, str):
+            return jsonify({"error": "body must be JSON with key (the result url) and answer (adopt or build)"}), 400
+        reason = body.get("reason") if isinstance(body.get("reason"), str) else ""
+        try:
+            out = adopt_cases.record_answer(store.feature_dir(slug, froot()), key, answer, reason)
+        except adopt_cases.AdoptAnswerError as e:
+            return jsonify({"error": str(e)}), 400
+        return jsonify(out), (201 if out["created"] else 200)
 
     @app.get("/api/repos/plan")
     def repo_plan():
