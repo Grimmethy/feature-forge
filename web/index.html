@@ -275,7 +275,9 @@ document.addEventListener('click',async ev=>{
   if(ev.target.closest('[data-pa-open]')){await openFile('prior-art.md');return}
   const pa=ev.target.closest('[data-pa-answer]');
   if(pa){const box=pa.closest('[data-pa-key]');const reason=(box.querySelector('.pa-reason')||{}).value||'';
-    try{await post(`/api/features/${cur}/prior-art/answer`,{key:box.dataset.paKey,answer:pa.dataset.paAnswer,reason});toast('Recorded: '+pa.dataset.paAnswer);await openFile('prior-art.md')}
+    const paSlug=box.dataset.paSlug||cur;
+    try{await post(`/api/features/${paSlug}/prior-art/answer`,{key:box.dataset.paKey,answer:pa.dataset.paAnswer,reason});toast('Recorded: '+pa.dataset.paAnswer);
+      if(box.dataset.paSlug)await showProposals();else await openFile('prior-art.md')}
     catch(e){toast('Answer failed: '+e.message)}return}
   const gb=ev.target.closest('[data-grill]');if(gb){itemGrill(gb.dataset.grill);return}
   const rb=ev.target.closest('[data-refile]');
@@ -322,6 +324,7 @@ document.addEventListener('click',async ev=>{
     else if(t.matches('a[data-md]')){ev.preventDefault();await openFile(t.dataset.md)}
     else if(t.classList.contains('hit'))await openFeature(t.dataset.s,t.dataset.p);
     else if(t.classList.contains('card')&&t.dataset.s)await openFeature(t.dataset.s);
+    else if(t.classList.contains('pa-feature')&&t.dataset.s){ev.preventDefault();await openFeature(t.dataset.s,'prior-art.md')}
     else if(t.classList.contains('f'))await openFile(t.dataset.p);
   }catch(e){toast(e.message)}
 });
@@ -363,9 +366,11 @@ async function showGraph(){if(!cur)return;const svg=await (await fetch(`/api/fea
 async function showProposals(){
   plainView('Proposals');
   try{
-    const repos=await api('/api/proposals');
-    if(!repos.length){$('view').innerHTML='<p><small>No proposals yet.</small></p>';return}
-    let html='<div class="prop-list">';
+    const [adoptRows,repos]=await Promise.all([api('/api/proposals/prior-art'),api('/api/proposals')]);
+    // D12: the prior-art use/adapt results are the page's main list; the reposcout groups follow, unchanged, when the scout has run
+    let html=priorArtView.proposalsHtml(adoptRows);
+    if(!repos.length){$('view').innerHTML=html+'<p><small>No scouted repos yet.</small></p>';return}
+    html+='<h3>Scouted repos</h3><div class="prop-list">';
     for(const repo of repos){
       const props=repo.proposals||[];
       const dismissed=props.filter(p=>p.dismissed);
@@ -390,11 +395,8 @@ async function showProposals(){
 function renderPropItem(p,repo,dismissed){
   const evidence=(p.evidence||[]).map(e=>`<li>${esc(e)}</li>`).join('');
   const outward=p.outward?'<span class="chip prop-outward">outward</span>':'';
-  let startBtn='';
-  if(p.outward&&!dismissed){
-    startBtn=`<button class="start-btn" data-start="${esc(repo)}|${esc(p.id)}" title="Start this proposal">Start</button>`
-  }
-  const acts=dismissed?'':`<div class="prop-acts">${startBtn}<button data-dismiss="${esc(repo)}|${esc(p.id)}" title="Dismiss this proposal">Dismiss</button></div>`;
+  // No Start button: the server has no /api/proposals/<repo>/<id>/start route (owner decision 2026-12-05: remove only the Start button)
+  const acts=dismissed?'':`<div class="prop-acts"><button data-dismiss="${esc(repo)}|${esc(p.id)}" title="Dismiss this proposal">Dismiss</button></div>`;
   return `<li class="prop-item ${dismissed?'dismissed':''}">
     <div class="t"><b>${esc(p.title)}</b><span class="chip">${esc(p.kind||'')}</span> ${outward}</div>
     <div class="prop-meta"><span class="chip">${esc(p.effort||'')}</span></div>

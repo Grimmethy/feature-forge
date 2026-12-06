@@ -18,7 +18,8 @@
   function answerHtml(r) {
     const a = r.answer;
     if (a) return `<span class="tag" data-answered="${esc(a.answer)}">answered: ${esc(a.answer)}${a.ownerReason ? ' · ' + esc(a.ownerReason) : ''}</span>`;
-    return `<span class="pa-answer" data-pa-key="${esc(r.key)}"><input class="pa-reason" placeholder="reason (optional)" aria-label="reason">`
+    // data-pa-slug: set on the Proposals page, where no feature is open; the feature page leaves it out and uses the open feature
+    return `<span class="pa-answer" data-pa-key="${esc(r.key)}"${r.slug ? ` data-pa-slug="${esc(r.slug)}"` : ''}><input class="pa-reason" placeholder="reason (optional)" aria-label="reason">`
       + `<button data-pa-answer="adopt">Adopt</button><button data-pa-answer="build">Build</button></span>`;
   }
   // One line for the top of the checklist page, or '' when there is nothing to say.
@@ -43,7 +44,16 @@
     }
     return parts.join('');
   }
-  const api = { panelHtml, summaryHtml, answerHtml };
+  // The Proposals page's main list (design D12): every use/adapt result across features, unanswered first.
+  function proposalsHtml(rows) {
+    if (!rows || !rows.length) return '<div class="pa-props" data-pa-props="0"><h3>Adopt or build</h3><p><small>No use or adapt result from any prior-art search yet.</small></p></div>';
+    const open = rows.filter(r => !r.answer).length;
+    return `<div class="pa-props" data-pa-props="${rows.length}"><h3>Adopt or build <small>${open} waiting on your answer, ${rows.length - open} answered</small></h3>`
+      + rows.map(r => `<div class="row pa-row" data-pa-row="${esc(r.key)}" data-pa-feature="${esc(r.slug)}"><span class="tag">${esc(r.label)}</span>`
+        + `<span class="ti">${link(r)}${meta(r)}<br><small>${esc(r.reason || '')}</small><br><small>feature: <a href="#" class="pa-feature" data-s="${esc(r.slug)}">${esc(r.title || r.slug)}</a> · ${esc(r.question || '')}${r.waiting && !r.answer ? ' · <b>waiting on your answer</b>' : ''}</small></span>`
+        + `<span class="acts">${answerHtml(r)}</span></div>`).join('') + '</div>';
+  }
+  const api = { panelHtml, summaryHtml, answerHtml, proposalsHtml };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.priorArtView = api;
 })(typeof window !== 'undefined' ? window : globalThis);
