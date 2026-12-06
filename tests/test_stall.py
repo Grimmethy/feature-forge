@@ -155,6 +155,44 @@ class StallTest(unittest.TestCase):
         self.assertEqual([stall.age_text(s) for s in (59, 600, 3600, 47 * 3600, 3 * 86400)], ["0m", "10m", "1h", "47h", "3d"])
 
 
+    # FF-2 (owner 2026-12-06): green cards say what merged last and how long ago.
+    def test_last_merge_is_the_newest_merged_item_ticked_or_not(self):
+        self.feature("m1", ["- [x] FF-1 First thing <!-- task: adhoc-m-1796000000101 -->",
+                            "- [x] FF-2 Second thing <!-- task: adhoc-m-1796000000102 -->",
+                            "- [ ] FF-3 Working <!-- task: adhoc-m-1796000000103 -->"])
+        self.record("done", "adhoc-m-1796000000101", NOW - 9000, stage="done", mergedAt=iso(NOW - 9000))
+        self.record("done", "adhoc-m-1796000000102", NOW - 7200, stage="done", mergedAt=iso(NOW - 7200))
+        self.record("drafting", "adhoc-m-1796000000103", NOW - 60, lane="worker-x")
+        s = self.stall_of("m1")
+        self.assertEqual(s["colour"], "green")
+        self.assertEqual(s["lastMerge"]["label"], "FF-2")
+        self.assertEqual(s["lastMerge"]["title"], "Second thing")
+        self.assertEqual(s["lastMerge"]["at"], NOW - 7200)
+
+    def test_last_merge_counts_pieces_and_ignores_unmerged_done_records(self):
+        self.feature("m2", ["- [ ] FF-1 Hubbed <!-- task: adhoc-m-1796000000201 -->",
+                            "  - [x] 1a Piece one <!-- task: adhoc-m-1796000000202 -->",
+                            "- [ ] FF-2 Applied only <!-- task: adhoc-m-1796000000203 -->"])
+        self.record("done", "adhoc-m-1796000000202", NOW - 100, stage="done", mergedAt=iso(NOW - 3000))
+        self.record("done", "adhoc-m-1796000000203", NOW - 50, stage="applied", branch="agent/x")
+        self.assertEqual(self.stall_of("m2")["colour"], "red")          # the applied-not-merged piece is a hard stall
+        self.assertIsNone(self.stall_of("m2")["lastMerge"])             # only a green card carries the last merge
+        m = stall.last_merge("m2", self.root, stall.build_index(self.projects))
+        self.assertEqual(m["label"], "FF-1/1a")
+        self.assertEqual(m["at"], NOW - 3000)
+
+    def test_a_requeued_record_with_an_old_merged_at_is_not_a_merge(self):
+        self.feature("m4", ["- [ ] FF-1 Requeued <!-- task: adhoc-m-1796000000401 -->"])
+        self.record("pending", "adhoc-m-1796000000401", NOW - 60, mergedAt=iso(NOW - 500))
+        self.assertIsNone(stall.last_merge("m4", self.root, stall.build_index(self.projects)))
+
+    def test_no_merge_gives_none(self):
+        self.feature("m3", ["- [ ] FF-1 Fresh <!-- task: adhoc-m-1796000000301 -->"])
+        self.record("drafting", "adhoc-m-1796000000301", NOW - 60, lane="worker-x")
+        s = self.stall_of("m3")
+        self.assertEqual(s["colour"], "green")
+        self.assertIsNone(s["lastMerge"])
+
 class FeaturesRouteTest(unittest.TestCase):
     def test_get_features_carries_a_stall_field(self):
         tmp = tempfile.TemporaryDirectory()

@@ -8,13 +8,29 @@
   }
   function isStalled(f) { const c = colour(f); return c === 'red' || c === 'yellow'; }
   function barClass(f) { return colour(f) ? 'bar ' + colour(f) : 'bar'; }
+  // Owner 2026-12-06 (FF-2): a green card says what merged last and how long ago. lastMerge = {label, title, at (epoch s)} or null.
+  function ageText(seconds) {
+    const s = Math.max(0, Math.floor(seconds));
+    if (s < 3600) return Math.floor(s / 60) + 'm';
+    if (s < 86400 * 2) return Math.floor(s / 3600) + 'h';
+    return Math.floor(s / 86400) + 'd';
+  }
+  function mergeText(f, nowSeconds) {
+    if (colour(f) !== 'green') return '';
+    const m = f.stall.lastMerge;
+    if (!m) return 'Nothing merged yet';
+    const now = nowSeconds === undefined ? Date.now() / 1000 : nowSeconds;
+    return 'Last merged: ' + m.label + ' ' + m.title + ' · ' + ageText(now - m.at);
+  }
   function lineText(f) {
     if (!isStalled(f) || !f.stall.line) return '';
     return f.stall.line + (f.stall.more > 0 ? ' +' + f.stall.more + ' more' : '');
   }
-  function lineHtml(f) {
+  function lineHtml(f, nowSeconds) {
     const t = lineText(f);
-    return t ? `<div class="stall ${colour(f)}" data-stall="${esc(f.slug)}" title="Open the feature at the stuck piece">${esc(t)}</div>` : '';
+    if (t) return `<div class="stall ${colour(f)}" data-stall="${esc(f.slug)}" title="Open the feature at the stuck piece">${esc(t)}</div>`;
+    const m = mergeText(f, nowSeconds);
+    return m ? `<div class="stall green" title="The newest merge of this feature">${esc(m)}</div>` : '';
   }
   function stalledCount(features) { return (features || []).filter(isStalled).length; }
   // The note shown at the top of the feature when it was opened from its stall line.
@@ -23,7 +39,7 @@
     const s = f.stall;
     return `<div class="stallnote ${colour(f)}"><b>${esc(lineText(f))}</b>${s.detail ? `<pre>${esc(s.detail)}</pre>` : ''}</div>`;
   }
-  const api = { colour, isStalled, barClass, lineText, lineHtml, stalledCount, noteHtml };
+  const api = { colour, isStalled, barClass, lineText, mergeText, lineHtml, stalledCount, noteHtml };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.stallView = api;
 })(typeof window !== 'undefined' ? window : globalThis);

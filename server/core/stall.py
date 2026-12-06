@@ -7,6 +7,8 @@ is stalled so that I can see these at a glance and immediately call it out." Gri
   YELLOW open work and no piece of the feature changed state for an hour (every feature, low priority included: it says nobody worked on it).
   GREEN  only recent activity: a piece changed state within the hour, or a piece sits in drafting/ or review/ now.
 A Done feature (or one with no open item) gets no stall. The line names the oldest stall: '<label> <reason> · <age>', with '+N more'.
+Owner, 2026-12-06 (FF-2): green cards also say what merged last and when: stall['lastMerge'] = {label, title, at} of the feature's item or piece
+whose task record in done/ has the newest mergedAt (ticked ones included), or None.
 
 annotate(rows, root) adds row['stall'] to the rows of store.list_features. It reads every project's queue folders ONCE per call (file names only;
 a record is read only when an open item names it), so the board stays cheap with ~200 features. No timer: it runs when the board asks.
@@ -149,6 +151,37 @@ def _pieces_of(slug: str, root) -> tuple[list[dict], bool]:
     return out, started
 
 
+def _all_units(slug: str, root) -> list[dict]:
+    """Every item and piece of a feature that names a task, ticked or not: [{'label', 'title', 'task'}] (for the last merge)."""
+    try:
+        entries = checklist.parse(store.read_file(slug, "checklist.md", root))
+    except (OSError, ValueError, store.StoreError):
+        return []
+    out = []
+    for item in checklist.items(entries):
+        if item["meta"].get("task"):
+            out.append({"label": item["id"], "title": item["title"], "task": item["meta"]["task"]})
+        for p in checklist.pieces(item):
+            if p["meta"].get("task"):
+                out.append({"label": "%s/%s" % (item["id"], p["id"]) if p["id"] else item["id"], "title": p["title"] or item["title"],
+                            "task": p["meta"]["task"]})
+    return out
+
+
+def last_merge(slug: str, root, index: dict) -> dict | None:
+    """{label, title, at} of the feature's newest merged task (mergedAt of its record in done/), or None. Reads only done/ records the
+    checklist names, so the cost is one small file per merged item."""
+    best = None
+    for unit in _all_units(slug, root):
+        found = index.get(unit["task"])
+        if not found or found[0] != "done":
+            continue
+        at = _when(_read(found[1]).get("mergedAt"))
+        if at is not None and (best is None or at > best["at"]):
+            best = {"label": unit["label"], "title": _short(unit["title"], 80), "at": at}
+    return best
+
+
 def _search_failed(slug: str, root) -> bool:
     try:
         first = store.read_file(slug, "prior-art.md", root).split("\n", 1)[0]
@@ -223,6 +256,8 @@ def annotate(rows: list[dict], root=None, now: float | None = None, projects: li
             continue
         try:
             row["stall"] = feature_stall(row["slug"], root, index, now)
+            # Only a green card shows the last merge (FF-2), so only a green card pays for reading its done records.
+            row["stall"]["lastMerge"] = last_merge(row["slug"], root, index) if row["stall"]["colour"] == "green" else None
         except Exception as e:  # noqa: BLE001 - one unreadable feature must not break the board
             row["stall"] = {"colour": "yellow", "line": "stall state unreadable: %s" % _short(e, 80), "more": 0, "piece": "", "since": None, "detail": ""}
     return rows

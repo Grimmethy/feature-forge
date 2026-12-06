@@ -15,7 +15,7 @@ test('only red and yellow count as stalled and get a line, with +N more', () => 
   assert.deepStrictEqual([red, yellow, green, done].map(v.isStalled), [true, true, false, false]);
   assert.strictEqual(v.lineText(red), 'FF-4 waits on a question · 20h +2 more');
   assert.strictEqual(v.lineText(yellow), 'FF-1 waiting for a lane · 2h');
-  assert.strictEqual(v.lineHtml(green), '');
+  assert.doesNotMatch(v.lineHtml(green), /data-stall/);   // FF-2: a green card now says what merged last (here: nothing yet)
   assert.match(v.lineHtml(red), /data-stall="a"/);
   assert.strictEqual(v.stalledCount([red, yellow, green, done]), 2);
 });
@@ -24,4 +24,21 @@ test('the note escapes the question text', () => {
   const html = v.noteHtml(red);
   assert.match(html, /Which &lt;b&gt;format&lt;\/b&gt;\?/);
   assert.strictEqual(v.noteHtml(green), '');
+});
+
+// FF-2 (owner 2026-12-06): green cards show the last merge.
+const greenMerged = { slug: 'e', stall: { colour: 'green', line: '', more: 0, detail: '', lastMerge: { label: 'FF-3', title: 'Stall colours', at: 1000 } } };
+test('a green card shows the last merge with its age; none merged says so', () => {
+  assert.strictEqual(v.mergeText(greenMerged, 1000 + 2 * 3600), 'Last merged: FF-3 Stall colours · 2h');
+  assert.strictEqual(v.mergeText(greenMerged, 1000 + 125), 'Last merged: FF-3 Stall colours · 2m');
+  assert.strictEqual(v.mergeText(green), 'Nothing merged yet');
+  assert.match(v.lineHtml(greenMerged, 1000 + 3 * 86400), /Last merged: FF-3 Stall colours · 3d/);
+  assert.doesNotMatch(v.lineHtml(greenMerged, 2000), /data-stall/);
+});
+test('red and yellow keep their stall line only; done shows nothing', () => {
+  const redM = { slug: 'r', stall: Object.assign({}, red.stall, { lastMerge: { label: 'FF-1', title: 'x', at: 1 } }) };
+  assert.strictEqual(v.mergeText(redM, 5000), '');
+  assert.strictEqual(v.lineText(redM), 'FF-4 waits on a question · 20h +2 more');
+  assert.doesNotMatch(v.lineHtml(redM, 5000), /Last merged/);
+  assert.strictEqual(v.lineHtml(done), '');
 });
