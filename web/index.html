@@ -57,6 +57,10 @@ form.nf textarea{min-height:180px}
 #gin .row2{display:flex;gap:6px;flex-wrap:wrap}
 .repo-opt{padding:6px 0;border-bottom:1px solid var(--line)}.repo-opt small{color:var(--muted);display:block}
 #prop{border-top:1px solid var(--line);padding:8px;display:none;max-height:40%;overflow:auto;font-size:13px}
+.prop-list{max-height:calc(40% - 50px);overflow:auto}
+.prop-apply{position:sticky;bottom:0;background:var(--panel);padding:8px 0 0;border-top:1px solid var(--line);margin-top:8px;display:flex;gap:6px;align-items:center;justify-content:space-between}
+.prop-apply .count{color:var(--muted);font-size:12px}
+.prop-chk{display:inline-flex;align-items:center;gap:3px;margin-right:6px;white-space:nowrap}.prop-chk input{cursor:pointer}
 .pop{padding:4px 0;border-bottom:1px solid var(--line)}.pop.bad{color:var(--muted)}
 .pieces{list-style:none;margin:8px 0 0;padding:0}.piece{display:flex;gap:6px;align-items:baseline;padding:2px 0;font-size:13px}.piece.done b{color:var(--ok)}.piece b{font-family:ui-monospace,monospace;min-width:34px;color:var(--muted)}.piece.done .pt{color:var(--muted)}.tag.need{color:var(--accent);border-color:var(--accent)}.tag.merged{color:var(--ok);border-color:var(--ok)}
 .row .acts{margin-left:auto;text-align:right;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;max-width:100%;min-width:0}.warn{color:var(--accent)}.row .acts button{margin-left:4px}.row .acts small{display:block}.tag.lock{color:var(--accent);border-color:var(--accent)}
@@ -351,7 +355,7 @@ async function showProposals(){
   try{
     const repos=await api('/api/proposals');
     if(!repos.length){$('view').innerHTML='<p><small>No proposals yet.</small></p>';return}
-    let html='<div class="prop-list">';
+    let html='<div class="prop-list" id="propList">';
     for(const repo of repos){
       const props=repo.proposals||[];
       const dismissed=props.filter(p=>p.dismissed);
@@ -362,27 +366,66 @@ async function showProposals(){
       if(!props.length){html+='<p><small>No proposals.</small></p>'}
       else{
         html+='<ul class="prop-items">';
-        for(const p of active){html+=renderPropItem(p,repo.repo,false)}
-        for(const p of dismissed){html+=renderPropItem(p,repo.repo,true)}
+        for(const p of active){html+=renderPropItem(p,repo.repo,false,true)}
+        for(const p of dismissed){html+=renderPropItem(p,repo.repo,true,false)}
         html+='</ul>'
       }
       html+='</div>'
     }
     html+='</div>';
-    $('view').innerHTML=html
+    html+='<div class="prop-apply"><span class="count" id="applyCount">Apply 0 of 0</span><button class="primary" id="applySelectedBtn" onclick="applySelected()">Apply selected</button></div>';
+    $('view').innerHTML=html;
+    wireApplyCount()
   }catch(e){toast('Failed to load proposals: '+e.message)}
 }
 
-function renderPropItem(p,repo,dismissed){
+function wireApplyCount(){
+  const list=document.getElementById('propList');
+  if(!list)return;
+  const checkboxes=list.querySelectorAll('.prop-items input[type="checkbox"]');
+  checkboxes.forEach(cb=>{cb.addEventListener('change',updateApplyCount)});
+  updateApplyCount()
+}
+
+function updateApplyCount(){
+  const list=document.getElementById('propList');
+  if(!list)return;
+  const checkboxes=list.querySelectorAll('.prop-items input[type="checkbox"]');
+  const total=checkboxes.length;
+  let selected=0;
+  checkboxes.forEach(cb=>{if(cb.checked)selected++});
+  const countEl=document.getElementById('applyCount');
+  if(countEl)countEl.textContent=`Apply ${selected} of ${total}`
+}
+
+function applySelected(){
+  const list=document.getElementById('propList');
+  if(!list)return;
+  const checkboxes=list.querySelectorAll('.prop-items input[type="checkbox"]:checked');
+  if(!checkboxes.length){toast('No proposals selected');return}
+  const selected=[];
+  checkboxes.forEach(cb=>{selected.push({repo:cb.dataset.repo,id:cb.dataset.id})});
+  toast(`Applying ${selected.length} proposal(s)...`);
+  let done=0;
+  selected.forEach(({repo,id})=>{
+    post(`/api/proposals/${repo}/${id}/start`,{}).then(res=>{
+      done++;
+      if(done===selected.length)toast(`Applied ${done} proposal(s)`);
+    }).catch(e=>toast('Apply failed: '+e.message))
+  })
+}
+
+function renderPropItem(p,repo,dismissed,selectable){
   const evidence=(p.evidence||[]).map(e=>`<li>${esc(e)}</li>`).join('');
   const outward=p.outward?'<span class="chip prop-outward">outward</span>':'';
+  const chk=selectable?`<label class="prop-chk"><input type="checkbox" data-repo="${esc(repo)}" data-id="${esc(p.id)}"> Apply</label>`:'';
   let startBtn='';
   if(p.outward&&!dismissed){
     startBtn=`<button class="start-btn" data-start="${esc(repo)}|${esc(p.id)}" title="Start this proposal">Start</button>`
   }
   const acts=dismissed?'':`<div class="prop-acts">${startBtn}<button data-dismiss="${esc(repo)}|${esc(p.id)}" title="Dismiss this proposal">Dismiss</button></div>`;
   return `<li class="prop-item ${dismissed?'dismissed':''}">
-    <div class="t"><b>${esc(p.title)}</b><span class="chip">${esc(p.kind||'')}</span> ${outward}</div>
+    <div class="t">${chk}<b>${esc(p.title)}</b><span class="chip">${esc(p.kind||'')}</span> ${outward}</div>
     <div class="prop-meta"><span class="chip">${esc(p.effort||'')}</span></div>
     ${p.why?`<div class="prop-why">${esc(p.why)}</div>`:''}
     ${evidence?`<ul class="prop-evidence">${evidence}</ul>`:''}
