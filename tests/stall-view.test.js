@@ -42,3 +42,10 @@ test('red and yellow keep their stall line only; done shows nothing', () => {
   assert.doesNotMatch(v.lineHtml(redM, 5000), /Last merged/);
   assert.strictEqual(v.lineHtml(done), '');
 });
+
+test('the age of the last merge stays outside the cut title part', () => {
+  const long = { slug: 'l', stall: { colour: 'green', line: '', more: 0, detail: '', lastMerge: { label: 'FF-1', title: 'A very long title that will be cut on a narrow card', at: 0 } } };
+  const html = v.lineHtml(long, 3 * 86400);
+  assert.match(html, /<span class="t">Last merged: FF-1 A very long title that will be cut on a narrow card<\/span><span class="a"> · 3d<\/span>/);
+  assert.match(v.lineHtml(green), /<span class="t">Nothing merged yet<\/span>/);
+});
