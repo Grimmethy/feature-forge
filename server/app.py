@@ -19,7 +19,7 @@ import markdown as md
 from flask import Flask, Response, abort, jsonify, request, send_from_directory, stream_with_context
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import adopt_cases, checklist, checklist_deps, checkoff, filing, grill, prior_art_panel, proposals, proposal_resolve, rank_push, repo_create, stall, startup_sync, status, store, views  # noqa: E402
+from server.core import adopt_cases, checklist, checklist_deps, checkoff, filing, grill, prior_art_panel, proposals, proposal_resolve, rank_push, refile, repo_create, stall, startup_sync, status, store, views  # noqa: E402
 
 HREF_RE = re.compile(r'href="(?![a-z][a-z0-9+.-]*:|/|#)([^"#]+\.md)"', re.I)
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
@@ -290,6 +290,14 @@ def create_app(root: Path | None = None) -> Flask:
         if piece is not None and not isinstance(piece, str):
             return jsonify({"error": "piece must be a piece label such as 4c"}), 400
         return jsonify(filing.file_item(slug, item_id, bool(accept), froot(), piece))
+
+    @app.post("/api/features/<slug>/checklist/<item_id>/refile")
+    def checklist_refile(slug, item_id):
+        """Refile the unbuilt remainder of a lost-work item, or of one piece ({"piece": "1c"}): new tasks only for work that was not merged."""
+        piece = (request.get_json(silent=True) or {}).get("piece")
+        if piece is not None and not isinstance(piece, str):
+            return jsonify({"error": "piece must be a piece label such as 4c"}), 400
+        return jsonify(refile.refile_lost(slug, item_id, froot(), piece or None))
 
     @app.post("/api/features/<slug>/checklist/<item_id>/flag")
     def checklist_flag(slug, item_id):

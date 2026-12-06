@@ -16,7 +16,14 @@
   function stateText(state) {
     return state && state.state && !isLostWork(state) ? ' · ' + esc(state.state) : '';
   }
-  const api = { LOST_WORK, isLostWork, lostWorkTag, stateText };
+  // The Refile button beside a lost-work tag: it asks the server to file new tasks for the unbuilt remainder only (POST .../refile).
+  // itemId is the checklist item ('FF-1'); piece is a piece label ('1c') or '' for the item itself. Anything that is not lost work gets ''.
+  function refileButton(state, itemId, piece) {
+    if (!isLostWork(state)) return '';
+    const unbuilt = state.lost && Array.isArray(state.lost.unbuilt) && state.lost.unbuilt.length ? ` the ${state.lost.unbuilt.length} unbuilt piece(s)` : ' it';
+    return `<button class="pbtn" data-refile="${esc(itemId)}" data-refilepiece="${esc(piece || '')}" title="File new tasks for${esc(unbuilt)}, carrying the feature link. Nothing refiles by itself.">Refile</button>`;
+  }
+  const api = { LOST_WORK, isLostWork, lostWorkTag, stateText, refileButton };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.lostWork = api;
 })(typeof window !== 'undefined' ? window : globalThis);

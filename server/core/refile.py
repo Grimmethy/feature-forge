@@ -1,0 +1,100 @@
+"""One-click refile of lost work (feature 'lost-work-shows-on-its-feature-...', item FF-1/1c).
+
+An item (or one piece of an item) whose Agent Manager task was retired or archived without a merge shows as 'lost work: needs rework'
+(status.LOST_WORK, decided by status._lost_work). The Refile button calls refile_lost(), which creates new tasks only for the work that was
+not merged and points the checklist line at them:
+
+  - a lost hub: one new task per unbuilt hub piece, copying that piece's own text, each waiting for the one before (they were a chain);
+  - a lost single task: one new task with the item's (or piece's) current text, built the same way the File button builds it.
+
+The feature link is carried (featureSlug and the feature-forge raisedFrom), the old task id is kept in a 'refiled-from' field on the line,
+and the same lost task is never refiled twice. Nothing refiles by itself: this runs only when the owner presses the button.
+"""
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+from . import checklist, filing, grill, status
+from .filing import FilingError
+
+
+def _target(it: dict, item_id: str, piece: str | None):
+    """(entry to change, key shown to the owner). The entry is the item itself, or the named piece of it."""
+    if piece is None:
+        return it, item_id
+    match = [p for p in checklist.pieces(it) if p["id"] == piece]
+    if not match:
+        raise FilingError(f"{item_id} has no piece {piece}")
+    return match[0], f"{item_id}/{piece}"
+
+
+def _project_of(slug: str, entry: dict, root):
+    """(project, state, record) of the entry's task, looked up the way status.sync looks it up (pipeline stamp first, then the feature's repo)."""
+    old = entry["meta"].get("task")
+    target = grill.target_repo(slug, root)
+    preferred = target.get("name") if isinstance(target, dict) else None
+    stamp = filing.parse_pipeline_stamp(entry["meta"].get("pipeline") or "")
+    state, rec, project = status._find_in_projects(filing.all_projects(), preferred, old, stamp)
+    return project, state, rec or {}
+
+
+def _piece_tasks(project: dict, rec: dict, unbuilt: list[str]) -> list[tuple[str, str]]:
+    """(title, text) for each unbuilt hub piece, read from the piece records in the project's queue; a piece record that is gone is refused."""
+    out = []
+    for sid in unbuilt:
+        _st, pr = status.find_task(project["pipelineDir"], sid, exact=True)
+        if not pr:
+            raise FilingError(f"the record of unbuilt piece {sid} is gone, so its text cannot be copied: file this item again by hand")
+        text = str(((pr.get("promptContext") or {}).get("rawText")) or "").strip()
+        if not text:
+            raise FilingError(f"unbuilt piece {sid} has no task text to copy")
+        out.append((str(pr.get("title") or sid), text))
+    return out
+
+
+def refile_lost(slug: str, item_id: str, root: Path | None = None, piece: str | None = None) -> dict:
+    """Refile the unbuilt remainder of a lost-work item or piece. Returns {id, piece, refiledFrom, tasksCreated: [task ids]}."""
+    entries, it = filing._item(slug, item_id, root)
+    if it["ticked"]:
+        raise FilingError(f"{item_id} is already done")
+    entry, key = _target(it, item_id, piece)
+    if entry["ticked"]:
+        raise FilingError(f"{key} is already done")
+    old = entry["meta"].get("task")
+    if not old:
+        raise FilingError(f"{key} was never filed: press File instead")
+    if old in [x for x in (entry["meta"].get("refiled-from") or "").split(",") if x]:
+        raise FilingError(f"{key}: task {old} was already refiled")
+    project, state, rec = _project_of(slug, entry, root)
+    if project is None:
+        raise FilingError(f"{key}: task {old} is in no registered pipeline, so it cannot be refiled from here")
+    lost = status._lost_work(state or "", rec, project["pipelineDir"])
+    if lost is None:
+        raise FilingError(f"{key}: task {old} is not lost work (state {state}); only work that was retired or archived unmerged is refiled")
+    raised = f"feature-forge:{slug}/{key} refile of lost work {old}"
+    note = f"REFILED from Feature Forge (lost work): the earlier task {old} was retired or archived without a merge ({lost['reason']})."
+    created: list[str] = []
+    if lost["unbuilt"]:
+        prev: list[str] = []
+        for title, text in _piece_tasks(project, rec, lost["unbuilt"]):
+            task = filing._queue_task(project, f"Refile: {title}"[:200], note + "\n\n" + text, raised, prev, feature_slug=slug)
+            created.append(task)
+            prev = [task]
+    else:
+        text = filing.record_text(slug, item_id, root, piece)
+        created.append(filing._queue_task(project, f"Refile: {key} {entry['title']}"[:200], note + "\n\n" + text, raised, [], feature_slug=slug))
+    meta = {
+        "task": created[-1],                              # the line follows the last new task: the remainder is done when it merges
+        "refiled": ",".join(created),
+        "refiled-from": ",".join([x for x in (entry["meta"].get("refiled-from") or "").split(",") if x] + [old]),
+        "filed": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "pipeline": filing.format_pipeline_stamp(project["label"]),
+    }
+    if piece is None:
+        it["meta"].update(meta)
+    else:
+        checklist.update_piece(it, piece, meta)
+    it["dirty"] = True
+    filing._write_entries(slug, entries, root)
+    return {"id": item_id, "piece": piece, "refiledFrom": old, "tasksCreated": created}
