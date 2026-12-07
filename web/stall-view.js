@@ -7,6 +7,10 @@
     return c === 'red' || c === 'yellow' || c === 'green' ? c : '';
   }
   function isStalled(f) { const c = colour(f); return c === 'red' || c === 'yellow'; }
+  // Owner 2026-12-07 (FF-3): two board filters. 'Blocked' = red only (a hard stall); 'Waiting' = yellow only ("Yellow isn't really
+  // stalled though, it's more of a pending/waiting"). The word 'Stalled' is no longer a filter name on the board.
+  function isBlocked(f) { return colour(f) === 'red'; }
+  function isWaiting(f) { return colour(f) === 'yellow'; }
   function barClass(f) { return colour(f) ? 'bar ' + colour(f) : 'bar'; }
   // Owner 2026-12-06 (FF-2): a green card says what merged last and how long ago. lastMerge = {label, title, at (epoch s)} or null.
   function ageText(seconds) {
@@ -37,13 +41,20 @@
     return `<div class="stall green" title="${esc(m)}"><span class="t">${esc(m.slice(0, cut))}</span><span class="a">${esc(m.slice(cut))}</span></div>`;
   }
   function stalledCount(features) { return (features || []).filter(isStalled).length; }
+  function blockedCount(features) { return (features || []).filter(isBlocked).length; }
+  function waitingCount(features) { return (features || []).filter(isWaiting).length; }
+  // The board's stall filters: name -> test. The list keeps the API's order (Feature Forge rank order).
+  const FILTERS = { Blocked: isBlocked, Waiting: isWaiting };
+  function filterNames() { return Object.keys(FILTERS); }
+  function matches(name, f) { return Object.prototype.hasOwnProperty.call(FILTERS, name) ? FILTERS[name](f) : false; }
+  function counts(features) { return { Blocked: blockedCount(features), Waiting: waitingCount(features) }; }
   // The note shown at the top of the feature when it was opened from its stall line.
   function noteHtml(f) {
     if (!isStalled(f)) return '';
     const s = f.stall;
     return `<div class="stallnote ${colour(f)}"><b>${esc(lineText(f))}</b>${s.detail ? `<pre>${esc(s.detail)}</pre>` : ''}</div>`;
   }
-  const api = { colour, isStalled, barClass, lineText, mergeText, lineHtml, stalledCount, noteHtml };
+  const api = { colour, isStalled, isBlocked, isWaiting, barClass, lineText, mergeText, lineHtml, stalledCount, blockedCount, waitingCount, filterNames, matches, counts, noteHtml };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.stallView = api;
 })(typeof window !== 'undefined' ? window : globalThis);
