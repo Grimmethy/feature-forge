@@ -119,7 +119,7 @@ const post=(url,body,method)=>api(url,{method:method||'POST',headers:{'Content-T
 
 function renderFilters(){
   const counts=featureCounts(features,STATUSES);
-  const pills=['All',...STATUSES].concat(counts.Other>0?['Other']:[]).concat(['Stalled']);counts.Stalled=stallView.stalledCount(features);
+  const pills=['All',...STATUSES].concat(counts.Other>0?['Other']:[]).concat(stallView.filterNames());Object.assign(counts,stallView.counts(features));
   $('filters').innerHTML=pills.map(s=>`<button data-f="${s}" class="${s===filter?'on':''}">${s} ${counts[s]}</button>`).join('');
 }
 function cardHtml(f,rank,drag){const pct=f.total?Math.round(100*f.ticked/f.total):0;
@@ -139,7 +139,7 @@ async function saveOrder(next){const before=order;order=next;renderSortList();
 function renderList(){
   if(sorting)return renderSortList();
   const rankOf=new Map(order.map((s,i)=>[s,i+1]));
-  const rows=features.filter(f=>filter==='All'||(filter==='Stalled'?stallView.isStalled(f):filter==='Other'?!STATUSES.includes(f.status):f.status===filter));
+  const rows=features.filter(f=>filter==='All'||(stallView.filterNames().includes(filter)?stallView.matches(filter,f):filter==='Other'?!STATUSES.includes(f.status):f.status===filter));
   $('list').innerHTML=rows.length?rows.map(f=>cardHtml(f,rankOf.get(f.slug)||0,false)).join('')
     :'<div class="card"><small>No features in this view.</small></div>';
 }

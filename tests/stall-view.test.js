@@ -49,3 +49,30 @@ test('the age of the last merge stays outside the cut title part', () => {
   assert.match(html, /<span class="t">Last merged: FF-1 A very long title that will be cut on a narrow card<\/span><span class="a"> · 3d<\/span>/);
   assert.match(v.lineHtml(green), /<span class="t">Nothing merged yet<\/span>/);
 });
+
+// FF-3 (owner 2026-12-07): 'Blocked' = red only, 'Waiting' = yellow only; no 'Stalled' filter; the list keeps rank order.
+test('Blocked lists only red features and Waiting only yellow, with their counts', () => {
+  const all = [red, yellow, green, done];
+  assert.deepStrictEqual(all.map(f => v.matches('Blocked', f)), [true, false, false, false]);
+  assert.deepStrictEqual(all.map(f => v.matches('Waiting', f)), [false, true, false, false]);
+  assert.deepStrictEqual(v.counts(all), { Blocked: 1, Waiting: 1 });
+  assert.deepStrictEqual(v.filterNames(), ['Blocked', 'Waiting']);
+  assert.strictEqual(v.matches('Stalled', red), false);
+  const red2 = { slug: 'r9', stall: { colour: 'red', line: 'z', more: 0 } };
+  assert.deepStrictEqual(v.counts([red, red2, yellow, green, done]), { Blocked: 2, Waiting: 1 });
+  assert.strictEqual(v.blockedCount([red, red2, yellow]), 2);
+  assert.strictEqual(v.waitingCount([red, red2, yellow]), 1);
+});
+test('filtering keeps the order it is given (Feature Forge rank order)', () => {
+  const r2 = { slug: 'r2', stall: { colour: 'red', line: 'x', more: 0 } };
+  const y2 = { slug: 'y2', stall: { colour: 'yellow', line: 'y', more: 0 } };
+  const ranked = [r2, yellow, green, red, y2, done];
+  assert.deepStrictEqual(ranked.filter(f => v.matches('Blocked', f)).map(f => f.slug), ['r2', 'a']);
+  assert.deepStrictEqual(ranked.filter(f => v.matches('Waiting', f)).map(f => f.slug), ['b', 'y2']);
+});
+test('the board page wires the two filters and has no Stalled filter', () => {
+  const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'web', 'index.html'), 'utf8');
+  assert.match(html, /stallView\.filterNames\(\)/);
+  assert.match(html, /stallView\.matches\(filter,f\)/);
+  assert.doesNotMatch(html, /'Stalled'/);
+});
