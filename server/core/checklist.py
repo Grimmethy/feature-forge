@@ -44,15 +44,26 @@ class ChecklistError(RuntimeError):
 def parse(text: str) -> list[dict]:
     """Entries in file order: {'kind': 'raw', 'line': ...} or {'kind': 'item', 'raw', 'ticked', 'id', 'title', 'meta', 'body', 'dirty'}."""
     entries: list[dict] = []
+    blanks: list[str] = []   # blank lines after an item's text: they join the item only if more indented text follows
     for line in text.split("\n"):
         m = store.ITEM_RE.match(line.rstrip())
         if m:
+            entries.extend({"kind": "raw", "line": b} for b in blanks)
+            blanks = []
             entries.append({"kind": "item", "raw": line, "ticked": m.group(1) != " ", "id": m.group(2),
                             "title": m.group(3).strip(), "meta": store._parse_meta(m.group(4)), "body": [], "dirty": False})
         elif entries and entries[-1]["kind"] == "item" and line.startswith("  ") and line.strip():
+            entries[-1]["body"].extend([""] * len(blanks))   # interior blank lines stay inside the item
+            blanks = []
             entries[-1]["body"].append(line[2:])
+        elif not line.strip() and entries and entries[-1]["kind"] == "item":
+            blanks.append(line)
         else:
+            entries.extend({"kind": "raw", "line": b} for b in blanks)
+            blanks = []
             entries.append({"kind": "raw", "line": line})
+    # trailing blank lines are not part of any item body; keep them as raw lines so the file bytes survive
+    entries.extend({"kind": "raw", "line": b} for b in blanks)
     return entries
 
 
@@ -73,7 +84,7 @@ def render(entries: list[dict]) -> str:
             out.append(f"- [{box}] {e['id']} {e['title']}{tail}")
         else:
             out.append(e["raw"].rstrip("\n"))
-        out.extend("  " + b for b in e["body"])
+        out.extend(("  " + b) if b else "" for b in e["body"])
     return "\n".join(out)
 
 
