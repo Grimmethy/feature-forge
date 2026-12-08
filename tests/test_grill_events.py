@@ -57,7 +57,13 @@ class GrillEventsTest(unittest.TestCase):
         self._tmp.cleanup()
 
     def _run(self, message, call_stub):
-        with mock.patch.object(grill, "_call", side_effect=call_stub):
+        def call(method, path, body=None, timeout=None, stream=False):
+            # stream_turn first reads the transcript for its compaction check (GET /api/chat/<sid>); only the turn uses the stub.
+            if method == "GET":
+                return {"transcript": []}
+            return call_stub(method, path, body=body, timeout=timeout, stream=stream)
+
+        with mock.patch.object(grill, "_call", side_effect=call):
             return list(grill.stream_turn(self.slug, self.sid, message, self.root))
 
     def test_first_event_is_turn_start(self):
@@ -154,14 +160,11 @@ class GrillEventsTest(unittest.TestCase):
         self.assertIn("exit=unknown signal=unknown", err)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_memory_pressure_text_only_when_high(self):
         """Verify that the memory pressure message only appears when actual pressure is high."""
         # Test with LOW pressure (should show exit code/signal)
         def low_pressure(method, path, body=None, timeout=None, stream=False):
-            return _StubStream(["data: {\\\"type\\\": \\\"error\\\", \\\"error\\\": \\\"claude -p failed: exit=137 signal=SIGKILL\\\"}"])
+            return _StubStream(["data: {\"type\": \"error\", \"error\": \"claude -p failed: exit=137 signal=SIGKILL\"}"])
         
         with mock.patch.object(grill, "_read_meminfo", return_value={
             "MemAvailable": "2000000",  # 2GB
@@ -176,7 +179,7 @@ if __name__ == "__main__":
         
         # Test with HIGH pressure (should show memory pressure)
         def high_pressure(method, path, body=None, timeout=None, stream=False):
-            return _StubStream(["data: {\\\"type\\\": \\\"error\\\", \\\"error\\\": \\\"claude -p failed: exit=137 signal=SIGKILL\\\"}"])
+            return _StubStream(["data: {\"type\": \"error\", \"error\": \"claude -p failed: exit=137 signal=SIGKILL\"}"])
         
         with mock.patch.object(grill, "_read_meminfo", return_value={
             "MemAvailable": "100000",  # 100MB
@@ -188,6 +191,49 @@ if __name__ == "__main__":
         self.assertEqual(len(errors), 1)
         self.assertIn("memory pressure", errors[0]["message"].lower())
 
+    def test_chunk_frames_count_as_a_reply(self):
+        """The chat plugin streams {"type": "chunk"} frames (routes/chat.py): a turn made of chunks is a reply, no error."""
+        def chunks(method, path, body=None, timeout=None, stream=False):
+            return _StubStream(["data: {\"type\": \"chunk\", \"text\": \"Q1 - which repo?\"}",
+                                "data: {\"type\": \"chunk\", \"text\": \" (recommended: agent-manager)\"}",
+                                "data: {\"type\": \"final\", \"session\": {}}"])
+
+        events = _events(self._run("hello", chunks))
+        self.assertEqual([e for e in events if e.get("type") == "error"], [])
+
+    def test_text_frames_still_count_as_a_reply(self):
+        def texts(method, path, body=None, timeout=None, stream=False):
+            return _StubStream(["data: {\"type\": \"text\", \"text\": \"hi\"}"])
+
+        events = _events(self._run("hello", texts))
+        self.assertEqual([e for e in events if e.get("type") == "error"], [])
+
+    def test_chunks_with_no_text_are_still_an_empty_reply(self):
+        def blank(method, path, body=None, timeout=None, stream=False):
+            return _StubStream(["data: {\"type\": \"chunk\", \"text\": \"  \"}", "data: {\"type\": \"final\", \"session\": {}}"])
+
+        events = _events(self._run("hello", blank))
+        errors = [e for e in events if e.get("type") == "error"]
+        self.assertEqual(len(errors), 1)
+        self.assertIn("Empty response", errors[0]["message"])
+
+    def test_empty_reply_on_a_local_session_names_the_model_not_the_account(self):
+        local = dict(self.meta, provider="local", model="ornith:35b", account=None)
+        grill.save_meta(self.slug, local, self.root)
+
+        def empty_stream(method, path, body=None, timeout=None, stream=False):
+            return _StubStream([])
+
+        events = _events(self._run("hello", empty_stream))
+        errors = [e for e in events if e.get("type") == "error"]
+        self.assertEqual(len(errors), 1)
+        self.assertIn("ornith:35b", errors[0]["message"])
+        self.assertNotIn("account", errors[0]["message"])
+        self.assertNotIn("usage limits", errors[0]["message"])
+
+    def test_empty_reply_on_a_claude_session_keeps_the_account_hint(self):
+        self.assertIn("account or usage limits", grill.empty_reply_message({"provider": "claude"}))
+
     def test_empty_stream_shows_different_message(self):
         """Verify that an empty stream (no content) shows a distinct error message."""
         def empty_stream(method, path, body=None, timeout=None, stream=False):
@@ -198,3 +244,7 @@ if __name__ == "__main__":
         self.assertEqual(len(errors), 1)
         self.assertIn("Empty response", errors[0]["message"])
         self.assertFalse(errors[0].get("retryable"))
+
+
+if __name__ == "__main__":
+    unittest.main()
