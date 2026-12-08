@@ -243,26 +243,49 @@ def replaced_ids(rec: dict, own_id: str) -> list[str]:
     return out
 
 
-def _replacement(rec: dict, own_id: str, projects: list[dict], preferred: str | None, extra_ids=()):
+# How many replacement steps the check-off follows (A replaced by B, B replaced by C, ...). Real chains are 2-3 steps (a hub retired and
+# re-filed, the re-file then carried by hand); the cap only stops a runaway, cycles are already stopped by the visited set.
+REPLACEMENT_DEPTH = 8
+
+
+def _replacement(rec: dict, own_id: str, projects: list[dict], preferred: str | None, extra_ids=(), index=None):
     """What the tasks that REPLACED an archived task say, or None when no replacing task can be found.
 
     The link is the archive reason (replaced_ids) plus `extra_ids` (the sweep adds merged tasks whose own text says they replace this one). An id that
-    is in no registered project is ignored: a misspelled id must not tick anything. Returned: {'ids', 'done', 'open', 'stamp'} where done/open are
-    the replacing ids that have / have not finished (merged, or a hub with every piece done) and stamp is the newest finish time when ALL are done."""
+    is in no registered project is ignored: a misspelled id must not tick anything. A replacing task that did not finish but was itself archived
+    with its own replacement (a re-filed hub goal that was then carried by hand) is followed to the tasks that replaced IT, step by step up to
+    REPLACEMENT_DEPTH, never visiting an id twice; `index` ({id: [ids whose text REPLACES it]}, the sweep's) is consulted at every step. Only the
+    ends of the chains (the leaves) count. A step whose only replacements are tasks already on the chain (a piece retired along with the hub
+    whose re-file it names) adds no leaf; a step whose named replacements do not exist stays an open leaf. Returned: {'ids', 'done', 'open',
+    'stamp'} where ids are the leaves, done/open are the leaves that have / have not finished (merged, or a hub with every piece done) and stamp
+    is the newest finish time when ALL are done."""
+    index = index or {}
+    seen = {own_id}
     found, done, open_, stamps = [], [], [], []
-    for tid in list(replaced_ids(rec, own_id)) + [t for t in extra_ids if t != own_id]:
-        if tid in found:
+    frontier = [(tid, 1) for tid in list(replaced_ids(rec, own_id)) + [t for t in extra_ids if t != own_id]]
+    while frontier:
+        tid, depth = frontier.pop(0)
+        if tid in seen:
             continue
+        seen.add(tid)
         state, r, project = _find_in_projects(projects, preferred, tid, exact=True)   # exact only: see find_task
         if state is None:
             continue
-        found.append(tid)
         _label, _reason, stamp, category = _classify(state, r or {}, project["pipelineDir"])
         if stamp is not None and category in ("merged", "hub"):
+            found.append(tid)
             done.append(tid)
             stamps.append(stamp)
-        else:
-            open_.append(tid)
+            continue
+        nxt = [t for t in list(replaced_ids(r or {}, tid)) + list(index.get(tid, ())) if t != tid]
+        follow = [t for t in nxt if t not in seen and _find_in_projects(projects, preferred, t, exact=True)[0] is not None]
+        if follow and depth < REPLACEMENT_DEPTH:
+            frontier.extend((t, depth + 1) for t in follow)
+            continue
+        if nxt and not follow and any(t in seen for t in nxt):
+            continue                                       # replaced only by a task already on this chain: retired along with it, no leaf
+        found.append(tid)
+        open_.append(tid)
     if not found:
         return None
     real = [s for s in stamps if s != "noop"]            # a hub whose pieces all finished without a merge time stamps 'noop'
@@ -352,7 +375,7 @@ def sync(slug: str, root: Path | None = None, dry_run: bool = False, replaced_in
         repl = None
         rule = None
         if tick_stamp is None:
-            repl = _replacement(rec or {}, meta["task"], projects, preferred, (replaced_index or {}).get(meta["task"], ()))
+            repl = _replacement(rec or {}, meta["task"], projects, preferred, (replaced_index or {}).get(meta["task"], ()), replaced_index)
             if repl is None:
                 rule = _archive_rule(decisions, git_cache, slug, key, rec or {}, meta["task"], project, projects, preferred,
                                      (replaced_index or {}).get(meta["task"], ()))

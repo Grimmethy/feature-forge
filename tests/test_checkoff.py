@@ -131,6 +131,131 @@ class LinkRuleTests(Base):
         self.assertNotIn("FF-5", status.sync(self.slug, self.root)["ticked"])
 
 
+# A replacement CHAIN (2026-12-08, dispatch-queue FF-12): the item's task was retired with its hub and the hub worker re-filed the goal; the
+# re-file was then archived 'replaced by' a hand carry that merged. The archive reasons are copied from the real records' wording.
+HUBORIG = "adhoc-ff-12-lanes-claim-only-1796721512682"
+REFILE = "adhoc-re-filed-hub1311-ff-12-lanes-claim-1796743142910"
+PIECE2 = "HUB1311-02-rewrite-local-worker-sh-lane-tick"
+CARRYK = "adhoc-carried-by-hand-ff-12-lanes-claim-1796748616152"
+OPENY = "adhoc-open-replacement-1796000000201"
+OPENX = "adhoc-replaced-by-open-1796000000202"
+CYC1 = "adhoc-cycle-one-1796000000301"
+CYC2 = "adhoc-cycle-two-1796000000302"
+MIDX = "adhoc-middle-start-1796000000401"
+MIDY = "adhoc-middle-step-1796000000402"
+
+CHAIN_CHECKLIST = f"""# Checklist: Chain
+
+- [ ] FF-1 Retired with its hub, re-filed, the re-file carried and merged <!-- task: {HUBORIG} deps: -->
+- [ ] FF-2 Replaced by a task that is still open <!-- task: {OPENX} deps: -->
+- [ ] FF-3 Two archived records that name each other <!-- task: {CYC1} deps: -->
+- [ ] FF-4 Replaced by an archived task whose own replacement does not exist <!-- task: {MIDX} deps: -->
+"""
+
+
+def retired_with_hub():
+    return f"hub worker: goal re-filed as {REFILE}; the first piece that is not built ({PIECE2}) is still blocked after 2 automatic attempt(s) and"
+
+
+class ChainTests(Base):
+    def setUp(self):
+        super().setUp()
+        arch = "done/_archived_no_action"
+        self.put(arch, HUBORIG, archived(retired_with_hub()))
+        self.put(arch, PIECE2, archived(retired_with_hub()))
+        self.put(arch, REFILE, archived(f"replaced by hand carry {CARRYK} (merged 71e17ac35, 2026-12-08 17:07Z); this record failed twice"))
+        self.put("done", CARRYK, {"id": CARRYK, "status": "done", "mergedAt": "2026-12-08T17:07:28+00:00"})
+        self.put(arch, OPENX, archived(f"replaced by {OPENY}"))
+        self.put("pending", OPENY, {"id": OPENY, "status": "pending"})
+        self.put(arch, CYC1, archived(f"replaced by {CYC2}"))
+        self.put(arch, CYC2, archived(f"replaced by {CYC1}"))
+        self.put(arch, MIDX, archived(f"replaced by {MIDY}"))
+        self.put(arch, MIDY, archived("replaced by adhoc-carried-by-hand-misspelled-1796000000998"))
+        self.chain = store.create_feature("Chain", "x\nrepo: alpha", self.root)
+        store.write_file(self.chain, "checklist.md", CHAIN_CHECKLIST, self.root)
+
+    def chain_items(self):
+        return {i["id"]: i for i in checklist.items(checklist.parse(store.read_file(self.chain, "checklist.md", self.root)))}
+
+    def test_the_hub_workers_re_filed_wording_names_the_re_file_and_the_piece(self):
+        self.assertEqual(status.replaced_ids(archived(retired_with_hub()), HUBORIG), [REFILE, PIECE2])
+        self.assertEqual(status.replaced_ids(archived(retired_with_hub()), PIECE2), [REFILE], "a piece does not name itself")
+
+    def test_a_chain_ticks_when_its_end_merged_and_names_the_end(self):
+        r = status.sync(self.chain, self.root)
+        self.assertIn("FF-1", r["ticked"])
+        it = self.chain_items()["FF-1"]
+        self.assertEqual(it["meta"]["done-by"], CARRYK, "the leaf is named, not the archived steps in between")
+        self.assertEqual(it["meta"]["merged"], "2026-12-08T17:07:28Z")
+        self.assertEqual(r["states"]["FF-1"]["replacedBy"], [CARRYK])
+
+    def test_a_chain_whose_end_is_still_open_does_not_tick(self):
+        self.put("pending", CARRYK, {"id": CARRYK, "status": "pending"})
+        (self.pipe / "queue" / "done" / f"{CARRYK}.json").unlink()
+        r = status.sync(self.chain, self.root)
+        self.assertNotIn("FF-1", r["ticked"])
+        self.assertEqual(r["states"]["FF-1"]["state"], "replaced: 0 of 1 parts merged")
+        self.assertIn(CARRYK, r["states"]["FF-1"]["reason"])
+
+    def test_replaced_by_an_open_task_stays_open(self):
+        r = status.sync(self.chain, self.root)
+        self.assertNotIn("FF-2", r["ticked"])
+        self.assertEqual(r["states"]["FF-2"]["state"], "replaced: 0 of 1 parts merged")
+        self.assertIn(OPENY, r["states"]["FF-2"]["reason"])
+
+    def test_two_records_that_name_each_other_do_not_loop_and_do_not_tick(self):
+        r = status.sync(self.chain, self.root)
+        self.assertNotIn("FF-3", r["ticked"])
+        self.assertFalse(self.chain_items()["FF-3"]["ticked"])
+
+    def test_a_step_whose_replacement_does_not_exist_is_an_open_end(self):
+        r = status.sync(self.chain, self.root)
+        self.assertNotIn("FF-4", r["ticked"])
+        self.assertEqual(r["states"]["FF-4"]["state"], "replaced: 0 of 1 parts merged")
+        self.assertIn(MIDY, r["states"]["FF-4"]["reason"])
+
+    def test_a_chain_longer_than_the_cap_stops_at_the_cap_and_does_not_tick(self):
+        ids = ["adhoc-long-chain-%d-17960000005%02d" % (i, i) for i in range(status.REPLACEMENT_DEPTH + 2)]
+        arch = "done/_archived_no_action"
+        for a, b in zip(ids, ids[1:]):
+            self.put(arch, a, archived(f"replaced by {b}"))
+        self.put("done", ids[-1], {"id": ids[-1], "status": "done", "mergedAt": "2026-12-08T18:00:00+00:00"})
+        projects = [{"repoRoot": "/r/alpha", "pipelineDir": str(self.pipe), "domainsPath": "x", "label": "alpha"}]
+        rec = archived(f"replaced by {ids[0]}")
+        repl = status._replacement(rec, "adhoc-long-chain-start-1796000000599", projects, "alpha")
+        self.assertIsNone(repl["stamp"], "a chain past the cap is not followed to its merged end")
+        self.assertEqual(repl["open"], [ids[status.REPLACEMENT_DEPTH - 1]])
+        ids2 = ids[-3:]
+        repl2 = status._replacement(archived(f"replaced by {ids2[0]}"), "adhoc-long-chain-start-1796000000598", projects, "alpha")
+        self.assertEqual((repl2["done"], repl2["stamp"]), ([ids[-1]], "2026-12-08T18:00:00Z"), "a short chain reaches its merged end")
+
+    def test_the_sweep_index_is_followed_at_every_step(self):
+        idx = {REFILE: [CARRYK]}
+        self.put("done/_archived_no_action", REFILE, archived("needs rework"))
+        projects = [{"repoRoot": "/r/alpha", "pipelineDir": str(self.pipe), "domainsPath": "x", "label": "alpha"}]
+        rec = archived(f"goal re-filed as {REFILE}")
+        self.assertEqual(status._replacement(rec, HUBORIG, projects, "alpha")["open"], [REFILE], "without the index the re-file is an open end")
+        self.assertEqual(status._replacement(rec, HUBORIG, projects, "alpha", (), idx)["done"], [CARRYK], "the index names what replaced the re-file")
+
+
+    def test_two_steps_that_name_the_same_end_list_it_once(self):
+        a, b, c = "adhoc-diamond-a-1796000000701", "adhoc-diamond-b-1796000000702", "adhoc-diamond-c-1796000000703"
+        arch = "done/_archived_no_action"
+        self.put(arch, a, archived(f"replaced by {b}"))
+        self.put(arch, b, archived(f"replaced by {c}"))
+        self.put("done", c, {"id": c, "status": "done", "mergedAt": "2026-12-08T19:00:00+00:00"})
+        projects = [{"repoRoot": "/r/alpha", "pipelineDir": str(self.pipe), "domainsPath": "x", "label": "alpha"}]
+        repl = status._replacement(archived(f"replaced by {a} and {b}"), "adhoc-diamond-top-1796000000700", projects, "alpha")
+        self.assertEqual((repl["ids"], repl["done"], repl["open"]), ([c], [c], []), "the shared end is counted once")
+
+    def test_the_sweep_follows_a_step_that_only_a_merged_tasks_replaces_line_explains(self):
+        self.put("done/_archived_no_action", REFILE, archived("needs rework"))
+        self.put("done", CARRYK, {"id": CARRYK, "status": "done", "mergedAt": "2026-12-08T17:07:28+00:00",
+                                   "promptContext": {"rawText": f"CARRIED BY HAND. It REPLACES {REFILE}."}})
+        r = checkoff.sweep(self.root, dry_run=True)
+        self.assertIn(("chain", "FF-1"), [(x["slug"], x["item"]) for x in r["ticked"]])
+        self.assertFalse(self.chain_items()["FF-1"]["ticked"], "a dry run writes nothing")
+
 class SweepTests(Base):
     def test_the_index_holds_only_ids_on_the_line_after_replaces_in_a_merged_task(self):
         self.put("pending", "adhoc-not-merged-yet-1796000000201", {"id": "adhoc-not-merged-yet-1796000000201", "promptContext": {"rawText": f"It REPLACES {A}"}})
