@@ -144,6 +144,18 @@ def create_app(root: Path | None = None) -> Flask:
         body = request.get_json(silent=True) or {}
         if not isinstance(body, dict):
             return jsonify({"message": "body must be a JSON object"}), 400
+        if "action" in body:
+            action, feature = body.get("action"), body.get("feature")
+            if action not in store.ORDER_ACTIONS:
+                return jsonify({"message": f"unknown action: {action}"}), 400
+            if not isinstance(feature, str) or not feature:
+                return jsonify({"message": "'feature' must be a slug string"}), 400
+            try:
+                new_order = store.apply_order_action(action, feature, froot())
+            except store.StoreError as e:
+                return jsonify({"message": str(e)}), 400
+            sync = rank_push.push(froot())
+            return jsonify({"order": new_order, "ranks": store.placed_ranks(froot()), "rankSync": sync}), 200
         order = body.get("order")
         if not isinstance(order, list):
             return jsonify({"message": "'order' must be a list of slugs"}), 400

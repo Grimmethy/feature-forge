@@ -399,6 +399,40 @@ def placed_ranks(root: Path | None = None) -> dict[str, int]:
     return ranks
 
 
+ORDER_ACTIONS = ("rank_next", "up", "down", "unrank")
+
+
+def apply_order_action(action: str, feature: str, root: Path | None = None) -> list[str]:
+    """Apply one order action to the saved order and save it. rank_next puts the feature after the last placed feature; up and down swap it with its
+    neighbour among the placed features; unrank takes it out of the order. A Done feature is never ranked: it is refused, and nothing is saved.
+    Returns the saved order."""
+    if action not in ORDER_ACTIONS:
+        raise StoreError("action must be rank_next, up, down or unrank")
+    rows = {row["slug"]: row for row in list_features(root)}
+    if feature not in rows:
+        raise StoreError(f"no such feature: {feature}")
+    if rows[feature]["status"] == "Done":
+        raise StoreError(f"{feature} is Done and is not ranked")
+    order = read_order(root)
+    if action == "rank_next":
+        order = [s for s in order if s != feature]
+        last = [i for i, s in enumerate(order) if s in rows and rows[s]["status"] != "Done"]
+        order.insert(last[-1] + 1 if last else len(order), feature)
+    elif action == "unrank":
+        order = [s for s in order if s != feature]
+    else:
+        placed = [s for s in order if s in rows and rows[s]["status"] != "Done"]
+        if feature not in placed:
+            raise StoreError(f"{feature} is not ranked")
+        i = placed.index(feature)
+        j = i - 1 if action == "up" else i + 1
+        if 0 <= j < len(placed):
+            a, b = order.index(feature), order.index(placed[j])
+            order[a], order[b] = order[b], order[a]
+    write_order(root, order)
+    return read_order(root)
+
+
 def feature_ranks(root: Path | None = None) -> dict[str, int]:
     """{slug: rank} for every feature that is not Done, 1 = top, in list_features order. A Done feature keeps its place in order.json but has no
     rank, so the ranks of the features after it close up."""
