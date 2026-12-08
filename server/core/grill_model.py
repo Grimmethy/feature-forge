@@ -23,6 +23,11 @@ _urlopen = urllib.request.urlopen     # tests replace this
 
 LANE_READY_STATES = ("active", "idle")
 
+# Claude models a Grill session may run on; the panel's model selector lists these.
+GRILL_CLAUDE_MODELS = ("sonnet", "opus")
+# Grill-agent sessions run on Opus for every stage (owner decision G2/G6, 2026-12-05).
+GRILL_AGENT_MODEL = "opus"
+
 
 def local_model() -> str:
     return os.environ.get("FEATUREFORGE_LOCAL_MODEL", "ornith:35b")
@@ -68,7 +73,7 @@ def cloud_facts() -> dict:
     return {"ok": True, "why": f"{len(ready)} cloud lane(s) active or idle", "model": model}
 
 
-def gather(override: str | None = None) -> dict:
+def gather(override: str | None = None, grill_agent: bool = False) -> dict:
     """The facts choose() needs. The dashboard is only asked when the answer can depend on it:
     local is available and nobody asked for claude -> the cloud facts are left unchecked."""
     local = local_facts()
@@ -76,7 +81,7 @@ def gather(override: str | None = None) -> dict:
         cloud = {"ok": False, "why": "not checked (local is available)", "model": None}
     else:
         cloud = cloud_facts()
-    return {"override": override, "local": local, "cloud": cloud}
+    return {"override": override, "grill_agent": grill_agent, "local": local, "cloud": cloud}
 
 
 def choose(facts: dict) -> dict:
@@ -87,6 +92,9 @@ def choose(facts: dict) -> dict:
     here = {"provider": "local", "model": local_model()}
     if override == "claude":
         return {**claude, "reason": "owner override"}
+    if facts.get("grill_agent"):
+        return {"provider": "claude", "model": GRILL_AGENT_MODEL,
+                "reason": "grill-agent session runs on Opus (owner decision G2/G6)"}
     if local.get("ok"):
         return {**here, "reason": "local model available"}
     if cloud.get("ok"):

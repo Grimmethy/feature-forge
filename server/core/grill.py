@@ -313,7 +313,7 @@ def list_sessions(slug: str, root: Path | None = None) -> list[dict]:
 
 
 def start(slug: str, node: str = "feature", account: str | None = None, root: Path | None = None,
-          provider: str | None = None, repos: Path | None = None) -> dict:
+          provider: str | None = None, repos: Path | None = None, grill_agent: bool = False) -> dict:
     """Open a read-only chat session for this feature (node: 'feature' or a checklist item id like FF-3).
     The model is chosen by grill_model: local first, a cloud lane only when one is available; `provider`
     ('local' or 'claude') is the owner's override for this session. A refusal is a GrillError before any chat call.
@@ -324,7 +324,7 @@ def start(slug: str, node: str = "feature", account: str | None = None, root: Pa
     store.feature_dir(slug, root)
     if node != "feature":
         item_section(slug, node, root)        # refuses an item that does not exist before any chat call
-    choice = grill_model.choose(grill_model.gather(provider))
+    choice = grill_model.choose(grill_model.gather(provider, grill_agent=grill_agent))
     if not choice["provider"]:
         raise GrillError(f"no model for the grill: {choice['reason']}")
     # Find the target repo if one is named in request.md and it exists on disk
@@ -339,7 +339,7 @@ def start(slug: str, node: str = "feature", account: str | None = None, root: Pa
         sid = _call("POST", "/api/chat/new", body)["id"]
     else:
         used_account = account or DEFAULT_ACCOUNT
-        body = {"provider": "claude", "readOnly": True, "grill": True, **extra_body}
+        body = {"provider": "claude", "model": choice["model"], "readOnly": True, "grill": True, **extra_body}
         sid = _call("POST", "/api/chat/new", body)["id"]
         _call("POST", f"/api/chat/{sid}/swap", {"provider": "claude", "account": used_account})
     meta = {"id": sid, "feature": slug, "node": node, "provider": choice["provider"], "model": choice["model"],

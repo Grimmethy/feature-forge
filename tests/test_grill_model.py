@@ -83,6 +83,20 @@ class FakeServices:
         return io.BytesIO(json.dumps(body).encode())
 
 
+class GrillAgentOpusTests(unittest.TestCase):
+    def test_the_model_list_includes_opus(self):
+        self.assertIn("opus", grill_model.GRILL_CLAUDE_MODELS)
+        self.assertIn("sonnet", grill_model.GRILL_CLAUDE_MODELS)
+
+    def test_grill_agent_is_claude_opus_even_when_local_is_up(self):
+        c = grill_model.choose({"override": None, "grill_agent": True, "local": LOCAL_UP, "cloud": LANE_UP})
+        self.assertEqual((c["provider"], c["model"]), ("claude", "opus"))
+
+    def test_ordinary_grill_stays_local_when_local_is_up(self):
+        c = grill_model.choose({"override": None, "grill_agent": False, "local": LOCAL_UP, "cloud": LANE_UP})
+        self.assertEqual((c["provider"], c["model"]), ("local", "ornith:35b"))
+
+
 class GatherTests(unittest.TestCase):
     def gather(self, fake, override=None):
         saved = grill_model._urlopen
@@ -158,7 +172,7 @@ class StartUsesTheChoiceTests(unittest.TestCase):
     def set_facts(self, local, cloud):
         self.overrides = []
         saved = grill_model.gather
-        grill_model.gather = lambda override=None: (self.overrides.append(override) or facts(local, cloud, override))
+        grill_model.gather = lambda override=None, grill_agent=False: (self.overrides.append(override) or {**facts(local, cloud, override), "grill_agent": grill_agent})
         self.addCleanup(lambda: setattr(grill_model, "gather", saved))
 
     def test_local_chosen_opens_a_read_only_local_session_with_no_swap(self):
@@ -172,7 +186,7 @@ class StartUsesTheChoiceTests(unittest.TestCase):
     def test_claude_chosen_opens_a_read_only_claude_session_and_swaps_the_account(self):
         self.set_facts(LOCAL_DOWN, LANE_UP)
         meta = grill.start(self.slug, root=self.root)
-        self.assertEqual(self.fake.calls[0], ("POST", "/api/chat/new", {"provider": "claude", "readOnly": True, "grill": True}))
+        self.assertEqual(self.fake.calls[0], ("POST", "/api/chat/new", {"provider": "claude", "model": "sonnet", "readOnly": True, "grill": True}))
         self.assertEqual(self.fake.calls[1], ("POST", "/api/chat/chat-9-xyz/swap", {"provider": "claude", "account": "claude-main"}))
         self.assertEqual((meta["provider"], meta["model"], meta["account"]), ("claude", "sonnet", "claude-main"))
 
