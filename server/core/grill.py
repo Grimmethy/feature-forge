@@ -17,12 +17,13 @@ from pathlib import Path
 
 from . import adopt_cases, checklist, grill_model, prior_art, store
 from . import adopt_pending as adopt_pending_mod
+from . import grill_seed
 
 PROTOCOL_PATH = Path(__file__).resolve().parents[2] / "Docs" / "GRILL_PROTOCOL.md"
 DEFAULT_ACCOUNT = "claude-main"
 CONTEXT_CAP = 40_000            # characters of context put into the seed
 FILE_CAP = 8_000                # per context file
-TREE_CAP = 120                  # lines of the repo file tree
+TREE_CAP = 300                  # lines of the repo file tree
 REPO_DOCS = ("CONTEXT.md", "CLAUDE.md", "AGENTS.md", "README.md")
 SKIP_REPO = re.compile(r"(?:-pipeline|-manual|-BACKUP|-hub-p\d+|-wake-others\d*|-test-tmp)$", re.I)
 BOOKKEEPING_RE = re.compile(r"^(CONTEXT-LOG|TASK-REF):.*$", re.M)
@@ -168,17 +169,7 @@ def _capped(p: Path, cap: int) -> str:
     return t if len(t) <= cap else t[:cap] + "\n[...truncated...]"
 
 
-def _tree(repo: Path) -> str:
-    lines = []
-    for p in sorted(repo.rglob("*")):
-        rel = p.relative_to(repo)
-        if any(part.startswith(".") or part in ("node_modules", "__pycache__") for part in rel.parts) or len(rel.parts) > 2:
-            continue
-        lines.append(rel.as_posix() + ("/" if p.is_dir() else ""))
-        if len(lines) >= TREE_CAP:
-            lines.append("[...more files...]")
-            break
-    return "\n".join(lines)
+
 
 
 # ---- seed ------------------------------------------------------------------------------------------------
@@ -245,12 +236,15 @@ def build_seed(slug: str, root: Path | None = None, repos: Path | None = None, p
         if f.is_file():
             add(f"feature file `{name}`", _capped(f, FILE_CAP))
     tgt = target_repo(slug, root, repos)
+    docs_stats = {}
+    tree_stats = {}
     if tgt["exists"]:
         repo = Path(tgt["path"])
-        for doc in REPO_DOCS:
-            if (repo / doc).is_file():
-                add(f"target repo `{tgt['name']}`: `{doc}`", _capped(repo / doc, FILE_CAP))
-        add(f"target repo `{tgt['name']}`: file tree", _tree(repo))
+        docs_lines, docs_stats = grill_seed.docs_section(repo)
+        for line in docs_lines:
+            add(f"target repo `{tgt['name']}`: {line}", "")
+        tree_lines_list, tree_stats = grill_seed.tree_lines(repo)
+        add(f"target repo `{tgt['name']}`: file tree", "\n".join(tree_lines_list))
         target = (f"The target repo is `{tgt['name']}` at `{tgt['path']}`. "
                   "Embedded files and tree are included so the feature can be grounded even if the session cannot read the repo directly. "
                   "If a Read/Grep call is refused with 'path is not inside any accessible repo, refusing to read', "
@@ -277,7 +271,7 @@ def build_seed(slug: str, root: Path | None = None, repos: Path | None = None, p
         "- Only read files explicitly mentioned in the request. Do not browse the repo.\n"
         "- Only ask questions whose answers would change the checklist. Skip cosmetic questions (chart type, color scheme, formatting preferences).\n"
     )
-    return (
+    seed_text = (
         f"You are running a Feature Forge grill session for the feature `{slug}`.\n\n"
         f"{system_note}"
         "Follow this protocol exactly. This conversation is READ-ONLY: use Read, Grep and Glob to look things up, never try "
@@ -285,6 +279,8 @@ def build_seed(slug: str, root: Path | None = None, repos: Path | None = None, p
         f"## Protocol\n\n{protocol_text}\n\n## Target\n\n{target}\n\n## Context\n\n" + "\n\n".join(parts) +
         f"\n\n## Now\n\n{round1_instructions}"
     )
+    all_stats = {"grill_seed_docs": docs_stats, "grill_seed_tree": tree_stats, "seed_char_count": len(seed_text)}
+    return seed_text, all_stats
 
 
 # ---- sessions (features/<slug>/.grill/<id>.json) ------------------------------------------------------------
@@ -359,8 +355,9 @@ def stream_turn(slug: str, sid: str, message: str | None, root: Path | None = No
     """Yield the chat plugin's server-sent-event lines. message=None sends the seed (the first turn)."""
     meta = load_meta(slug, sid, root)
     if message is None:
-        text = build_seed(slug, root, repos, node=meta.get("node") or "feature")
+        text, seed_stats = build_seed(slug, root, repos, node=meta.get("node") or "feature")
         meta["seeded"] = True
+        meta["seed_stats"] = seed_stats
         save_meta(slug, meta, root)
     else:
         text = message
