@@ -54,6 +54,27 @@ def test_bogus_action_is_refused(root):
     assert saved(root) == ["a"]
 
 
+def test_up_swaps_with_placed_neighbour_only(root):
+    store.write_order(root, ["a", "b", "c", "d"])
+    result = store.apply_order_action("up", "d", root)
+    assert result == ["a", "b", "d", "c"]
+    assert saved(root) == ["a", "b", "d", "c"]
+
+
+def test_down_swaps_with_placed_neighbour_only(root):
+    store.write_order(root, ["a", "b", "c", "d"])
+    result = store.apply_order_action("down", "a", root)
+    assert result == ["c", "b", "a", "d"]
+    assert saved(root) == ["c", "b", "a", "d"]
+
+
+def test_unrank_removes_feature_from_order(root):
+    store.write_order(root, ["a", "b", "c", "d"])
+    result = store.apply_order_action("unrank", "c", root)
+    assert result == ["a", "b", "d"]
+    assert saved(root) == ["a", "b", "d"]
+
+
 def test_unknown_feature_is_refused(root):
     store.write_order(root, ["a"])
     with pytest.raises(store.StoreError, match="no such feature"):
