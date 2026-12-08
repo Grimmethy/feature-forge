@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 
+from . import checklist
 from .checklist import ChecklistError
 
 TAG_MARKERS = ("task:", "filed:", "merged:")
@@ -57,3 +58,20 @@ def assert_tagged_pieces_kept(item_id: str, before_blocks, after_blocks) -> None
             raise ChecklistError(f"item {item_id}: tagged piece {label} was dropped")
         if after[label] != text:
             raise ChecklistError(f"item {item_id}: tagged piece {label} was altered")
+
+
+def assert_candidate_pieces_intact(item_id: str, candidate_text: str, tagged_piece_ids) -> None:
+    """Raise ChecklistError if a tagged piece id is missing from the candidate checklist text or sits under another item.
+
+    The candidate text is parsed with the same parser used for reads; every tagged id must appear in pieces() under
+    item_id itself.
+    """
+    owner: dict[str, str] = {}
+    for item in checklist.items(checklist.parse(candidate_text)):
+        for piece in checklist.pieces(item):
+            owner[piece["id"]] = item["id"]
+    for piece_id in tagged_piece_ids:
+        if piece_id not in owner:
+            raise ChecklistError(f"item {item_id}: tagged piece {piece_id} is missing from the candidate")
+        if owner[piece_id] != item_id:
+            raise ChecklistError(f"item {item_id}: tagged piece {piece_id} is attached to item {owner[piece_id]}")
