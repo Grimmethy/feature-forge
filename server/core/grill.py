@@ -351,6 +351,19 @@ def start(slug: str, node: str = "feature", account: str | None = None, root: Pa
     return meta
 
 
+# SSE frame types that carry the model's reply text (see stream_turn's empty-reply check).
+CONTENT_FRAME_TYPES = ("chunk", "text")
+
+
+def empty_reply_message(meta: dict) -> str:
+    """The error text when a turn's stream ended with no reply text. Only a cloud (claude) session can be out of account
+    or usage limits; a local session names its model instead, so the message never sends the owner to the wrong place."""
+    if (meta or {}).get("provider") == "claude":
+        return "Empty response from model - check account or usage limits"
+    model = (meta or {}).get("model") or "the local model"
+    return "Empty response from the local model (%s): the turn ended with no reply text" % model
+
+
 def stream_turn(slug: str, sid: str, message: str | None, root: Path | None = None, repos: Path | None = None):
     """Yield the chat plugin's server-sent-event lines. message=None sends the seed (the first turn)."""
     meta = load_meta(slug, sid, root)
@@ -431,7 +444,9 @@ def stream_turn(slug: str, sid: str, message: str | None, root: Path | None = No
                         _write_grill_log(slug, sid, frame["message"], code, sig, mem_info, root)
                     yield _sse_frame(frame)
                     continue
-                if isinstance(frame, dict) and frame.get("type") == "text":
+                # The chat plugin streams the reply as {"type": "chunk", "text": ...} frames (its routes/chat.py); "text" is the
+                # older name. Either one with non-empty text is the model answering.
+                if isinstance(frame, dict) and frame.get("type") in CONTENT_FRAME_TYPES and str(frame.get("text") or "").strip():
                     content_seen = True
                 if isinstance(frame, dict) and frame.get("type") == "done" and frame.get("done_reason") == "length":
                     # The model's context limit was hit; yield a warning and a fresh-session offer.
@@ -475,7 +490,7 @@ def stream_turn(slug: str, sid: str, message: str | None, root: Path | None = No
         yield _sse_frame({
             "type": "error",
             "turn": turn,
-            "message": "Empty response from model - check account or usage limits",
+            "message": empty_reply_message(meta),
             "retryable": False
         })
 
