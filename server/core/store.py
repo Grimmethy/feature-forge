@@ -387,6 +387,37 @@ def list_features(root: Path | None = None) -> list[dict]:
     return [rows[s] for s in listed + sorted(s for s in rows if s not in listed)]
 
 
+def search_features(root: Path | None, words) -> list[dict]:
+    """Word search over features: every query word must appear (case-insensitive substring) in the feature's title, its request.md
+    text or one of its checklist item titles, in any order. Each hit is the list_features row plus words_matched (query words found),
+    title_hits (query words in the title) and checklist_hits (query words in any checklist item title). Sorted by
+    title_hits + checklist_hits, highest first; ties keep the list_features order. No usable words -> []."""
+    terms: list[str] = []
+    for w in words or []:
+        t = str(w).strip().lower()
+        if t and t not in terms:
+            terms.append(t)
+    if not terms:
+        return []
+    hits: list[dict] = []
+    for row in list_features(root):
+        slug = row["slug"]
+        title_l = row["title"].lower()
+        try:
+            request_l = read_file(slug, "request.md", root).lower()
+        except StoreError:
+            request_l = ""
+        item_titles = [i["title"].lower() for i in parse_checklist(slug, root)]
+        if not all(t in title_l or t in request_l or any(t in it for it in item_titles) for t in terms):
+            continue
+        hit = dict(row)
+        hit.update(words_matched=len(terms), title_hits=sum(1 for t in terms if t in title_l),
+                   checklist_hits=sum(1 for t in terms if any(t in it for it in item_titles)))
+        hits.append(hit)
+    hits.sort(key=lambda h: h["title_hits"] + h["checklist_hits"], reverse=True)
+    return hits
+
+
 def placed_ranks(root: Path | None = None) -> dict[str, int]:
     """{slug: rank} for the features the owner has PLACED: named in order.json, existing, and not Done. 1 = top; ranks close up over Done ones.
     A feature the saved order does not name has no rank here (feature_ranks below gives it one by name; that is the list position, not a priority).
