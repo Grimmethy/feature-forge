@@ -247,9 +247,46 @@ function newForm(){
   cur=null;curPath=null;renderList();showButtons(false);$('tree').style.display='none';clearMain();$('path').textContent='New feature';
   $('view').innerHTML=`<form class="nf" id="nf"><h2>New feature</h2><input id="nt" placeholder="Title" required>
     <textarea id="nr" placeholder="What do you want built? Name the repo if you know it (a line 'repo: name' is picked up)."></textarea>
+    <div id="similar" hidden></div>
     <div><button class="primary" type="submit">Create</button></div></form>`;
+  wireSimilar();
   $('nf').onsubmit=async ev=>{ev.preventDefault();
     try{const r=await post('/api/features',{title:$('nt').value,request:$('nr').value});await loadLibrary();await openFeature(r.slug)}catch(e){toast(e.message)}};
+}
+let simTimer=null,simSeq=0;
+function simClear(){const box=$('similar');if(box){box.hidden=true;box.replaceChildren()}}
+function wireSimilar(){
+  const onInput=()=>{
+    clearTimeout(simTimer);simTimer=null;
+    const title=$('nt').value.trim(),text=$('nr').value.trim();
+    if(!title&&!text){simSeq++;simClear();return}
+    simTimer=setTimeout(fetchSimilar,300);
+  };
+  $('nt').addEventListener('input',onInput);
+  $('nr').addEventListener('input',onInput);
+}
+async function fetchSimilar(){
+  simTimer=null;
+  const box=$('similar'),nt=$('nt'),nr=$('nr');if(!box||!nt||!nr)return;
+  const title=nt.value.trim(),text=nr.value.trim();
+  const seq=++simSeq;
+  let res;
+  try{res=await api('/api/features/similar?title='+encodeURIComponent(title)+'&text='+encodeURIComponent(text))}catch(e){return}
+  if(seq!==simSeq||!$('similar'))return;
+  const feats=(res&&res.features)||[];
+  box.replaceChildren();
+  if(!feats.length){box.hidden=true;return}
+  const head=document.createElement('small');head.textContent='Similar features';
+  box.append(head);
+  for(const f of feats.slice(0,5)){
+    const row=document.createElement('div');row.className='sim-row';
+    const badge=document.createElement('span');badge.className='sim-state';badge.textContent=f.state||'';
+    const link=document.createElement('a');link.href='#';link.textContent=f.title||f.slug;
+    link.onclick=ev=>{ev.preventDefault();openFeature(f.slug)};
+    row.append(badge,' ',link);
+    box.append(row);
+  }
+  box.hidden=false;
 }
 async function runSearch(){
   const q=$('q').value.trim();if(!q)return;cur=null;renderList();showButtons(false);$('tree').style.display='none';clearMain();$('path').textContent=`Search: ${q}`;
