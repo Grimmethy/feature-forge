@@ -80,5 +80,65 @@ class SimilarTests(unittest.TestCase):
         self.assertEqual(out['tasks'], [])
 
 
+def _similar_client(tmp_path, monkeypatch, tasks=()):
+    from server.app import create_app
+    root = tmp_path / 'features'
+    root.mkdir()
+    pipe = tmp_path / 'pipe'
+    for state, tid, title in tasks:
+        d = pipe / 'queue' / state
+        d.mkdir(parents=True, exist_ok=True)
+        (d / (tid + '.json')).write_text(json.dumps({'id': tid, 'title': title, 'state': state}), encoding='utf-8')
+    projects = tmp_path / 'projects.json'
+    projects.write_text(json.dumps([{'label': 'agent-manager', 'repoRoot': str(tmp_path / 'agent-manager'),
+                                     'pipelineDir': str(pipe), 'domainsPath': str(pipe / 'task-domains.json')}]),
+                        encoding='utf-8')
+    monkeypatch.setenv('FEATUREFORGE_PROJECTS', str(projects))
+    return create_app(root).test_client()
+
+
+def _make_feature(client, title, request):
+    r = client.post('/api/features', json={'title': title, 'request': request})
+    assert r.status_code == 201, r.get_data(as_text=True)
+    return r.get_json()['slug']
+
+
+def _get_similar(client, **params):
+    r = client.get('/api/features/similar', query_string=params)
+    assert r.status_code == 200, r.get_data(as_text=True)
+    return r.get_json()
+
+
+def test_similar_returns_reworded_duplicate(tmp_path, monkeypatch):
+    client = _similar_client(tmp_path, monkeypatch)
+    dup = _make_feature(client, 'Show features in rank order', 'list the features ordered by rank')
+    unrelated = _make_feature(client, 'Tidy the header', 'colour of the top bar')
+    out = _get_similar(client, title='Order features by rank', text='list features in rank order')
+    slugs = [f['slug'] for f in out['features']]
+    assert dup in slugs
+    assert slugs[0] == dup
+    if unrelated in slugs:
+        assert slugs.index(dup) < slugs.index(unrelated)
+
+
+def test_similar_includes_tasks_when_repo_provided(tmp_path, monkeypatch):
+    client = _similar_client(tmp_path, monkeypatch, tasks=[('pending', 't-open', 'Open task')])
+    _make_feature(client, 'Show features in rank order', 'list the features')
+    out = _get_similar(client, title='Order features by rank', text='list features', repo='agent-manager')
+    assert [(t['id'], t['state']) for t in out['tasks']] == [('t-open', 'pending')]
+    without = _get_similar(client, title='Order features by rank', text='list features')
+    assert not without.get('tasks')
+
+
+def test_similar_excludes_exact_duplicates(tmp_path, monkeypatch):
+    client = _similar_client(tmp_path, monkeypatch)
+    _make_feature(client, 'Order features by rank', 'list the features')
+    other = _make_feature(client, 'Show features in rank order', 'list the features ordered by rank')
+    out = _get_similar(client, title='Order features by rank', text='list features')
+    slugs = [f['slug'] for f in out['features']]
+    assert other in slugs
+    assert all(f['title'] != 'Order features by rank' for f in out['features'])
+
+
 if __name__ == '__main__':
     unittest.main()
