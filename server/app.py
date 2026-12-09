@@ -19,7 +19,8 @@ import markdown as md
 from flask import Flask, Response, abort, jsonify, request, send_from_directory, stream_with_context
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import adopt_cases, checklist, checklist_deps, checkoff, filing, grill, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, rank_push, refile, repo_create, stall, startup_sync, status, store, views  # noqa: E402
+from server.core import adopt_cases, checklist, checklist_deps, checkoff, filing, grill, grill_rounds, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, rank_push, refile, repo_create, stall, startup_sync, status, store, views  # noqa: E402
+from server.core.grill_rounds import GrillRoundError
 
 HREF_RE = re.compile(r'href="(?![a-z][a-z0-9+.-]*:|/|#)([^"#]+\.md)"', re.I)
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
@@ -91,6 +92,10 @@ def create_app(root: Path | None = None) -> Flask:
         msg = str(e)
         code = 502 if msg.startswith("chat plugin unavailable") else 404 if msg.startswith("no such") else 400
         return jsonify({"error": msg}), code
+
+    @app.errorhandler(GrillRoundError)
+    def grill_round_error(e: GrillRoundError):
+        return jsonify({"error": str(e)}), 400
 
     @app.errorhandler(store.DuplicateFeatureError)
     def duplicate_feature_error(e: store.DuplicateFeatureError):
@@ -510,6 +515,33 @@ def create_app(root: Path | None = None) -> Flask:
             except grill.GrillError as e:
                 return jsonify({"error": str(e)}), 409
         return jsonify({"error": "Session not found"}), 404
+
+    @app.get("/api/features/<slug>/grill/round")
+    def grill_round(slug):
+        """The next unanswered round for a feature (server/core/grill_rounds.py)."""
+        try:
+            round_data = grill_rounds.read_open_round(slug, froot())
+        except GrillRoundError as e:
+            return jsonify({"error": str(e)}), 400
+        if round_data is None:
+            return jsonify(None)
+        return jsonify(round_data)
+
+    @app.post("/api/features/<slug>/grill/answers")
+    def grill_answers(slug):
+        """Write the owner's answers to features/<slug>/grill/answers-<n>.md and emit the event for the agent's trigger."""
+        body = request.get_json(silent=True) or {}
+        round_number = body.get("round")
+        answers = body.get("answers", "")
+        if not isinstance(round_number, int) or round_number <= 0:
+            return jsonify({"error": "round must be a positive integer"}), 400
+        if not isinstance(answers, str):
+            return jsonify({"error": "answers must be a string"}), 400
+        try:
+            path = grill_rounds.write_answers(slug, round_number, answers, froot())
+        except GrillRoundError as e:
+            return jsonify({"error": str(e)}), 400
+        return jsonify({"ok": True, "path": str(path)})
 
 
     @app.get("/api/proposals/prior-art")
