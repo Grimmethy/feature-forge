@@ -19,7 +19,7 @@ import markdown as md
 from flask import Flask, Response, abort, jsonify, request, send_from_directory, stream_with_context
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import adopt_cases, checklist, checklist_deps, checkoff, filing, grill, grill_rounds, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, rank_push, refile, repo_create, stall, startup_sync, status, store, views  # noqa: E402
+from server.core import adopt_cases, checklist, checklist_deps, checkoff, filing, grill, grill_rounds, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, rank_push, refile, repo_create, search_utils, stall, startup_sync, status, store, views  # noqa: E402
 from server.core.grill_rounds import GrillRoundError
 
 HREF_RE = re.compile(r'href="(?![a-z][a-z0-9+.-]*:|/|#)([^"#]+\.md)"', re.I)
@@ -205,7 +205,27 @@ def create_app(root: Path | None = None) -> Flask:
 
     @app.get("/api/search")
     def search():
-        q = request.args.get("q", "").strip().lower()
+        """Two modes. A query in double quotes, or a single word, is an exact substring search over every .md file (mode 'exact',
+        one hit per file, as before). An unquoted query of two or more words (search_utils.extract_words) is a word search
+        (mode 'words'): features where every word appears in the title, request or checklist item titles, in any order, ranked by
+        how many words hit the title and checklist item titles (store.search_features). Every hit carries 'mode'."""
+        raw = request.args.get("q", "").strip()
+        quoted = len(raw) >= 2 and raw.startswith('"') and raw.endswith('"')
+        words = [] if quoted else search_utils.extract_words(raw)
+        if len(words) > 1:
+            hits = []
+            for h in store.search_features(froot(), words)[:SEARCH_CAP]:
+                try:
+                    text = store.read_file(h["slug"], "request.md", froot())
+                except store.StoreError:
+                    text = ""
+                low = text.lower()
+                i = next((low.find(w.lower()) for w in words if low.find(w.lower()) >= 0), -1)
+                snip = text[max(0, i - SNIPPET): i + SNIPPET].replace("\n", " ") if i >= 0 else h["title"]
+                hits.append({"slug": h["slug"], "path": "request.md", "snippet": snip, "mode": "words",
+                             "words_matched": h["words_matched"], "title_hits": h["title_hits"], "checklist_hits": h["checklist_hits"]})
+            return jsonify(hits)
+        q = (raw[1:-1] if quoted else raw).strip().lower()
         if not q:
             return jsonify([])
         hits: list[dict] = []
@@ -216,7 +236,8 @@ def create_app(root: Path | None = None) -> Flask:
                 i = text.lower().find(q)
                 if i >= 0:
                     snip = text[max(0, i - SNIPPET): i + len(q) + SNIPPET].replace("\n", " ")
-                    hits.append({"slug": f["slug"], "path": p.relative_to(base).as_posix(), "snippet": snip})
+                    hits.append({"slug": f["slug"], "path": p.relative_to(base).as_posix(), "snippet": snip, "mode": "exact",
+                                 "words_matched": 1})
                     if len(hits) >= SEARCH_CAP:
                         return jsonify(hits)
         return jsonify(hits)
