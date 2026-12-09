@@ -88,6 +88,31 @@ def project_for(repo_name: str) -> dict:
     raise NotRegisteredError(repo_name)
 
 
+OPEN_TASK_STATES = ("adhoc", "pending", "needs-clarification", "coordinating", "blocked")
+
+
+def list_open_tasks(repo: str) -> list[dict]:
+    # Open tasks in a registered repo's pipeline: {id, title, state} for each task file in the five open queue states.
+    # An unregistered repo or one without a pipeline gives []; nothing is raised for it.
+    try:
+        pipeline = Path(project_for(repo)["pipelineDir"])
+    except FilingError:
+        return []
+    out: list[dict] = []
+    for state in OPEN_TASK_STATES:
+        d = pipeline / "queue" / state
+        if not d.is_dir():
+            continue
+        for p in sorted(d.glob("*.json")):
+            try:
+                rec = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                rec = {}
+            title = rec.get("title") if isinstance(rec, dict) else None
+            out.append({"id": p.stem, "title": str(title or ""), "state": state})
+    return out
+
+
 def all_projects() -> list[dict]:
     """Every project in the registry, as stored (keys label, repoRoot, pipelineDir, domainsPath).
     The list-all counterpart of project_for; status._find_in_projects consumes it.

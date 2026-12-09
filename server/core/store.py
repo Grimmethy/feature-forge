@@ -418,6 +418,38 @@ def search_features(root: Path | None, words) -> list[dict]:
     return hits
 
 
+def get_similar_features(title: str, text: str, root: Path | None = None) -> list[dict]:
+    # Features whose title or request.md shares words with a proposed title and request text, ranked by overlap count.
+    # Words come from search_utils.extract_words (the same extraction search uses), compared case-insensitively.
+    # A feature whose slug or title equals the proposed title (after normalising case and punctuation) is left out, as is
+    # one with no shared word. Ties keep the list_features order. Each hit is {title, slug, state, link, overlap}.
+    import re
+    from . import search_utils
+
+    def norm(s: str) -> str:
+        return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
+
+    wanted = {w.lower() for w in search_utils.extract_words(f"{title}\n{text}")}
+    if not wanted:
+        return []
+    proposed = norm(title)
+    hits: list[dict] = []
+    for row in list_features(root):
+        if proposed and (norm(row["title"]) == proposed or row["slug"] == proposed):
+            continue
+        try:
+            request_text = read_file(row["slug"], "request.md", root)
+        except StoreError:
+            request_text = ""
+        have = {w.lower() for w in search_utils.extract_words(f"{row['title']}\n{request_text}")}
+        overlap = len(wanted & have)
+        if overlap:
+            hits.append({"title": row["title"], "slug": row["slug"], "state": row["status"],
+                         "link": f"/#/features/{row['slug']}", "overlap": overlap})
+    hits.sort(key=lambda h: h["overlap"], reverse=True)
+    return hits
+
+
 def placed_ranks(root: Path | None = None) -> dict[str, int]:
     """{slug: rank} for the features the owner has PLACED: named in order.json, existing, and not Done. 1 = top; ranks close up over Done ones.
     A feature the saved order does not name has no rank here (feature_ranks below gives it one by name; that is the list position, not a priority).

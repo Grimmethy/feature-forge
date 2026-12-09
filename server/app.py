@@ -1,7 +1,7 @@
 """Feature Forge HTTP API (Flask, 127.0.0.1:7466). All persistence goes through server.core.store.
 
 Routes: GET / (the single-page UI), GET /api/health, GET|POST /api/features, GET /api/features/<slug>/tree,
-GET|PUT /api/features/<slug>/file?path=, GET /api/features/<slug>/render?path=, GET /api/search?q=,
+GET|PUT /api/features/<slug>/file?path=, GET /api/features/<slug>/render?path=, GET /api/search?q=, GET /api/features/similar?title=&text=&repo=,
 GET /api/repos, GET /api/repos/unregistered, GET|POST /api/features/<slug>/repo, GET /api/features/<slug>/checklist, POST .../checklist/preview|apply,
 POST /api/features/<slug>/checklist/<id>/file|flag, POST /api/features/<slug>/sync, GET /api/repos/plan?name=, POST /api/repos/create, GET /api/views/board, GET /api/views/repos, GET /api/features/<slug>/graph.svg, POST /api/grill/<slug>/<sid>/proposal, and the grill routes: POST /api/grill/start,
 GET /api/grill/<slug>/sessions, POST /api/grill/<slug>/<sid>/begin|message (server-sent events), /save and /end.
@@ -241,6 +241,22 @@ def create_app(root: Path | None = None) -> Flask:
                     if len(hits) >= SEARCH_CAP:
                         return jsonify(hits)
         return jsonify(hits)
+
+    @app.get("/api/features/similar")
+    def similar():
+        # Features that share words with a proposed title and request text (store.get_similar_features), plus, when a repo is
+        # given or 'repo: <name>' is a line of the text, that repo's open pipeline tasks (filing.list_open_tasks).
+        title = request.args.get("title", "").strip()
+        text = request.args.get("text", "")
+        repo = request.args.get("repo", "").strip()
+        line = re.search(r"^repo:\s*(\S+)\s*$", text, re.M | re.I)
+        if line:
+            repo = repo or line.group(1)
+            text = re.sub(r"^repo:\s*\S+\s*$", "", text, flags=re.M | re.I)
+        out = {"features": store.get_similar_features(title, text, froot())}
+        if repo:
+            out["tasks"] = filing.list_open_tasks(repo)
+        return jsonify(out)
 
     @app.get("/api/features/<slug>/checklist")
     def get_checklist(slug):
