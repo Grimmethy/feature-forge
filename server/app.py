@@ -9,6 +9,7 @@ No timers and no polling: every response is computed when asked.
 """
 from __future__ import annotations
 
+import logging
 import os
 import posixpath
 import re
@@ -25,6 +26,7 @@ HREF_RE = re.compile(r'href="(?![a-z][a-z0-9+.-]*:|/|#)([^"#]+\.md)"', re.I)
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 SNIPPET = 60
 SEARCH_CAP = 200
+log = logging.getLogger(__name__)
 REPO_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
 
 
@@ -136,7 +138,8 @@ def create_app(root: Path | None = None) -> Flask:
         """Save a new feature order.
 
         Accepts {"order": [slugs...]}.  Slugs not listed keep their existing
-        relative order and are appended after the listed ones.  The saved list
+        relative order and are appended after the listed ones. Unknown slugs are
+        dropped, logged, and reported under ``dropped`` in the response.  The saved list
         is persisted through ``store.write_order``; the response includes the
         full persisted list plus ``feature_ranks`` (1-based, Done features
         omitted).
@@ -150,17 +153,18 @@ def create_app(root: Path | None = None) -> Flask:
         for item in order:
             if not isinstance(item, str):
                 return jsonify({"message": "every entry in 'order' must be a string"}), 400
-        # All slugs must be known.
-        known = {f["slug"] for f in store.list_features(froot())}
-        for slug in order:
-            if slug not in known:
-                return jsonify({"message": f"unknown feature: {slug}"}), 400
-        # No duplicates.
+        # No duplicates (checked on the submitted list, before unknown slugs are dropped).
         seen: set[str] = set()
         for slug in order:
             if slug in seen:
                 return jsonify({"message": f"duplicate slug: {slug}"}), 400
             seen.add(slug)
+        # Unknown slugs are dropped, logged, and reported back in 'dropped'.
+        known = {f["slug"] for f in store.list_features(froot())}
+        dropped = [slug for slug in order if slug not in known]
+        for slug in dropped:
+            log.warning("order: dropping unknown feature slug %r", slug)
+        order = [slug for slug in order if slug in known]
         # Preserve relative order of unlisted slugs from the saved order.
         listed = set(order)
         current = store.read_order(froot())
@@ -169,7 +173,7 @@ def create_app(root: Path | None = None) -> Flask:
             if slug not in listed:
                 new_order.append(slug)
         store.write_order(froot(), new_order)
-        return jsonify({"order": new_order, "feature_ranks": store.feature_ranks(froot())}), 200
+        return jsonify({"order": new_order, "feature_ranks": store.feature_ranks(froot()), "dropped": dropped}), 200
 
     @app.get("/api/features/<slug>/tree")
     def tree(slug):
@@ -337,7 +341,9 @@ def create_app(root: Path | None = None) -> Flask:
     @app.get("/api/features/order")
     def features_order_get():
         """The saved order (slugs, top first), each placed feature's rank, and the result of the last push to Agent Manager."""
-        return jsonify({"order": store.read_order(froot()), "ranks": store.placed_ranks(froot()), "rankSync": rank_push.state(froot())})
+        known = {f["slug"] for f in store.list_features(froot())}
+        order = [slug for slug in store.read_order(froot()) if slug in known]
+        return jsonify({"order": order, "ranks": store.placed_ranks(froot()), "rankSync": rank_push.state(froot())})
 
     @app.post("/api/features/order")
     def features_order_post():
