@@ -285,7 +285,7 @@ def _item_dep_tasks(by_id: dict, item_id: str, it: dict) -> list[str]:
     return out
 
 
-def _file_pieces(slug, entries, it, item_id, piece_id, accept_lint, root, project, dep_tasks) -> dict:
+def _file_pieces(slug, entries, it, item_id, piece_id, accept_lint, root, project, dep_tasks, dep_repos: dict | None = None) -> dict:
     ps = checklist.pieces(it)
     todo = [p for p in ps if not p["ticked"] and not p["meta"].get("task")]
     if piece_id is not None:
@@ -300,6 +300,10 @@ def _file_pieces(slug, entries, it, item_id, piece_id, accept_lint, root, projec
         todo = [target]
     if not todo:
         raise FilingError(f"{item_id} has no unfiled pieces")
+    from .piece_repo_lint import lint_inline_repo_title
+    _inline = lint_inline_repo_title(todo)
+    if _inline:
+        raise FilingError("; ".join(_inline))
     # Lint every piece before any write. A piece that fails is marked blocked and skipped;
     # pieces that pass continue unchanged.
     blocked: set[str] = set()
@@ -382,6 +386,10 @@ def _file_pieces(slug, entries, it, item_id, piece_id, accept_lint, root, projec
             for shared in sorted(p_files & prev_files):
                 warnings.append(f"{p['id']} and {prev['id']} both name {shared}; they can run in parallel and may conflict")
         _target = next(r for r in routed if r["piece"]["id"] == p["id"])
+        _repo_of = {**(dep_repos or {}), **{q["meta"]["task"]: q["meta"].get("repo") for q in checklist.pieces(it) if q["meta"].get("task")}}
+        from .foreign_deps import filter_foreign_deps
+        deps, _dep_warnings = filter_foreign_deps([(t, _repo_of.get(t)) for t in deps], _target["targetRepo"], f"{item_id}/{p['id']}")
+        warnings.extend(_dep_warnings)
         target_project = project_for(_target["targetRepo"])
         text = record_text(slug, item_id, root, p["id"])
         if _target["targetRepo"] != feature_repo:
@@ -461,12 +469,20 @@ def file_item(slug: str, item_id: str, accept_lint: bool = False, root: Path | N
         project = project_for(feature_repo)
     by_id = {i["id"]: i for i in checklist.items(entries)}
     dep_tasks = _item_dep_tasks(by_id, item_id, it)
+    dep_repos: dict = {}
+    for _i in checklist.items(entries):
+        for _q in (checklist.pieces(_i) or [_i]):
+            if _q["meta"].get("task"):
+                dep_repos[_q["meta"]["task"]] = _q["meta"].get("repo")
     if has_pieces:
-        return _file_pieces(slug, entries, it, item_id, piece, accept_lint, root, project, dep_tasks)
+        return _file_pieces(slug, entries, it, item_id, piece, accept_lint, root, project, dep_tasks, dep_repos)
     warnings = lint(it["title"] + "\n" + "\n".join(it["body"]))
     if warnings and not accept_lint:
         raise FilingError("polling language in this item (" + ", ".join(warnings) + "): reword it to use a trigger, or accept the warning")
-    task = _queue_task(project, f"{item_id} {it['title']}", record_text(slug, item_id, root), f"feature-forge:{slug}/{item_id}", dep_tasks, feature_slug=slug)
+    from .foreign_deps import filter_foreign_deps
+    _kept, _dep_warnings = filter_foreign_deps([(t, dep_repos.get(t)) for t in dep_tasks], item_repo or feature_repo, item_id)
+    warnings.extend(_dep_warnings)
+    task = _queue_task(project, f"{item_id} {it['title']}", record_text(slug, item_id, root), f"feature-forge:{slug}/{item_id}", _kept, feature_slug=slug)
     premium = it["meta"].get("premium") == "true"
     it["meta"]["task"] = task
     it["meta"]["filed"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
