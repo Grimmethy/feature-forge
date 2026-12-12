@@ -99,3 +99,83 @@ test('results render titles as text and link to the feature', async () => {
   const link = row.children.find((c) => c.href === '#');
   assert.equal(link.textContent, '<b>Dark</b> mode');
 });
+
+// In-page "Add to <closest feature> instead?" question on Create (piece 3b).
+function loadDup() {
+  const els = {};
+  const mk = (id) => ({
+    id, value: '', hidden: true, children: [], className: '', textContent: '',
+    replaceChildren(...c) { this.children = c; },
+    append(...c) { this.children.push(...c); },
+  });
+  const $ = (id) => (els[id] = els[id] || mk(id));
+  const opened = [];
+  const ctx = {
+    $, setTimeout: () => 1, clearTimeout() {}, api: async () => ({ features: [] }),
+    openFeature: (s) => { opened.push(s); },
+    document: { createElement: () => mk('') },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(simSource, ctx);
+  return { ctx, $, opened };
+}
+const FEATS = [{ title: 'Dark mode', slug: 'dark-mode', state: 'Done' }, { title: 'Themes', slug: 'themes', state: 'Filed' }];
+
+test('dupAsk shows the question naming the closest feature with Open and Create new anyway buttons', () => {
+  const env = loadDup();
+  env.ctx.dupAsk(FEATS, () => {});
+  const box = env.$('dupq');
+  assert.equal(box.hidden, false);
+  const texts = box.children.map((c) => c.textContent);
+  assert.ok(texts.includes('Add to Dark mode instead?'));
+  assert.ok(texts.includes('Open Dark mode'));
+  assert.ok(texts.includes('Create new anyway'));
+});
+
+test('Open navigates to the closest feature and does not create', () => {
+  const env = loadDup();
+  let created = 0;
+  env.ctx.dupAsk(FEATS, () => { created++; });
+  env.$('dupq').children.find((c) => c.textContent === 'Open Dark mode').onclick();
+  assert.deepEqual(env.opened, ['dark-mode']);
+  assert.equal(created, 0);
+  assert.equal(env.$('dupq').hidden, true);
+});
+
+test('Create new anyway proceeds and records the reason; empty reason becomes "no reason given"', () => {
+  const env = loadDup();
+  let created = 0;
+  env.ctx.dupAsk(FEATS, () => { created++; });
+  env.$('dupq').children.find((c) => c.textContent === 'Create new anyway').onclick();
+  assert.equal(created, 1);
+  assert.equal(vm.runInContext('dupInfo.reason', env.ctx), 'no reason given');
+  assert.equal(vm.runInContext('dupInfo.slugs.join(",")', env.ctx), 'dark-mode,themes');
+  env.ctx.dupAsk(FEATS, () => {});
+  const box = env.$('dupq');
+  box.children.find((c) => c.id === 'dupreason').value = '  different repo ';
+  box.children.find((c) => c.textContent === 'Create new anyway').onclick();
+  assert.equal(vm.runInContext('dupInfo.reason', env.ctx), 'different repo');
+});
+
+test('dupAsk with no similar features shows nothing', () => {
+  const env = loadDup();
+  env.ctx.dupAsk([], () => {});
+  assert.equal(env.$('dupq').hidden, true);
+});
+
+test('Create submit handler asks only when similar features exist; the form has #dupq and a 44px tap target', () => {
+  const nf = html.slice(html.indexOf('function newForm(){'), html.indexOf('async function runSearch(){'));
+  assert.match(nf, /id="dupq"/);
+  assert.match(nf, /if\(simFeats\.length\)\{dupAsk\(simFeats,doCreate\);return\}/);
+  assert.match(html, /#dupq button\{min-height:44px/);
+});
+
+test('fetchSimilar keeps the list for the Create question and clearing the fields drops it', async () => {
+  const env = loadDup();
+  env.ctx.api = async () => ({ features: FEATS });
+  env.$('nt').value = 'dark';
+  await env.ctx.fetchSimilar();
+  assert.equal(vm.runInContext('simFeats.length', env.ctx), 2);
+  env.ctx.simClear();
+  assert.equal(vm.runInContext('simFeats.length', env.ctx), 0);
+});
