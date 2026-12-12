@@ -186,3 +186,91 @@ test('Create sends the duplicate check to POST /api/features only when the quest
   assert.match(body, /if\(dupInfo\)payload\.checked_for_duplicates=dupInfo/);
   assert.match(body, /post\('\/api\/features',payload\);dupInfo=null/);
 });
+
+// Page test for the duplicate question (piece 3d): the real newForm(), submit handler and doCreate() from index.html run against a
+// mock page and a mock server, so the whole Create flow is exercised, not only dupAsk().
+function loadPage(similar) {
+  const els = {};
+  const mk = (id) => ({
+    id, value: '', hidden: true, children: [], className: '', textContent: '', innerHTML: '', style: {}, listeners: {},
+    addEventListener(ev, fn) { this.listeners[ev] = fn; },
+    replaceChildren(...c) { this.children = c; },
+    append(...c) { this.children.push(...c); },
+  });
+  const $ = (id) => (els[id] = els[id] || mk(id));
+  const posts = [], opened = [], timers = [];
+  const ctx = {
+    $, document: { createElement: () => mk('') },
+    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {},
+    api: async () => ({ features: similar }),
+    post: async (url, body) => { posts.push({ url, body }); return { slug: 'created-slug' }; },
+    loadLibrary: async () => {}, openFeature: async (s) => { opened.push(s); }, toast() {},
+    renderList() {}, showButtons() {}, clearMain() {},
+  };
+  vm.createContext(ctx);
+  const src = html.slice(html.indexOf('function newForm(){'), html.indexOf('async function runSearch(){'));
+  vm.runInContext(src + '\nnewForm();', ctx);
+  return { $, posts, opened, timers, submit: () => $('nf').onsubmit({ preventDefault() {} }) };
+}
+// Types into the form and lets the 300 ms timer fire, as a person pausing before pressing Create.
+async function type(page, title, text) {
+  page.$('nt').value = title; page.$('nr').value = text || '';
+  page.$('nt').listeners.input();
+  await page.timers[page.timers.length - 1].fn();
+}
+const SIMILAR = [{ title: 'Night theme', slug: 'night-theme', state: 'Filed' }];
+const buttons = (page) => page.$('dupq').children.filter((c) => c.textContent && !c.id && c.onclick);
+
+test('page: Create with a similar feature shows the question and does not create yet', async () => {
+  const page = loadPage(SIMILAR);
+  await type(page, 'Dark mode', 'Make it dark.');
+  await page.submit();
+  assert.equal(page.$('dupq').hidden, false);
+  assert.ok(page.$('dupq').children.some((c) => c.textContent === 'Add to Night theme instead?'));
+  assert.deepEqual(buttons(page).map((b) => b.textContent), ['Open Night theme', 'Create new anyway']);
+  assert.equal(page.posts.length, 0);
+});
+
+test('page: Create new anyway posts the feature with the duplicate check and opens it', async () => {
+  const page = loadPage(SIMILAR);
+  await type(page, 'Dark mode', 'Make it dark.');
+  await page.submit();
+  page.$('dupq').children.find((c) => c.id === 'dupreason').value = 'different repo';
+  buttons(page)[1].onclick();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(page.posts.length, 1);
+  assert.equal(page.posts[0].url, '/api/features');
+  assert.deepEqual(page.posts[0].body, {
+    title: 'Dark mode', request: 'Make it dark.',
+    checked_for_duplicates: { slugs: ['night-theme'], reason: 'different repo' },
+  });
+  assert.deepEqual(page.opened, ['created-slug']);
+});
+
+test('page: Open goes to the similar feature and posts nothing', async () => {
+  const page = loadPage(SIMILAR);
+  await type(page, 'Dark mode');
+  await page.submit();
+  buttons(page)[0].onclick();
+  assert.deepEqual(page.opened, ['night-theme']);
+  assert.equal(page.posts.length, 0);
+});
+
+test('page: with no similar feature Create posts at once, without a duplicate check', async () => {
+  const page = loadPage([]);
+  await type(page, 'Dark mode', 'Make it dark.');
+  await page.submit();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(page.$('dupq').hidden, true);
+  assert.deepEqual(page.posts.map((p) => p.body), [{ title: 'Dark mode', request: 'Make it dark.' }]);
+});
+
+test('page: a submit while the 300 ms similar fetch is still pending still asks the question', async () => {
+  const page = loadPage(SIMILAR);
+  page.$('nt').value = 'Dark mode';
+  page.$('nt').listeners.input();
+  assert.equal(page.timers.length, 1);
+  await page.submit();
+  assert.equal(page.$('dupq').hidden, false);
+  assert.equal(page.posts.length, 0);
+});
