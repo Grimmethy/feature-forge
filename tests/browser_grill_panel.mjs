@@ -11,11 +11,18 @@ const { chromium } = require('playwright-core');
 const base = 'http://127.0.0.1:7499';
 // ---- fake chat plugin on 7498 (same endpoints the real one has) ----
 const log = { calls: [], transcript: [] };
+let fakeFailCount = 0; // number of /message calls to fail with 500
 const fake = http.createServer((req, res) => {
   let body = ''; req.on('data', c => body += c); req.on('end', () => {
     const b = body ? JSON.parse(body) : null; log.calls.push([req.method, req.url, b]);
     if (req.method === 'POST' && req.url === '/api/chat/new') { res.end(JSON.stringify({ id: 'chat-fake-1' })); return; }
     if (req.method === 'POST' && req.url.endsWith('/message')) {
+      if (fakeFailCount > 0) {
+        fakeFailCount--;
+        res.writeHead(500);
+        res.end(JSON.stringify({ error: 'simulated round failure' }));
+        return;
+      }
       log.transcript.push({ role: 'user', text: b.message });
       const reply = log.transcript.length === 1 ? 'Q1 - which repo? -> alpha' : 'Q2 - tests? -> yes';
       log.transcript.push({ role: 'assistant', text: reply });
@@ -89,4 +96,59 @@ try {
   ok(dialogs === 0, 'no blocking dialogs were raised');
   const unexpected = errs.filter(e => !/status of 400/.test(e));
   ok(unexpected.length === 0 && errs.length <= 1, 'no console or page errors other than the one deliberate 400');
+  // ---- send during a round (SHARED CONTRACT) ----
+  // Start a new round, then try to send while it's streaming
+  await page.click('#gstart');
+  await page.waitForFunction(() => document.querySelector('#gt').innerText.includes('Q1 - which repo? -> alpha'), null, { timeout: 15000 });
+  // While round is in progress, type and click Send
+  await page.fill('#gtext', 'urgent reply');
+  await page.click('#gsend');
+  await page.waitForTimeout(500); // let the click handler run
+  ok((await page.evaluate(() => document.querySelector('#gtext').value === 'urgent reply')), 'click Send during a round keeps #gtext');
+  ok((await page.evaluate(() => document.querySelector('#gwhy').textContent.trim() !== '')), 'click Send during a round shows non-empty #gwhy');
+  ok(!(await page.evaluate(() => document.querySelector('#gt').innerText).includes('urgent reply')), 'click Send during a round produces no user bubble');
+  ok(!(await page.evaluate(() => document.querySelector('#gsend').disabled)), 'click Send during a round does not set #gsend.disabled');
+  // Wait for round to complete
+  await page.waitForFunction(() => document.querySelector('#gt').innerText.includes('Q2 - tests? -> yes'), null, { timeout: 15000 });
+  // Test Ctrl+Enter during a round
+  await page.click('#gstart');
+  await page.waitForFunction(() => document.querySelector('#gt').innerText.includes('Q1 - which repo? -> alpha'), null, { timeout: 15000 });
+  await page.fill('#gtext', 'ctrl enter reply');
+  await page.keyboard.press('Control+Enter');
+  await page.waitForTimeout(500);
+  ok((await page.evaluate(() => document.querySelector('#gtext').value === 'ctrl enter reply')), 'Ctrl+Enter during a round keeps #gtext');
+  ok((await page.evaluate(() => document.querySelector('#gwhy').textContent.trim() !== '')), 'Ctrl+Enter during a round shows non-empty #gwhy');
+  ok(!(await page.evaluate(() => document.querySelector('#gt').innerText).includes('ctrl enter reply')), 'Ctrl+Enter during a round produces no user bubble');
+  ok(!(await page.evaluate(() => document.querySelector('#gsend').disabled)), 'Ctrl+Enter during a round does not set #gsend.disabled');
+  await page.waitForFunction(() => document.querySelector('#gt').innerText.includes('Q2 - tests? -> yes'), null, { timeout: 15000 });
+  // Test queued message sent exactly once at round end
+  const userMsgCountBefore = log.transcript.length;
+  await page.click('#gstart');
+  await page.waitForFunction(() => document.querySelector('#gt').innerText.includes('Q1 - which repo? -> alpha'), null, { timeout: 15000 });
+  await page.fill('#gtext', 'queued message');
+  await page.click('#gsend');
+  await page.waitForTimeout(500);
+  ok((await page.evaluate(() => document.querySelector('#gtext').value === 'queued message')), 'queued message keeps #gtext while round active');
+  await page.waitForFunction(() => document.querySelector('#gt').innerText.includes('Q2 - tests? -> yes'), null, { timeout: 15000 });
+  await page.waitForTimeout(500);
+  const userMsgCountAfter = log.transcript.length;
+  ok(userMsgCountAfter === userMsgCountBefore + 1, 'queued message is sent exactly once at round end');
+  ok((await page.evaluate(() => document.querySelector('#gtext').value === '')), 'queued message clears #gtext after send');
+  ok((await page.evaluate(() => document.querySelector('#gwhy').textContent.trim() === '')), 'queued message clears #gwhy after send');
+  ok((await page.evaluate(() => document.querySelector('#gt').innerText).includes('queued message')), 'queued message appears in #gt');
+  // Test round error - nothing sent, text kept
+  // Use the fake server's error path (500 response)
+  fakeFailCount = 1;
+  await page.click('#gstart');
+  await page.waitForFunction(() => document.querySelector('#gt').innerText.includes('Q1 - which repo? -> alpha'), null, { timeout: 15000 });
+  await page.fill('#gtext', 'error test message');
+  await page.click('#gsend');
+  await page.waitForTimeout(500);
+  ok((await page.evaluate(() => document.querySelector('#gtext').value === 'error test message')), 'round error keeps #gtext');
+  ok((await page.evaluate(() => document.querySelector('#gwhy').textContent.trim() !== '')), 'round error shows non-empty #gwhy');
+  ok(!(await page.evaluate(() => document.querySelector('#gt').innerText).includes('error test message')), 'round error produces no user bubble');
+  const userMsgCountBeforeError = log.transcript.length;
+  // Wait for the round to "complete" (it will fail, but the UI should handle it)
+  await page.waitForTimeout(2000);
+  ok(log.transcript.length === userMsgCountBeforeError, 'round error sends nothing to the model');
 } finally { await browser.close(); fake.close(); }
