@@ -495,6 +495,7 @@ async function gstream(url,body){
       let i;while((i=buf.indexOf('\n\n'))>=0){const fr=buf.slice(0,i);buf=buf.slice(i+2);
         for(const ln of fr.split('\n')){if(!ln.startsWith('data:'))continue;let ev;try{ev=JSON.parse(ln.slice(5))}catch{continue}
           if(ev.type==='chunk'){bub.textContent+=ev.text;$('gt').scrollTop=1e9}
+          else if(ev.type==='principles-warning')gadd('sys',ev.message);
           else if(ev.type==='error'&&ev.code==='interviewer_killed')gKilled(ev);
           else if(ev.type==='error')gadd('sys','Error: '+ev.error)}}}
     if(!bub.textContent)bub.textContent='(no reply)';gUnsaved=true;

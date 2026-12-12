@@ -168,6 +168,11 @@ class StartUsesTheChoiceTests(unittest.TestCase):
         saved = grill._urlopen
         grill._urlopen = self.fake
         self.addCleanup(lambda: setattr(grill, "_urlopen", saved))
+        # no principles file in these tests: the session body is the plain read-only body whatever the machine has
+        for name in ("index_path", "skill_path"):
+            old = getattr(grill.principles_mod, name)
+            setattr(grill.principles_mod, name, lambda: Path(tmp.name) / "none" / "x.md")
+            self.addCleanup(setattr, grill.principles_mod, name, old)
 
     def set_facts(self, local, cloud):
         self.overrides = []

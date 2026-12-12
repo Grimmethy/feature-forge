@@ -46,6 +46,10 @@ class GrillTestBase(unittest.TestCase):
         self._saved = grill._urlopen
         grill._urlopen = self.fake
         self.addCleanup(lambda: setattr(grill, "_urlopen", self._saved))
+        for name in ("index_path", "skill_path"):   # no principles on these tests' machine: plain read-only bodies
+            old = getattr(grill.principles_mod, name)
+            setattr(grill.principles_mod, name, lambda: Path(tmp.name) / "none" / "x.md")
+            self.addCleanup(setattr, grill.principles_mod, name, old)
 
     def make_repo(self, name, readme=None, context=None, git_dir=True):
         d = self.repos / name
