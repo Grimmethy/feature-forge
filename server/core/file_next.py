@@ -4,32 +4,64 @@ Owner 2026-12-05: 'If we don't have the system file automatically it suddenly is
 called it for the next piece, so 160 pieces of managed features sat unfiled while the lanes took brain-dump tasks. This module is the missing trigger. It is pure
 decision code: manager.py runs it from tick() (an event wake-up, never a timer) and acts through filing.file_item.
 
-Rule, per managed feature (the list the overseer reads: FEATUREFORGE_MANAGED_FEATURES, else OVERSEER_MANAGED_FEATURES, else
-~/.config/feature-manager/managed-features.txt): when the feature has NO filed, unticked task that is still moving (every filed unit is done or archived, or none is
-filed yet), the next unit is the first unfiled item (or, for an item with pieces, its first unfiled piece) whose dependencies are all filed. One unit per decision.
-There is no cap: the load follows the managed features, at most one next unit each, and a unit waits for what it depends on.
+Rule: every entry in scope is fed, in the owner's saved order (features/order.json, the same file the server reads through store.read_order, so the order
+the owner sees is the order the filer follows). Per entry: when it has NO filed, unticked task that is still moving (every filed unit is done or archived, or
+none is filed yet), the next unit is the first unfiled item (or, for an item with pieces, its first unfiled piece) whose dependencies are all filed. An entry
+with no checklist items (a placeholder) gets nothing. One unit per decision, one decision per tick; a unit waits for what it depends on. A missing or
+unreadable order.json feeds nothing and order_problem() says why (manager.tick records it). Tests may point FEATUREFORGE_MANAGED_FEATURES (or
+OVERSEER_MANAGED_FEATURES) at a plain slug list instead.
 """
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
 from . import checklist, filing, grill, store
 
 OUTCOME = "file-next"
-DEFAULT_MANAGED_FILE = "~/.config/feature-manager/managed-features.txt"
 FINISHED_LABELS = ("done", "archived")
 
 
-def managed_slugs(env=None) -> list[str]:
-    """The managed feature slugs, in file order. A missing or unreadable file means none are managed (nothing is fed). Never raises."""
+def _override(env) -> str:
+    return (env.get("FEATUREFORGE_MANAGED_FEATURES") or env.get("OVERSEER_MANAGED_FEATURES") or "").strip()
+
+
+def order_problem(root: Path | None = None, env=None) -> str | None:
+    """Why the saved order cannot feed anything (missing, unreadable, not a list, empty), or None when it is usable. Never raises.
+    An env override list (tests) has no order.json to complain about."""
     env = os.environ if env is None else env
-    path = (env.get("FEATUREFORGE_MANAGED_FEATURES") or env.get("OVERSEER_MANAGED_FEATURES") or DEFAULT_MANAGED_FILE).strip()
+    if _override(env):
+        return None
+    path = (Path(root) if root is not None else store.DEFAULT_ROOT) / store.ORDER_FILE
     try:
-        text = Path(os.path.expanduser(path)).read_text(encoding="utf-8")
-    except OSError:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return f"{path} is missing: nothing is fed"
+    except (OSError, ValueError) as e:
+        return f"{path} is unreadable ({type(e).__name__}): nothing is fed"
+    if not isinstance(data, list):
+        return f"{path} is not a list of slugs: nothing is fed"
+    if not any(isinstance(x, str) and x for x in data):
+        return f"{path} names no entries: nothing is fed"
+    return None
+
+
+def managed_slugs(env=None, root: Path | None = None) -> list[str]:
+    """The slugs to feed, in order: features/order.json (store.read_order, the file the server uses), or the env override list when one is set
+    (tests). A missing or unreadable file means none (see order_problem). Never raises."""
+    env = os.environ if env is None else env
+    over = _override(env)
+    if over:
+        try:
+            text = Path(os.path.expanduser(over)).read_text(encoding="utf-8")
+        except OSError:
+            return []
+        return [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    try:
+        return store.read_order(root)
+    except Exception:
         return []
-    return [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.strip().startswith("#")]
 
 
 def next_unit(slug: str, root: Path | None = None) -> dict | None:
@@ -72,7 +104,7 @@ def decide(candidates: list[dict], root: Path | None = None, env=None, seen=froz
         known = {f["slug"] for f in store.list_features(root)}
     except store.StoreError:
         return None
-    for slug in managed_slugs(env):
+    for slug in managed_slugs(env, root):
         if slug not in known or slug in moving:
             continue
         unit = next_unit(slug, root)

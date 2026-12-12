@@ -47,6 +47,75 @@ class ManagedListTests(FeedBase):
         self.assertEqual(file_next.managed_slugs({"OVERSEER_MANAGED_FEATURES": str(other)}), ["x"])
 
 
+class OrderFileTests(FeedBase):
+    """The default source is features/order.json of the store root (the file the server reads), hermetic: tmp root, no real home folder."""
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.dict(os.environ, {}, clear=False)
+        p.start()
+        self.addCleanup(p.stop)
+        os.environ.pop("FEATUREFORGE_MANAGED_FEATURES", None)
+        os.environ.pop("OVERSEER_MANAGED_FEATURES", None)
+        self.checklist("- [ ] FF-1 One <!-- -->\n")
+
+    def test_every_entry_in_order_json_is_in_scope_in_that_order(self):
+        store.write_order(self.root, ["zzz-other", self.slug])
+        self.assertEqual(file_next.managed_slugs({}, self.root), ["zzz-other", self.slug])
+
+    def test_an_entry_not_named_in_a_managed_txt_is_fed_when_order_json_names_it(self):
+        store.write_order(self.root, [self.slug])
+        d = file_next.decide([], self.root, env={})
+        self.assertEqual((d["slug"], d["key"]), (self.slug, "FF-1"))
+
+    def test_no_managed_features_txt_fallback_is_read(self):
+        home = self.tmp / "home" / ".config" / "feature-manager"
+        home.mkdir(parents=True)
+        (home / "managed-features.txt").write_text(self.slug + "\n")
+        with mock.patch.dict(os.environ, {"HOME": str(self.tmp / "home")}):
+            self.assertEqual(file_next.managed_slugs({}, self.root), [])
+            self.assertIsNone(file_next.decide([], self.root, env={}))
+
+    def test_an_entry_with_no_checklist_items_gets_nothing(self):
+        slug = store.create_feature("Placeholder", "x\nrepo: alpha", self.root)
+        store.write_order(self.root, [slug])
+        self.assertIsNone(file_next.decide([], self.root, env={}))
+
+    def test_a_missing_or_corrupt_order_file_feeds_nothing_and_never_raises(self):
+        self.assertIn("missing", file_next.order_problem(self.root, {}))
+        self.assertEqual(file_next.managed_slugs({}, self.root), [])
+        (self.root / "order.json").write_text("{not json")
+        self.assertIn("unreadable", file_next.order_problem(self.root, {}))
+        self.assertIsNone(file_next.decide([], self.root, env={}))
+        (self.root / "order.json").write_text('{"a": 1}')
+        self.assertIn("not a list", file_next.order_problem(self.root, {}))
+        (self.root / "order.json").write_text("[]")
+        self.assertIn("names no entries", file_next.order_problem(self.root, {}))
+
+    def test_a_usable_order_has_no_problem_and_an_override_skips_the_check(self):
+        self.assertIsNone(file_next.order_problem(self.root, {"FEATUREFORGE_MANAGED_FEATURES": "x"}))   # no order.json here: an override is not a problem
+        store.write_order(self.root, [self.slug])
+        self.assertIsNone(file_next.order_problem(self.root, {}))
+
+    def test_a_tick_with_an_unreadable_order_records_the_reason_once_and_files_nothing(self):
+        env = {"FEATUREFORGE_MANAGER_MODE": "on", "FEATUREFORGE_MANAGER_FILE_NEXT": "on"}
+        (self.root / "order.json").write_text("[[[")
+        self.assertEqual(self.tick(env_overrides=env)["result"], "idle")
+        self.assertEqual(self.tick(env_overrides=env)["result"], "idle")
+        rows = [r for r in self.fed() if r.get("item") == "order.json"]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("unreadable", rows[0]["done"])
+        self.assertEqual(self.calls, [])
+
+    def test_a_tick_feeds_one_unit_per_decision_from_order_json(self):
+        other = store.create_feature("Other", "x\nrepo: alpha", self.root)
+        store.write_file(other, "checklist.md", "# Checklist: Other\n\n- [ ] FF-1 First <!-- -->\n", self.root)
+        store.write_order(self.root, [self.slug, other])
+        env = {"FEATUREFORGE_MANAGER_MODE": "on", "FEATUREFORGE_MANAGER_FILE_NEXT": None}
+        a = self.tick(env_overrides=env)
+        self.assertEqual((a["outcome"], a["slug"]), ("file-next", self.slug))
+        self.assertEqual(len(self.fed()), 1)
+
+
 class NextUnitTests(FeedBase):
     def test_the_first_unfiled_item_is_next_and_filed_or_ticked_ones_are_skipped(self):
         self.checklist(f"- [x] FF-1 Done <!-- -->\n- [ ] FF-2 Filed <!-- task: t-a filed: {FILED} -->\n- [ ] FF-3 Three <!-- -->\n- [ ] FF-4 Four <!-- -->\n")
