@@ -133,7 +133,8 @@ def create_app(root: Path | None = None) -> Flask:
     @app.post("/api/features")
     def new_feature():
         body = request.get_json(silent=True) or {}
-        slug = store.create_feature(body.get("title", ""), body.get("request", body.get("request_text", "")), froot())
+        slug = store.create_feature(body.get("title", ""), body.get("request", body.get("request_text", "")), froot(),
+                                   checked_for_duplicates=body.get("checked_for_duplicates"))
         return jsonify({"slug": slug}), 201
 
     @app.post("/api/features/order")

@@ -261,7 +261,8 @@ function newForm(){
     doCreate()};
 }
 async function doCreate(){
-  try{const r=await post('/api/features',{title:$('nt').value,request:$('nr').value});await loadLibrary();await openFeature(r.slug)}catch(e){toast(e.message)}
+  try{const payload={title:$('nt').value,request:$('nr').value};if(dupInfo)payload.checked_for_duplicates=dupInfo;
+    const r=await post('/api/features',payload);dupInfo=null;await loadLibrary();await openFeature(r.slug)}catch(e){toast(e.message)}
 }
 let simTimer=null,simSeq=0,simFeats=[],dupInfo=null;
 function simClear(){simFeats=[];const box=$('similar');if(box){box.hidden=true;box.replaceChildren()}}
