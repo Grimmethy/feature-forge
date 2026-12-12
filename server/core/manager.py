@@ -421,6 +421,12 @@ def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | 
                     done = f"error: {e}"
             _append(root, dict(row, kind="result", at=now.isoformat(), done=done))
             return dict(row, result="handled", done=done, modes=_modes_map(env))
+    if fd is None and effective_mode("file-next", env) != "off":
+        why = file_next.order_problem(root, env)                                     # an order file that cannot be read feeds nothing: say so, once per dedup window
+        if why and ("", "order.json", "", "file-next") not in seen:
+            row = {"slug": "", "item": "order.json", "task": "", "outcome": "file-next", "reason": why, "mode": effective_mode("file-next", env)}
+            _append(root, dict(row, kind="intent", at=now.isoformat()))
+            _append(root, dict(row, kind="result", at=now.isoformat(), done="nothing fed: " + why))
     return {"result": "idle", "modes": _modes_map(env)}
 
 

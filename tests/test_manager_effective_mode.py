@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -105,6 +106,11 @@ class TickEffectiveModeTests(unittest.TestCase):
         reg = self.tmp / "projects.json"
         reg.write_text(json.dumps([{"repoRoot": "/r/alpha", "pipelineDir": str(self.pipe), "domainsPath": "x", "label": "alpha"}]))
         self.posts, self.calls = [], []
+        none_managed = self.tmp / "no-managed.txt"                     # hermetic: no order.json in the tmp store
+        none_managed.write_text("")
+        patcher = mock.patch.dict(os.environ, {"FEATUREFORGE_MANAGED_FEATURES": str(none_managed)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
         def run(cmd, **kw):
             self.calls.append(cmd)
