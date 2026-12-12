@@ -19,7 +19,7 @@ import markdown as md
 from flask import Flask, Response, abort, jsonify, request, send_from_directory, stream_with_context
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import adopt_cases, checklist, checklist_deps, checkoff, filing, grill, grill_rounds, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, rank_push, refile, repo_create, search_utils, stall, startup_sync, status, store, views  # noqa: E402
+from server.core import adopt_cases, checklist, checklist_deps, checkoff, failure_states, filing, grill, grill_rounds, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, rank_push, refile, repo_create, search_utils, stall, startup_sync, status, store, views  # noqa: E402
 from server.core.grill_rounds import GrillRoundError
 
 HREF_RE = re.compile(r'href="(?![a-z][a-z0-9+.-]*:|/|#)([^"#]+\.md)"', re.I)
@@ -266,7 +266,8 @@ def create_app(root: Path | None = None) -> Flask:
                          "pieces": checklist.pieces(i), "pieceDone": sum(p["ticked"] for p in checklist.pieces(i)),
                          "pieceTotal": len(checklist.pieces(i)),
                          "pieceUnfiled": sum(1 for p in checklist.pieces(i) if not p["ticked"] and not p["meta"].get("task")),
-                         "lint": filing.lint(i["title"] + "\n" + "\n".join(i["body"]))}
+                         "lint": filing.lint(i["title"] + "\n" + "\n".join(i["body"])),
+                         "failureLint": [] if i["ticked"] or checklist.is_locked(i) else failure_states.lint(checklist.plain_body(i))}
                         for i in checklist.items(entries)])
 
     @app.get("/api/features/<slug>/prior-art")

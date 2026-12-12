@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 repo_root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(repo_root))
@@ -23,6 +24,20 @@ CHECKLIST = """# Checklist: Thing
 - [ ] FF-3 Wire <!-- deps: FF-2 -->
 """
 BLOCK = '```checklist-diff\n{"ops": [{"op": "add", "title": "Docs", "deps": ["FF-3"]}, {"op": "remove", "id": "FF-1"}]}\n```'
+
+
+def setUpModule():
+    # These tests are about the routes. The rule that a new item carries a 'Failure states:' line (P-4) has its own tests
+    # in tests/test_failure_states.py, which do not patch it.
+    global _gate
+    if appmod is not None:
+        _gate = mock.patch.object(checklist, "_require_failure_states", lambda before, after: None)
+        _gate.start()
+
+
+def tearDownModule():
+    if appmod is not None:
+        _gate.stop()
 
 
 class FakeChat:

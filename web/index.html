@@ -169,7 +169,8 @@ function actionsHtml(i){const m=i.meta||{};let h='';
     if(!i.locked)h+=`<button data-flag="cloud" data-id="${esc(i.id)}" data-val="${m.cloud==='true'?'false':'true'}" aria-pressed="${m.cloud==='true'}" title="Cloud sends the task to the Sonnet cloud lane">${m.cloud==='true'?'Cloud: on':'Cloud: off'}</button>`;
     if(!i.locked||i.pieceUnfiled>0){const armed=lintArmed.has(i.id);
       h+=`<button class="primary" data-file="${esc(i.id)}" title="${i.pieceTotal?'Queue each unfiled piece as its own Agent Manager task, in order':'Queue this item as an Agent Manager task'}">${armed?'File anyway':'File'}</button>`;
-      if(i.lint&&i.lint.length)h+=`<br><small class="warn">Polling language: ${esc(i.lint.join(', '))}. Reword it to use a trigger${armed?', or press File anyway':''}.</small>`}
+      if(i.lint&&i.lint.length)h+=`<br><small class="warn">Polling language: ${esc(i.lint.join(', '))}. Reword it to use a trigger${armed?', or press File anyway':''}.</small>`;
+      if(i.failureLint&&i.failureLint.length)h+=`<br><small class="warn">${esc(i.failureLint.join(', '))}. Add one line: Failure states: &lt;state&gt; -&gt; &lt;responder&gt; by &lt;deadline&gt;, or none (reason).</small>`}
     else if(m.task)h+=`<br><small>task ${esc(m.task)}${lostWork.stateText(taskStates[i.id])}</small>${lostWork.lostWorkTag(taskStates[i.id])}${lostWork.refileButton(taskStates[i.id],i.id,'')}`}
   if(!i.ticked)h+=`<button data-markdone="${esc(i.id)}" title="Tick this item by hand, with a reason. For work that was done but never logged.">Mark done</button>`;
   else if((checkoffView.doneNote(m)||{}).undo)h+=`<button data-unmark="${esc(i.id)}" title="Open this item again (removes the hand mark)">Undo mark</button>`;
