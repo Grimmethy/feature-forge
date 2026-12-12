@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from server.core import checklist as cl, store
@@ -17,6 +18,18 @@ FIXTURE = """# Checklist: Fixture
 - [ ] FF-3 Third <!-- deps: FF-2 -->
 - [ ] FF-4 Fourth <!-- deps: FF-3 -->
 """
+
+
+def setUpModule():
+    # These tests are about how the ops work. The rule that a new item carries a 'Failure states:' line (P-4) has its own tests
+    # in tests/test_failure_states.py, which do not patch it.
+    global _gate
+    _gate = mock.patch.object(cl, "_require_failure_states", lambda before, after: None)
+    _gate.start()
+
+
+def tearDownModule():
+    _gate.stop()
 
 
 class Base(unittest.TestCase):

@@ -19,6 +19,8 @@ from . import adopt_cases, checklist, grill_model, prior_art, store
 from . import adopt_pending as adopt_pending_mod
 from . import grill_seed
 from . import principles as principles_mod
+from . import reuse
+from . import failure_states
 
 PROTOCOL_PATH = Path(__file__).resolve().parents[2] / "Docs" / "GRILL_PROTOCOL.md"
 DEFAULT_ACCOUNT = "claude-main"
@@ -193,6 +195,12 @@ def item_section(slug: str, node: str, root: Path | None = None) -> str:
             "in the format the protocol describes.")
 
 
+FAILURE_STATES_RULE = (
+    "For each item you will propose, ask the owner which failure states it adds (a failed, blocked or waiting stage, an error "
+    "row, a 4xx/5xx route, a refused save, a model timeout, silence) and what responds to each, by when (P-4). The item body "
+    "gets one line in this format, and an item without it is refused with a question: " + failure_states.FORMAT + ".")
+
+
 PRINCIPLES_GUIDE = (
     "These are the owner's base rules, one line per P-n. {where}"
     "When you recommend an answer to a question, cite the P-number in the recommendation when a principle decides it "
@@ -213,6 +221,18 @@ def principles_section(loaded: dict) -> tuple[str, dict]:
     return PRINCIPLES_GUIDE.format(where=where) + "\n\n" + loaded["text"], stats
 
 
+def reuse_section(slug: str, root: Path | None = None, repos: Path | None = None) -> str:
+    """P-14 for a feature grill: the recommendation on this request, from reuse.recommend. '' when the feature has no request text."""
+    try:
+        title = next(r["title"] for r in store.list_features(root) if r["slug"] == slug)
+        text = store.read_file(slug, "request.md", root)
+    except (StopIteration, store.StoreError):
+        return ""
+    got = reuse.recommend(title, text, root, repo=target_repo(slug, root, repos)["name"], exclude_slug=slug)
+    return ("Before proposing anything new, ask the owner whether this request needs a new entry at all: put it in your first round after the repo question, "
+            "with the recommendation below as your recommended answer.\n" + got["text"])
+
+
 def build_seed(slug: str, root: Path | None = None, repos: Path | None = None, protocol: Path | None = None,
                node: str = "feature", principles: dict | None = None) -> str:
     fdir = store.feature_dir(slug, root)
@@ -229,6 +249,8 @@ def build_seed(slug: str, root: Path | None = None, repos: Path | None = None, p
     loaded = principles if principles is not None else principles_mod.load_principles()
     principles_text, principles_stats = principles_section(loaded)
     add("principles", principles_text)      # first, so it is always inside CONTEXT_CAP
+    if node == "feature":
+        add("reuse before building (P-14)", reuse_section(slug, root, repos))
 
     # Read prior-art.md and add adopt-or-build questions (before other seed content)
     prior_art_path = fdir / "prior-art.md"
@@ -295,6 +317,7 @@ def build_seed(slug: str, root: Path | None = None, repos: Path | None = None, p
         "RULES:\n"
         "- Only read files explicitly mentioned in the request. Do not browse the repo.\n"
         "- Only ask questions whose answers would change the checklist. Skip cosmetic questions (chart type, color scheme, formatting preferences).\n"
+        f"- {FAILURE_STATES_RULE}\n"
     )
     seed_text = (
         f"You are running a Feature Forge grill session for the feature `{slug}`.\n\n"

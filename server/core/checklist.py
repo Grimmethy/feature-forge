@@ -26,6 +26,7 @@ from . import store
 from . import piece_repo
 from . import proposal_titles
 from . import proposal_resolve
+from . import failure_states
 from .checklist_pieces import join_item_body, split_item_body, next_piece_label, _increment_label
 
 META_ORDER = ("task", "premium", "cloud", "deps", "after", "filed", "manual", "merged", "changed", "pipeline")
@@ -37,6 +38,10 @@ REASON_CAP = 120
 
 class ChecklistError(RuntimeError):
     pass
+
+
+class FailureStatesQuestion(ChecklistError):
+    """An item the op creates has no valid 'Failure states:' line; the message is the question for the grill."""
 
 
 # ---- parsing and rendering ---------------------------------------------------------------------------------------
@@ -493,12 +498,16 @@ def _run(entries: list[dict], ops: list, only: set[int] | None):
                 raise ChecklistError(f"unknown op {op.get('op') if isinstance(op, dict) else op!r}")
             unknown = [k for k in op if k != "op" and k not in ALLOWED_KEYS[op["op"]]]
             summary = DISPATCH[op["op"]](trial, op)
+            if op["op"] in NEW_ITEM_OPS:
+                _require_failure_states(entries, trial)
             if not _acyclic(trial):
                 raise ChecklistError("that would make the dependencies circular")
             if unknown:
                 summary += "; ignored unknown key(s): " + ", ".join(unknown)
         except ChecklistError as e:
             res = {"index": n, "ok": False, "summary": str(e)}
+            if isinstance(e, FailureStatesQuestion):
+                res["question"] = str(e)
             if str(e).startswith("no such item") and has_idless(entries):
                 res["summary"] = f"{e}: items have no ids: Number them"
                 res["needsNumbering"] = True
@@ -507,6 +516,20 @@ def _run(entries: list[dict], ops: list, only: set[int] | None):
         entries[:] = trial
         results.append({"index": n, "ok": True, "summary": summary})
     return results
+
+
+NEW_ITEM_OPS = ("add", "split")
+
+
+def _require_failure_states(before: list[dict], after: list[dict]) -> None:
+    """P-4 at design time: an item an op creates must carry a valid 'Failure states:' line (failure_states.py), else the op is
+    refused with the grill question that asks for it. Existing items and 'change' ops are not checked."""
+    known = {i["id"] for i in items(before)}
+    for it in items(after):
+        if it["id"] not in known:
+            ask = failure_states.question(it["title"], plain_body(it))
+            if ask:
+                raise FailureStatesQuestion(ask)
 
 
 def _copy(entries: list[dict]) -> list[dict]:
