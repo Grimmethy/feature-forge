@@ -136,10 +136,31 @@ def write_file(slug: str, rel: str, text: str, root: Path | None = None) -> None
         raise
 
 
-def create_feature(title: str, request_text: str, root: Path | None = None, tags=None) -> str:
+def duplicates_section(checked) -> str:
+    """The '## Checked for duplicates' block for request.md, from {"slugs": [...], "tasks": [...], "reason": str}; '' when nothing was checked (None)."""
+    if checked is None:
+        return ""
+    if not isinstance(checked, dict):
+        raise StoreError("checked_for_duplicates must be an object with slugs, tasks and reason")
+    names: list[str] = []
+    for key in ("slugs", "tasks"):
+        vals = checked.get(key) or []
+        if not isinstance(vals, list) or not all(isinstance(v, str) for v in vals):
+            raise StoreError(f"checked_for_duplicates.{key} must be a list of strings")
+        names += [v.strip() for v in vals if v.strip()]
+    reason = checked.get("reason")
+    if reason is not None and not isinstance(reason, str):
+        raise StoreError("checked_for_duplicates.reason must be a string")
+    reason = (reason or "").strip() or "no reason given"
+    listed = ", ".join(names) if names else "none"
+    return f"## Checked for duplicates\n\nChecked for duplicates: {listed}, created new because: {reason}"
+
+
+def create_feature(title: str, request_text: str, root: Path | None = None, tags=None, checked_for_duplicates=None) -> str:
     title = (title or "").strip()
     if not title:
         raise StoreError("title is required")
+    dup_section = duplicates_section(checked_for_duplicates)  # validated before anything is created
     base = _root(root)
     slug = slugify(title)
     norm = _normalize_title(title)
@@ -174,6 +195,8 @@ def create_feature(title: str, request_text: str, root: Path | None = None, tags
     created_dir = True
     try:
         body = (request_text or "").strip()
+        if dup_section:
+            body = f"{body}\n\n{dup_section}" if body else dup_section
         tags_line = ""
         if tags:
             clean = normalise_tags(tags)

@@ -179,3 +179,10 @@ test('fetchSimilar keeps the list for the Create question and clearing the field
   env.ctx.simClear();
   assert.equal(vm.runInContext('simFeats.length', env.ctx), 0);
 });
+
+test('Create sends the duplicate check to POST /api/features only when the question was answered', () => {
+  const at = html.indexOf('async function doCreate(){');
+  const body = html.slice(at, html.indexOf('let simTimer'));
+  assert.match(body, /if\(dupInfo\)payload\.checked_for_duplicates=dupInfo/);
+  assert.match(body, /post\('\/api\/features',payload\);dupInfo=null/);
+});
