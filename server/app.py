@@ -22,6 +22,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from server.core import adopt_cases, checklist, checklist_deps, checkoff, filing, grill, grill_rounds, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, rank_push, refile, repo_create, search_utils, stall, startup_sync, status, store, views  # noqa: E402
 from server.core.grill_rounds import GrillRoundError
 
+# Feature Forge backend routes (task/item pause/resume)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "feature-forge" / "feature-forge-backend" / "src"))
+from routes.api.task_routes import task_bp  # noqa: E402
+
 HREF_RE = re.compile(r'href="(?![a-z][a-z0-9+.-]*:|/|#)([^"#]+\.md)"', re.I)
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 SNIPPET = 60
@@ -663,6 +667,9 @@ def create_app(root: Path | None = None) -> Flask:
         proposals.append_dismissal(proposals_dir, repo, id, title, why, now)
 
         return jsonify({"key": key}), 200
+
+    # Register Feature Forge backend routes (task/item pause/resume)
+    app.register_blueprint(task_bp)
 
     return app
 
