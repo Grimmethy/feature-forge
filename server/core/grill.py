@@ -18,6 +18,7 @@ from pathlib import Path
 from . import adopt_cases, checklist, grill_model, prior_art, store
 from . import adopt_pending as adopt_pending_mod
 from . import grill_seed
+from . import principles as principles_mod
 
 PROTOCOL_PATH = Path(__file__).resolve().parents[2] / "Docs" / "GRILL_PROTOCOL.md"
 DEFAULT_ACCOUNT = "claude-main"
@@ -192,8 +193,28 @@ def item_section(slug: str, node: str, root: Path | None = None) -> str:
             "in the format the protocol describes.")
 
 
+PRINCIPLES_GUIDE = (
+    "These are the owner's base rules, one line per P-n. {where}"
+    "When you recommend an answer to a question, cite the P-number in the recommendation when a principle decides it "
+    "(for example \"(P-1)\"). Say plainly when an option you were asked about, or one the owner just chose, would break a "
+    "principle. Leave a question no principle covers to the owner, as before. When the owner states a new base rule, write a "
+    "line `PROPOSED PRINCIPLE: <draft> (owner: \"<their words>\")` for the owner to approve; never edit the principles file.")
+
+
+def principles_section(loaded: dict) -> tuple[str, dict]:
+    """The seed part and stats for the principles: the index lines, or a visible warning when there are none."""
+    stats = {"principles_source": loaded["source"], "principles_count": len(loaded["principles"]),
+             "principles_file": loaded["file"], "principles_warning": ""}
+    if not loaded["principles"]:
+        stats["principles_warning"] = f"Principles index missing: {loaded['error']}. This grill has no principles to cite."
+        return "WARNING: " + stats["principles_warning"], stats
+    where = (f"The full paragraph of each is in `{loaded['file']}` (a read-only root: Read it when you need one). "
+             if loaded["file"] else "")
+    return PRINCIPLES_GUIDE.format(where=where) + "\n\n" + loaded["text"], stats
+
+
 def build_seed(slug: str, root: Path | None = None, repos: Path | None = None, protocol: Path | None = None,
-               node: str = "feature") -> str:
+               node: str = "feature", principles: dict | None = None) -> str:
     fdir = store.feature_dir(slug, root)
     proto = Path(protocol) if protocol is not None else PROTOCOL_PATH
     protocol_text = proto.read_text(encoding="utf-8") if proto.is_file() else ""
@@ -204,6 +225,10 @@ def build_seed(slug: str, root: Path | None = None, repos: Path | None = None, p
         if text.strip() and used < CONTEXT_CAP:
             used += len(text)
             parts.append(f"### {label}\n\n{text}")
+
+    loaded = principles if principles is not None else principles_mod.load_principles()
+    principles_text, principles_stats = principles_section(loaded)
+    add("principles", principles_text)      # first, so it is always inside CONTEXT_CAP
 
     # Read prior-art.md and add adopt-or-build questions (before other seed content)
     prior_art_path = fdir / "prior-art.md"
@@ -279,7 +304,8 @@ def build_seed(slug: str, root: Path | None = None, repos: Path | None = None, p
         f"## Protocol\n\n{protocol_text}\n\n## Target\n\n{target}\n\n## Context\n\n" + "\n\n".join(parts) +
         f"\n\n## Now\n\n{round1_instructions}"
     )
-    all_stats = {"grill_seed_docs": docs_stats, "grill_seed_tree": tree_stats, "seed_char_count": len(seed_text)}
+    all_stats = {"grill_seed_docs": docs_stats, "grill_seed_tree": tree_stats, "seed_char_count": len(seed_text),
+                 **principles_stats}
     return seed_text, all_stats
 
 
@@ -330,9 +356,16 @@ def start(slug: str, node: str = "feature", account: str | None = None, root: Pa
     # Find the target repo if one is named in request.md and it exists on disk
     tgt = target_repo(slug, root, repos)
     extra_body: dict = {}
+    roots = []
     if tgt["exists"] and tgt["name"]:
         # Pass the unregistered repo path as a read-only root so the model can read it
-        extra_body["siblingRoots"] = [{"path": tgt["path"], "readOnly": True, "name": tgt["name"]}]
+        roots.append({"path": tgt["path"], "readOnly": True, "name": tgt["name"]})
+    pfile = principles_mod.load_principles()["file"]
+    if pfile:
+        # the folder holding the principles file, read-only, so a cited principle's full paragraph can be read
+        roots.append({"path": str(Path(pfile).parent), "readOnly": True, "name": "principles"})
+    if roots:
+        extra_body["siblingRoots"] = roots
     if choice["provider"] == "local":
         used_account = None
         body = {"provider": "local", "readOnly": True, "grill": True, **extra_body}
@@ -372,6 +405,8 @@ def stream_turn(slug: str, sid: str, message: str | None, root: Path | None = No
         meta["seeded"] = True
         meta["seed_stats"] = seed_stats
         save_meta(slug, meta, root)
+        if seed_stats.get("principles_warning"):
+            yield _sse_frame({"type": "principles-warning", "message": seed_stats["principles_warning"]})
     else:
         text = message
     turn = int(meta.get("turns") or 0) + 1      # a retried turn reuses its number: the count only advances after the model accepts it
