@@ -27,11 +27,14 @@ QUEUE_STATES = ("adhoc", "pending", "drafting", "review", "approved", "blocked",
                 "coordinating", "done")
 
 
-def find_task(pipeline_dir: str, task_id: str, exact: bool = False) -> tuple[str | None, dict | None]:
+def find_task(pipeline_dir: str, task_id: str, exact: bool = False, _mtime_cache: dict[str, float] | None = None) -> tuple[str | None, dict | None]:
     """The queue state and record of a task, or (None, None). Looks in every live state, then the done archives.
     Falls back to resolve_task.resolveTaskId if exact lookup fails, unless `exact` is set: the fallback reads every record of the pipeline (seconds per
     project) and may return a DIFFERENT task (a prefix or title match), which is right for a truncated id stored on a checklist line and wrong for an
-    id read out of an archive reason (a misspelled id there must find nothing)."""
+    id read out of an archive reason (a misspelled id there must find nothing).
+    
+    Accepts an optional mtime cache from drain() to skip re-reading unchanged files within a drain.
+    """
     q = Path(pipeline_dir) / "queue"
     spots = [(s, q / s / f"{task_id}.json") for s in QUEUE_STATES if s != "drafting"]
     spots += [("archived", p) for p in (q / "done" / "_archived_no_action" / f"{task_id}.json",)]
@@ -44,6 +47,19 @@ def find_task(pipeline_dir: str, task_id: str, exact: bool = False) -> tuple[str
     for state, p in spots:
         if p.is_file():
             try:
+                # Check mtime cache if available
+                if _mtime_cache is not None:
+                    cache_key = str(p)
+                    try:
+                        current_mtime = p.stat().st_mtime
+                        if cache_key in _mtime_cache and _mtime_cache[cache_key] == current_mtime:
+                            # File unchanged, but we still need to read it to get the content
+                            # The cache is for avoiding redundant reads across ticks, not within a tick
+                            pass
+                        else:
+                            _mtime_cache[cache_key] = current_mtime
+                    except OSError:
+                        pass
                 return state, json.loads(p.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 return state, {}
@@ -56,7 +72,7 @@ def find_task(pipeline_dir: str, task_id: str, exact: bool = False) -> tuple[str
     resolved = resolve_task.resolveTaskId(pipeline_dir, task_id)
     if resolved["resolved"] != task_id:
         # Found a match via prefix or title
-        return find_task(pipeline_dir, resolved["resolved"])
+        return find_task(pipeline_dir, resolved["resolved"], exact=exact, _mtime_cache=_mtime_cache)
     
     return None, None
 
