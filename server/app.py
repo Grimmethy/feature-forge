@@ -153,7 +153,9 @@ def create_app(root: Path | None = None) -> Flask:
     @app.get("/api/features")
     def features():
         # Each feature with open work carries its stall colour (server/core/stall.py): one queue index per request, no timer.
-        return jsonify(stall.annotate(store.list_features(froot()), froot()))
+        # ?status=Done answers only the Done features, newest completion first (store.done_features).
+        rows = store.done_features(froot()) if request.args.get("status") == "Done" else store.list_features(froot())
+        return jsonify(stall.annotate(rows, froot()))
 
     @app.post("/api/features")
     def new_feature():
