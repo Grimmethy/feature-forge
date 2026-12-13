@@ -21,7 +21,7 @@
 .card{padding:8px 12px;border-top:1px solid var(--line);cursor:pointer}
 .card:hover{background:rgba(127,127,127,.12)}.card.on{background:rgba(217,164,65,.18)}
 .card .t{display:flex;justify-content:space-between;gap:8px}.card .t span:first-child{font-weight:600}
-.card small{color:var(--muted)}
+.card small{color:var(--muted);overflow-wrap:anywhere}
 .chip{font-size:11px;padding:1px 7px;border-radius:10px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
 .chip.Done{color:var(--ok);border-color:var(--ok)}.chip.Building,.chip.Filed{color:var(--accent);border-color:var(--accent)}
 .bar{height:5px;background:var(--line);border-radius:3px;margin-top:5px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}.bar.red{background:rgba(229,83,75,.35)}.bar.red i{background:#e5534b}.bar.yellow{background:rgba(212,167,44,.35)}.bar.yellow i{background:#d4a72c}.stall{font-size:12px;margin-top:4px;cursor:pointer;text-decoration:underline dotted}.stall.red{color:#e5534b}.stall.green{color:var(--ok);cursor:default;text-decoration:none;display:flex;white-space:nowrap}.stall.green .t{overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1 1 auto}.stall.green .a{flex:none}.stall.yellow{color:#d4a72c}.stallnote{border-left:4px solid #d4a72c;padding:6px 10px;margin:0 0 10px}.stallnote.red{border-color:#e5534b}.stallnote pre{white-space:pre-wrap;font-size:12px;max-height:240px;overflow:auto}
@@ -127,7 +127,7 @@ function renderFilters(){
 }
 function cardHtml(f,rank,drag){const pct=f.total?Math.round(100*f.ticked/f.total):0;
   return `<div class="card ${f.slug===cur?'on':''}" data-s="${esc(f.slug)}"${drag?` draggable="true" data-drag="${rank?'placed':'unplaced'}"`:''}><div class="t"><span>${drag?'<span class="grip" title="Drag to rank">⠿</span>':''}${rank?`<span class="rk" data-rank="${rank}">#${rank}</span>`:''}${esc(f.title)}</span><span class="chip ${f.status}">${f.status}</span></div>
-    <small>${f.ticked}/${f.total} done${f.repo?' · '+esc(f.repo):''}</small><div class="${stallView.barClass(f)}"><i style="width:${pct}%"></i></div>${stallView.lineHtml(f)}</div>`}
+    <small>${f.ticked}/${f.total} done${f.repo?' · '+esc(f.repo):''}${featureOrder.completedLabel(f)?' · '+esc(featureOrder.completedLabel(f)):''}</small><div class="${stallView.barClass(f)}"><i style="width:${pct}%"></i></div>${stallView.lineHtml(f)}</div>`}
 function renderRankSync(){const note=featureOrder.syncNote(order,rankSync),el=$('rankSync');
   el.style.display=note?'':'none';el.innerHTML=note?`<span id="rankSyncNote">${esc(note)}</span><button id="bRankRetry">Retry now</button>`:''}
 // Sort mode shows EVERY feature (the status pills are ignored): the ranked ones in order, a line, then the ones not ranked.
@@ -144,7 +144,8 @@ function renderList(){
   if(sorting)return renderSortList();
   const rankOf=new Map(Object.entries(featureOrder.rankMap(features,order)));
   const rows=features.filter(f=>filter==='All'||(stallView.filterNames().includes(filter)?stallView.matches(filter,f):filter==='Other'?!STATUSES.includes(f.status):f.status===filter));
-  $('list').innerHTML=rows.length?rows.map(f=>cardHtml(f,rankOf.get(f.slug)||0,false)).join('')
+  const shown=filter==='Done'?featureOrder.sortDone(rows):rows;
+  $('list').innerHTML=shown.length?shown.map(f=>cardHtml(f,rankOf.get(f.slug)||0,false)).join('')
     :'<div class="card"><small>No features in this view.</small></div>';
 }
 async function loadLibrary(){let r;try{r=await api('/api/features')}catch(e){

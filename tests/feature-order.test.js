@@ -50,3 +50,19 @@ test('rankMap: Done features get no number and the others are numbered from 1 do
   assert.deepStrictEqual(rankMap(rows, []), {});
   assert.deepStrictEqual(rankMap(null, null), {});
 });
+
+test('sortDone: Done features only, newest completion first, ties and missing times keep the given order', () => {
+  const { sortDone } = require('../web/feature-order.js');
+  const rows = [{ slug: 'a', status: 'Done', completed: 100 }, { slug: 'x', status: 'Building', completed: 999 }, { slug: 'b', status: 'Done', completed: 300 },
+    { slug: 'c', status: 'Done', completed: 300 }, { slug: 'd', status: 'Done' }];
+  assert.deepStrictEqual(sortDone(rows).map(f => f.slug), ['b', 'c', 'a', 'd']);
+  assert.deepStrictEqual(sortDone(null), []);
+});
+
+test('completedLabel: a Done feature shows its UTC date as plain wrapping text, any other feature shows nothing', () => {
+  const { completedLabel } = require('../web/feature-order.js');
+  assert.strictEqual(completedLabel({ status: 'Done', completed: Date.UTC(2026, 11, 13, 1) / 1000 }), 'Completed 2026-12-13');
+  assert.strictEqual(completedLabel({ status: 'Building', completed: 1 }), '');
+  assert.strictEqual(completedLabel({ status: 'Done' }), '');
+  assert.strictEqual(completedLabel(null), '');
+});

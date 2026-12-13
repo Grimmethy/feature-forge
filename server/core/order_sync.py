@@ -41,9 +41,12 @@ def reconcile(root: Path | None, before: dict[str, str], push=None) -> dict:
         if now is None:
             continue
         if now == "Done":
+            if before[slug] != "Done":
+                store.record_completed(root, slug)      # the moment it turned Done
             if store.remove_from_order(root, slug):
                 removed.append(slug)
         elif before[slug] == "Done":
+            store.clear_completed(root, slug)           # re-opened: the next completion is stamped afresh
             if store.append_to_order(root, slug):
                 added.append(slug)
     pushed = bool(removed or added)

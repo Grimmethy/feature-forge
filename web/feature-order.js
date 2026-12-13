@@ -41,7 +41,20 @@
     return 'Rank not synced' + (rankSync && rankSync.error ? ': ' + rankSync.error : '');
   }
 
-  const api = { splitPlaced, rankMap, orderAfterDrop, syncNote };
+  // The Done features, newest completion first (`completed` is an epoch in seconds, sent by the server). Ties and a missing time keep the given order.
+  function sortDone(features) {
+    const done = (features || []).filter(f => f.status === 'Done').map((f, i) => ({ f, i }));
+    done.sort((a, b) => ((Number(b.f.completed) || 0) - (Number(a.f.completed) || 0)) || a.i - b.i);
+    return done.map(x => x.f);
+  }
+
+  // 'Completed 2026-12-13' for a Done feature (UTC date), '' for any other or one with no time. Plain text that wraps in a narrow column.
+  function completedLabel(f) {
+    if (!f || f.status !== 'Done' || !(Number(f.completed) > 0)) return '';
+    return 'Completed ' + new Date(Number(f.completed) * 1000).toISOString().slice(0, 10);
+  }
+
+  const api = { splitPlaced, rankMap, orderAfterDrop, syncNote, sortDone, completedLabel };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.featureOrder = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -105,6 +105,52 @@ def append_to_order(root: Path | None, slug: str) -> bool:
     return True
 
 
+COMPLETED_FILE = ".completed-at"
+
+
+def completed_at(root: Path | None, slug: str) -> float | None:
+    """The epoch time the feature turned Done, as stored by order_sync when it saw the change; None when none was stored (a feature that was
+    already Done before this was kept, or one that is not Done)."""
+    try:
+        return float((_root(root) / slug / COMPLETED_FILE).read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+
+
+def record_completed(root: Path | None, slug: str, when: float | None = None) -> None:
+    """Store the time `slug` turned Done (now unless given), atomically in features/<slug>/.completed-at. A dotfile, so it never counts as an
+    entry document and never moves the entry's 'updated' time."""
+    d = _root(root) / slug
+    if not d.is_dir():
+        return
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".completed-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(repr(float(time.time() if when is None else when)))
+        os.replace(tmp, d / COMPLETED_FILE)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def clear_completed(root: Path | None, slug: str) -> bool:
+    """Forget the stored completion time (the feature got new work, so it is not Done any more). True when one was stored."""
+    try:
+        (_root(root) / slug / COMPLETED_FILE).unlink()
+        return True
+    except OSError:
+        return False
+
+
+def done_features(root: Path | None = None) -> list[dict]:
+    """Every Done feature, newest completion first (ties by slug). Read only."""
+    rows = [r for r in list_features(root) if r["status"] == "Done"]
+    return sorted(rows, key=lambda r: (-r["completed"], r["slug"]))
+
+
 def slugify(text: str) -> str:
     s = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
     return s or "feature"
@@ -422,9 +468,14 @@ def list_features(root: Path | None = None) -> list[dict]:
         title, repo = _request_info(d.name, root)
         done, total = progress(items)
         updated = max((f.stat().st_mtime for f in d.glob("*.md")), default=d.stat().st_mtime)
-        rows[d.name] = {"slug": d.name, "title": title, "status": derive_status(items), "ticked": done,
+        status = derive_status(items)
+        rows[d.name] = {"slug": d.name, "title": title, "status": status, "ticked": done,
                         "total": total, "repo": repo, "updated": updated,
                         "tags": _request_tags(d.name, root)}
+        if status == "Done":
+            # When it turned Done: the time order_sync stored; for a feature that was already Done, its last update time.
+            stored = completed_at(root, d.name)
+            rows[d.name]["completed"] = stored if stored is not None else updated
     # The saved order first (order.json; slugs it names that are not features are skipped), then every feature it does not name, by name as before.
     listed = [s for s in read_order(root) if s in rows]
     return [rows[s] for s in listed + sorted(s for s in rows if s not in listed)]
