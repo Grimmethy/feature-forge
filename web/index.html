@@ -61,6 +61,9 @@ form.nf textarea{min-height:180px}
 #gin .row2{display:flex;gap:6px;flex-wrap:wrap}
 .repo-opt{padding:6px 0;border-bottom:1px solid var(--line)}.repo-opt small{color:var(--muted);display:block}
 #prop{border-top:1px solid var(--line);padding:8px;display:none;max-height:40%;overflow:auto;font-size:13px}
+.prop-items{max-height:calc(40% - 50px);overflow:auto}
+.prop-apply{position:sticky;bottom:0;background:var(--panel);padding:6px 0;border-top:1px solid var(--line);margin-top:6px;display:flex;gap:6px;align-items:center;justify-content:space-between}
+.prop-apply .count{color:var(--muted);font-size:12px}
 .pop{padding:4px 0;border-bottom:1px solid var(--line)}.pop.bad{color:var(--muted)}
 .pieces{list-style:none;margin:8px 0 0;padding:0}.piece{display:flex;gap:6px;align-items:baseline;padding:2px 0;font-size:13px}.piece.done b{color:var(--ok)}.piece b{font-family:ui-monospace,monospace;min-width:34px;color:var(--muted)}.piece.done .pt{color:var(--muted)}.tag.need{color:var(--accent);border-color:var(--accent)}.tag.merged{color:var(--ok);border-color:var(--ok)}
 .row .acts{margin-left:auto;text-align:right;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;max-width:100%;min-width:0}.warn{color:var(--accent)}.row .acts button{margin-left:4px}.row .acts small{display:block}.tag.lock{color:var(--accent);border-color:var(--accent)}
@@ -556,12 +559,14 @@ function showProp(){
     box.innerHTML='<b style="color:var(--accent)">Proposal rejected</b><p>'+esc(PROP.error)+'</p>';}
   else{
   box.setAttribute('data-count', String(PROP.proposal.ops.length));
-  box.innerHTML='<b>Proposed checklist changes</b>'+PROP.proposal.ops.map((op,n)=>{const r=PROP.preview[n]||{};
+  box.innerHTML='<b>Proposed checklist changes</b><div class="prop-items">'+PROP.proposal.ops.map((op,n)=>{const r=PROP.preview[n]||{};
     return `<label class="pop ${r.ok?'':'bad'}" data-op="${n}" data-op-id="${esc(op.op)}"><input type="checkbox" ${r.ok?'checked':'disabled'}> ${esc(r.summary||op.op)}${r.ok?'':' (refused)'}</label>`}).join('')
-    +'<div class="row2" style="margin-top:6px"><button id="gapply" class="primary">Apply selected</button>'
+    +'</div><div class="row2 prop-apply"><span class="count" id="applyCount">Apply 0 of '+PROP.proposal.ops.length+'</span><button id="gapply" class="primary">Apply selected</button>'
     +(PROP.preview.some(r=>r&&r.needsNumbering)?'<button id="gnumber">Number items</button>':'')+'</div>';
   $('gapply').onclick=applyProp;
+  box.querySelectorAll('.prop-items input[type="checkbox"]').forEach(i=>{i.onchange=updateApplyCount});updateApplyCount();
   const nb=$('gnumber');if(nb)nb.onclick=numberItems}}
+function updateApplyCount(){const rows=[...document.querySelectorAll('#prop .prop-items input[type="checkbox"]')];const k=rows.filter(l=>l.checked).length;const b=$('applyCount');if(b)b.textContent='Apply '+k+' of '+rows.length}
 async function numberItems(){
   try{await post(`/api/features/${G.slug}/checklist/number`,{});
     gadd('sys','Checklist items numbered.');
