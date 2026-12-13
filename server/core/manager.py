@@ -319,8 +319,11 @@ def _pipeline_for(unit_repo: str, feature_repo: str, feature_pipeline: str) -> s
         return feature_pipeline
 
 
-def candidates(root: Path | None = None) -> list[dict]:
-    """Every filed, unticked task with where it stands, oldest filing first: an item's own task and each piece's task (item 'FF-4/4c')."""
+def candidates(root: Path | None = None, _mtime_cache: dict[str, float] | None = None) -> list[dict]:
+    """Every filed, unticked task with where it stands, oldest filing first: an item's own task and each piece's task (item 'FF-4/4c').
+    
+    Accepts an optional mtime cache from drain() to skip re-reading unchanged files within a drain.
+    """
     out = []
     for f in store.list_features(root):
         slug = f["slug"]
@@ -344,7 +347,7 @@ def candidates(root: Path | None = None) -> list[dict]:
             units += [(f"{it['id']}/{p['id']}", dict(p["meta"], premium=it["meta"].get("premium", "")), p.get("repo") or repo) for p in pieces
                       if not p["ticked"] and p["meta"].get("task")]
             for key, meta, unit_repo in units:
-                label, rec = status.find_task(_pipeline_for(unit_repo, repo, pipeline), meta["task"])
+                label, rec = status.find_task(_pipeline_for(unit_repo, repo, pipeline), meta["task"], _mtime_cache=_mtime_cache)
                 out.append({"slug": slug, "item": key, "task": meta["task"], "label": label, "record": rec, "meta": meta,
                             "filed": status._filed_at(meta, rec or {})})
     return sorted(out, key=lambda c: (c["filed"] is None, c["filed"] or datetime.max.replace(tzinfo=timezone.utc)))
@@ -357,7 +360,7 @@ def _modes_map(env: dict | os._Environ | None = None) -> dict[str, str]:
     return {outcome: effective_mode(outcome, env) for outcome in OUTCOMES}
 
 
-def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | None = None, decider=None) -> dict:
+def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | None = None, decider=None, _mtime_cache: dict[str, float] | None = None) -> dict:
     """One decision for one item. Returns {'result': 'idle'|'off'|'handled', ...}.
 
     The global mode (FEATUREFORGE_MANAGER_MODE) gates the whole manager: if it is
@@ -365,6 +368,8 @@ def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | 
     outcome's mode; an outcome resolved to 'off' is skipped without a row, 'dry-run'
     writes a row but takes no action, and 'on' acts as before. The row's 'mode' key
     holds the effective mode, never the raw global mode.
+    
+    Accepts an optional mtime cache from drain() to skip re-reading unchanged files within a drain.
     """
     now = now or datetime.now(timezone.utc)
     global_m = run_mode or mode()
@@ -382,7 +387,7 @@ def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | 
         return index["index"]
 
     deadline = deadline_minutes(root)
-    cands = candidates(root)
+    cands = candidates(root, _mtime_cache=_mtime_cache)
     for c in cands:
         age = (now - c["filed"]).total_seconds() / 60 if c["filed"] else None
         archived = c["label"] == "archived"
@@ -436,20 +441,37 @@ DRAIN_MAX = 50
 def drain(root: Path | None = None, max_ticks: int = DRAIN_MAX, now: datetime | None = None, run_mode: str | None = None) -> dict:
     """Tick until nothing is left to decide, at most max_ticks times. One wake-up of the trigger runs this once: every filed item that needs a decision gets
     one, and the 24 hour dedup of tick() is what makes it end (an item decided in this drain is not decided again). No sleep and no timer: it returns as
-    soon as a tick is idle or off. -> {'result': 'drained', 'ticks', 'handled', 'outcomes': {outcome: count}, 'stopped': 'idle' | 'off' | 'max'}"""
+    soon as a tick is idle or off. -> {'result': 'drained', 'ticks', 'handled', 'outcomes': {outcome: count}, 'stopped': 'idle' | 'off' | 'max'}
+    
+    Maintains an mtime cache within the drain to avoid re-reading unchanged files across ticks.
+    """
     limit = max(1, int(max_ticks))
     outcomes: dict[str, int] = {}
     handled = 0
     stopped = "max"
     ticks = 0
+    _mtime_cache: dict[str, float] = {}
+    watched = watch_paths(root)
+    # Initialize cache with current mtimes
+    for p in watched:
+        try:
+            _mtime_cache[p] = Path(p).stat().st_mtime
+        except OSError:
+            pass
     for _ in range(limit):
         ticks += 1
-        r = tick(root, now, run_mode)
+        r = tick(root, now, run_mode, _mtime_cache=_mtime_cache)
         if r.get("result") != "handled":
             stopped = "off" if r.get("result") == "off" else "idle"
             break
         handled += 1
         outcomes[r.get("outcome")] = outcomes.get(r.get("outcome"), 0) + 1
+        # Refresh cache after tick (files may have been modified by the tick)
+        for p in watched:
+            try:
+                _mtime_cache[p] = Path(p).stat().st_mtime
+            except OSError:
+                continue
     return {"result": "drained", "ticks": ticks, "handled": handled, "outcomes": outcomes, "stopped": stopped}
 
 
@@ -457,9 +479,14 @@ QUEUES = ("adhoc", "pending", "blocked", "needs-clarification", "done")
 
 
 def watch_paths(root: Path | None = None) -> list[str]:
-    """Files and folders the manager reads: each checklist.md, the queue folders of each filed target repo, the disabled marker. Pure read."""
+    """Files the manager reads: each checklist.md, the specific task files in each filed repo's queues, the disabled marker. Pure read.
+    
+    Returns specific task file paths (not whole queue folders) so the trigger
+    only wakes the drain when a filed task actually changes, and so the drain
+    can cache parsed content by mtime across ticks.
+    """
     r = _root(root)
-    paths = {str(r / ".manager-disabled")}
+    paths: set[str] = {str(r / ".manager-disabled")}
     for f in store.list_features(root):
         slug = f["slug"]
         paths.add(str(r / slug / "checklist.md"))
@@ -467,10 +494,17 @@ def watch_paths(root: Path | None = None) -> list[str]:
             repo = grill.target_repo(slug, root)["name"]
             if not repo:
                 continue
-            pipeline = Path(filing.project_for(repo)["pipelineDir"])
+            project = filing.project_for(repo)
+            pipeline = Path(project["pipelineDir"])
         except (store.StoreError, filing.FilingError):
             continue
-        paths.update(str(pipeline / "queue" / q) for q in QUEUES)
+        for q in QUEUES:
+            queue_dir = pipeline / "queue" / q
+            if not queue_dir.is_dir():
+                continue
+            for task_file in queue_dir.iterdir():
+                if task_file.is_file():
+                    paths.add(str(task_file))
     return sorted(paths)
 
 

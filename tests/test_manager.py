@@ -388,8 +388,11 @@ class WatchAndDueTests(Base):
     def test_watch_paths_lists_checklists_queues_and_marker(self):
         paths = manager.watch_paths(self.root)
         self.assertIn(str(self.root / self.slug / "checklist.md"), paths)
+        # watch_paths() now returns specific task files, not whole queue folders
+        # Verify it does NOT contain whole queue folders
         for q in ("adhoc", "pending", "blocked", "needs-clarification", "done"):
-            self.assertIn(str(self.pipe / "queue" / q), paths)
+            self.assertNotIn(str(self.pipe / "queue" / q), paths,
+                           f"Should not return whole queue folder: {q}")
         self.assertIn(str(self.root / ".manager-disabled"), paths)
         self.assertEqual(paths, sorted(set(paths)))
 
