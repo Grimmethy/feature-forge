@@ -85,6 +85,26 @@ def write_order(root: Path | None, slugs) -> None:
         raise
 
 
+def remove_from_order(root: Path | None, slug: str) -> bool:
+    """Take `slug` out of the saved order (a Done feature gives up its slot, so every feature below it moves up one). Saved atomically through
+    write_order. Returns True when the slug was there and is now gone; False, with nothing written, when it was not in the order."""
+    order = read_order(root)
+    if slug not in order:
+        return False
+    write_order(root, [s for s in order if s != slug])
+    return True
+
+
+def append_to_order(root: Path | None, slug: str) -> bool:
+    """Put `slug` at the bottom of the saved order (a Done feature that got new work re-enters like a new feature). Only when an order was saved:
+    with no order.json the list stays in by-name order. Never a duplicate. Returns True when the slug was added."""
+    order = read_order(root)
+    if not order or slug in order:
+        return False
+    write_order(root, order + [slug])
+    return True
+
+
 def slugify(text: str) -> str:
     s = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
     return s or "feature"
@@ -486,8 +506,9 @@ def placed_ranks(root: Path | None = None) -> dict[str, int]:
 
 
 def feature_ranks(root: Path | None = None) -> dict[str, int]:
-    """{slug: rank} for every feature that is not Done, 1 = top, in list_features order. A Done feature keeps its place in order.json but has no
-    rank, so the ranks of the features after it close up."""
+    """{slug: rank} for every feature that is not Done, 1 = top, in list_features order, numbered from 1. A Done feature has no rank, so the ranks
+    of the features after it close up. (Since 2026-12-13 a Done feature also leaves order.json when it turns Done, see order_sync.py; a Done slug
+    still named there is skipped here and by placed_ranks.)"""
     ranks: dict[str, int] = {}
     for row in list_features(root):
         if row["status"] != "Done":
