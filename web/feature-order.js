@@ -11,6 +11,15 @@
     return { placed, unplaced: (features || []).filter(f => !seen.has(f.slug)) };
   }
 
+  // The rank number each feature shows: { slug: n } for the PLACED features that are not Done, numbered from 1 down the saved order, so the top
+  // non-Done feature is #1 and a Done feature (even one still named in `order`) has no entry and shows no number.
+  function rankMap(features, order) {
+    const out = {};
+    let n = 0;
+    splitPlaced(features, order).placed.forEach(f => { if (f.status !== 'Done') out[f.slug] = ++n; });
+    return out;
+  }
+
   // The new saved order after `slug` is dropped. target = { before: slug } (insert above that placed row), { end: true } (the bottom of the ranked part)
   // or { unrank: true } (take it out of the order). Returns null when nothing changes or the drop makes no sense.
   function orderAfterDrop(order, slug, target) {
@@ -32,7 +41,7 @@
     return 'Rank not synced' + (rankSync && rankSync.error ? ': ' + rankSync.error : '');
   }
 
-  const api = { splitPlaced, orderAfterDrop, syncNote };
+  const api = { splitPlaced, rankMap, orderAfterDrop, syncNote };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.featureOrder = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -16,10 +16,10 @@ import sys
 from pathlib import Path
 
 import markdown as md
-from flask import Flask, Response, abort, jsonify, request, send_from_directory, stream_with_context
+from flask import Flask, Response, abort, g, jsonify, request, send_from_directory, stream_with_context
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import adopt_cases, checklist, checklist_deps, checkoff, failure_states, filing, grill, grill_rounds, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, rank_push, refile, repo_create, search_utils, stall, startup_sync, status, store, views  # noqa: E402
+from server.core import adopt_cases, checklist, checklist_deps, checkoff, failure_states, filing, grill, grill_rounds, order_sync, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, rank_push, refile, repo_create, search_utils, stall, startup_sync, status, store, views  # noqa: E402
 from server.core.grill_rounds import GrillRoundError
 
 HREF_RE = re.compile(r'href="(?![a-z][a-z0-9+.-]*:|/|#)([^"#]+\.md)"', re.I)
@@ -64,6 +64,31 @@ def create_app(root: Path | None = None) -> Flask:
 
     def froot() -> Path | None:
         return app.config["FEATURE_ROOT"]
+
+    # A Done feature leaves features/order.json and a Done feature with new work re-enters at the bottom (server/core/order_sync.py). Done is derived
+    # from the checklist, and ticks change in many routes (sync, mark-done, items, apply, refile ...), so every write request that can change a
+    # checklist is wrapped: status before, status after, fix the order and push ranks only when something moved. The reorder routes are left alone
+    # (the owner placing a feature is not a status change). A failure here is logged and never changes the answer of the request.
+    @app.before_request
+    def _order_before():
+        g.order_before = None
+        path = request.path
+        if (request.method in ("POST", "PUT", "DELETE") and path.startswith(("/api/features", "/api/sync-all")) and not path.startswith("/api/features/order")
+                and not path.endswith(("/message", "/begin"))):
+            try:
+                g.order_before = order_sync.snapshot(froot(), (request.view_args or {}).get("slug"))
+            except Exception:  # noqa: BLE001 - the request itself still runs
+                app.logger.exception("order_sync snapshot failed")
+
+    @app.after_request
+    def _order_after(resp):
+        before = getattr(g, "order_before", None)
+        if before is not None and resp.status_code < 400:
+            try:
+                order_sync.reconcile(froot(), before)
+            except Exception:  # noqa: BLE001 - recorded in the log; the next reorder push or the cleanup script redoes it
+                app.logger.exception("order_sync reconcile failed")
+        return resp
 
     @app.errorhandler(store.StoreError)
     def store_error(e: store.StoreError):
@@ -674,7 +699,10 @@ app = create_app()
 
 def _run_startup_sync():
     """Tick every feature's merged items once at server start so nothing stays stale. Raises on failure: startup_sync.start records and logs it."""
-    status.sync_all(app.config.get("FEATURE_ROOT"))
+    root = app.config.get("FEATURE_ROOT")
+    before = order_sync.snapshot(root)
+    status.sync_all(root)
+    order_sync.reconcile(root, before)      # a feature the sync just turned Done leaves the order
 
 
 if __name__ == "__main__":

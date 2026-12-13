@@ -132,7 +132,8 @@ function renderRankSync(){const note=featureOrder.syncNote(order,rankSync),el=$(
   el.style.display=note?'':'none';el.innerHTML=note?`<span id="rankSyncNote">${esc(note)}</span><button id="bRankRetry">Retry now</button>`:''}
 // Sort mode shows EVERY feature (the status pills are ignored): the ranked ones in order, a line, then the ones not ranked.
 function renderSortList(){const s=featureOrder.splitPlaced(features,order);
-  $('list').innerHTML=s.placed.map((f,i)=>cardHtml(f,i+1,true)).join('')
+  const rk=featureOrder.rankMap(features,order);
+  $('list').innerHTML=s.placed.map(f=>cardHtml(f,rk[f.slug]||0,true)).join('')
     +`<div class="sortline" id="sortLine" data-drop="end">${s.placed.length?'':'No feature is ranked yet. '}Drag a feature above this line to rank it &middot; below it to unrank</div>`
     +s.unplaced.map(f=>cardHtml(f,0,true)).join('')}
 async function saveOrder(next){const before=order;order=next;renderSortList();
@@ -141,7 +142,7 @@ async function saveOrder(next){const before=order;order=next;renderSortList();
   renderList();renderRankSync()}
 function renderList(){
   if(sorting)return renderSortList();
-  const rankOf=new Map(order.map((s,i)=>[s,i+1]));
+  const rankOf=new Map(Object.entries(featureOrder.rankMap(features,order)));
   const rows=features.filter(f=>filter==='All'||(stallView.filterNames().includes(filter)?stallView.matches(filter,f):filter==='Other'?!STATUSES.includes(f.status):f.status===filter));
   $('list').innerHTML=rows.length?rows.map(f=>cardHtml(f,rankOf.get(f.slug)||0,false)).join('')
     :'<div class="card"><small>No features in this view.</small></div>';

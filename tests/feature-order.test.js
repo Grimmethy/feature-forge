@@ -41,3 +41,12 @@ test('syncNote: nothing with no order or a good push; a note with the reason oth
   assert.strictEqual(syncNote(['a'], { synced: false, error: 'connection refused' }), 'Rank not synced: connection refused');
   assert.strictEqual(syncNote(['a'], null), 'Rank not synced');
 });
+
+test('rankMap: Done features get no number and the others are numbered from 1 down the saved order', () => {
+  const { rankMap } = require('../web/feature-order.js');
+  const rows = [{ slug: 'a', status: 'Done' }, { slug: 'b', status: 'Building' }, { slug: 'c', status: 'Done' }, { slug: 'd', status: 'Planned' }, { slug: 'e', status: 'Planned' }];
+  assert.deepStrictEqual(rankMap(rows, ['a', 'b', 'c', 'd']), { b: 1, d: 2 });
+  assert.deepStrictEqual(rankMap(rows, ['d', 'ghost', 'a', 'b']), { d: 1, b: 2 });
+  assert.deepStrictEqual(rankMap(rows, []), {});
+  assert.deepStrictEqual(rankMap(null, null), {});
+});
