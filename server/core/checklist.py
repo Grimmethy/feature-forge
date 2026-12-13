@@ -335,8 +335,15 @@ def _find(entries: list[dict], item_id) -> dict:
 
 
 def _do_add(entries, op):
-    if "id" in op or "piece" in op:
-        raise ChecklistError(f"to add a piece to {op.get('id')} use change with pieces")
+    if "id" in op:
+        raise ChecklistError("add ops must not carry an id; FF assigns the next id")
+    if "pieces" in op and op["pieces"]:
+        raise ChecklistError("add ops must not carry pieces; create the item with an add op, then send a change op for it with pieces")
+    if "piece" in op:
+        raise ChecklistError("add ops must not carry a 'piece' key; use 'pieces' (a list)")
+    # Strip empty pieces list so _new_item/_piece_lines doesn't reject it.
+    if "pieces" in op and not op["pieces"]:
+        op = {k: v for k, v in op.items() if k != "pieces"}
     entries.append(_new_item(entries, op))
     return f"add {entries[-1]['id']}: {entries[-1]['title']}"
 

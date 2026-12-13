@@ -138,19 +138,47 @@ class AddOpRefusalAndUnknownKeyTests(unittest.TestCase):
         before = len(checklist.items(checklist.parse(ADD_FIXTURE)))
         entries, results = self.run_ops({"op": "add", "id": "FF-2", "piece": "3c", "title": "New piece"})
         self.assertEqual(results[0]["ok"], False)
-        self.assertIn("to add a piece to", results[0]["summary"])
+        self.assertIn("must not carry an id", results[0]["summary"])
         self.assertEqual(len(checklist.items(entries)), before)
 
+    def test_add_with_id_only_is_refused(self):
+        """Add op with id should be refused with a clear message."""
+        _, results = self.run_ops({"op": "add", "id": "FF-2", "title": "New item", "body": "Failure states: none (test)"})
+        self.assertEqual(results[0]["ok"], False)
+        self.assertIn("must not carry an id", results[0]["summary"])
+        self.assertNotIn("use change with pieces", results[0]["summary"])
+
+    def test_add_with_pieces_is_refused(self):
+        """Add op with non-empty pieces should be refused with a clear message."""
+        _, results = self.run_ops({"op": "add", "title": "New item", "body": "Failure states: none (test)", "pieces": [{"title": "task 1"}]})
+        self.assertEqual(results[0]["ok"], False)
+        self.assertIn("must not carry pieces", results[0]["summary"])
+        self.assertNotIn("use change with pieces", results[0]["summary"])
+
+    def test_add_with_empty_pieces_is_accepted(self):
+        """Add op with empty pieces list should be accepted."""
+        entries, results = self.run_ops({"op": "add", "title": "New item", "body": "Failure states: none (test)", "pieces": []})
+        self.assertTrue(results[0]["ok"])
+        self.assertEqual(len(checklist.items(entries)), len(checklist.items(checklist.parse(ADD_FIXTURE))) + 1)
+
+    def test_add_with_piece_singular_is_refused(self):
+        """Add op with 'piece' (singular) should be refused with a clear message."""
+        _, results = self.run_ops({"op": "add", "title": "New item", "body": "Failure states: none (test)", "piece": "3c"})
+        self.assertEqual(results[0]["ok"], False)
+        self.assertIn("'piece' key", results[0]["summary"])
+        self.assertIn("'pieces'", results[0]["summary"])
+
     def test_unknown_key_is_named_in_summary_and_leaves_ok_unchanged(self):
-        _, plain = self.run_ops({"op": "add", "title": "Plain", "body": "Body."})
-        _, results = self.run_ops({"op": "add", "title": "Plain", "body": "Body.", "bogus": 1})
+        _, plain = self.run_ops({"op": "add", "title": "Plain", "body": "Body.\nFailure states: none (test)"})
+        _, results = self.run_ops({"op": "add", "title": "Plain", "body": "Body.\nFailure states: none (test)", "bogus": 1})
         self.assertEqual(results[0]["ok"], plain[0]["ok"])
+        self.assertTrue(plain[0]["ok"])
         self.assertTrue(results[0]["ok"])
         self.assertIn("bogus", results[0]["summary"])
 
     def test_plain_add_creates_exactly_one_new_item(self):
         before = len(checklist.items(checklist.parse(ADD_FIXTURE)))
-        entries, results = self.run_ops({"op": "add", "title": "Plain", "body": "Body."})
+        entries, results = self.run_ops({"op": "add", "title": "Plain", "body": "Body.\nFailure states: none (test)"})
         self.assertTrue(results[0]["ok"])
         self.assertEqual(len(checklist.items(entries)), before + 1)
 
