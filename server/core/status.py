@@ -348,6 +348,26 @@ def _archive_rule(decisions: dict, git_cache: dict, slug: str, item_id: str, rec
     return result
 
 
+def chain_steps(task_id: str, rec: dict, pipeline_dir: str) -> list[dict]:
+    """The earlier steps of a task that was cut into a chain (agent-manager split-chain.js), first step first: [{'id', 'title', 'state'}].
+    A step is a task this one depends on, directly or through another step, that was cut out of it (promptContext.decomposedFrom).
+    An ordinary dependency is not a step."""
+    steps: list[dict] = []
+    seen = {task_id}
+    todo = list((rec or {}).get("dependsOn") or [])
+    while todo:
+        dep = str(todo.pop(0))
+        if dep in seen:
+            continue
+        seen.add(dep)
+        state, step = find_task(pipeline_dir, dep, exact=True)
+        if step is None or (step.get("promptContext") or {}).get("decomposedFrom") != task_id:
+            continue
+        steps.insert(0, {"id": dep, "title": str(step.get("title") or dep), "state": _classify(state, step, pipeline_dir)[0]})
+        todo = list(step.get("dependsOn") or []) + todo
+    return steps
+
+
 def sync(slug: str, root: Path | None = None, dry_run: bool = False, replaced_index: dict | None = None) -> dict:
     """Tick finished items and pieces and report every filed task's state:
     {'ticked': [keys], 'states': {key: {'state', 'status', 'reason'}}, 'ticked_by_reason': {category: count}}.
@@ -407,6 +427,9 @@ def sync(slug: str, root: Path | None = None, dry_run: bool = False, replaced_in
             category = REPLACED if rule["stamp"] is not None else "undecided"
             label, reason, tick_stamp = rule["label"], rule["reason"], rule["stamp"]
         out["states"][key] = {"state": label, "status": status, "reason": reason}
+        steps = chain_steps(str((rec or {}).get("id") or meta["task"]), rec or {}, project["pipelineDir"])
+        if steps:
+            out["states"][key]["chain"] = steps
         if rule is not None:
             out["states"][key]["rule"] = rule["rule"]
         if repl is not None:

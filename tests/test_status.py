@@ -61,6 +61,13 @@ class SyncTests(Base):
         self.assertTrue(it["ticked"])
         self.assertEqual((it["meta"]["merged"], it["meta"]["took"]), ("2026-11-14T05:37:30Z", "98"))
 
+    def test_a_task_cut_into_a_chain_reports_its_earlier_steps(self):
+        self.put("done", "s1", {"title": "Step one", "status": "done", "mergedAt": "2026-11-14T05:00:00+00:00", "promptContext": {"decomposedFrom": "t-review"}})
+        self.put("review", "t-review", {"status": "review", "dependsOn": ["s1"]})
+        states = status.sync(self.slug, self.root, dry_run=True)["states"]
+        self.assertEqual(states["FF-3"]["chain"], [{"id": "s1", "title": "Step one", "state": "merged"}])
+        self.assertNotIn("chain", states["FF-2"])
+
     def test_an_old_date_only_filing_falls_back_to_the_records_first_history_time(self):
         status.sync(self.slug, self.root)
         self.assertEqual(self.items()["FF-7"]["meta"]["took"], "60")
