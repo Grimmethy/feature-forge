@@ -11,11 +11,13 @@ const { chromium } = require('playwright-core');
 const base = 'http://127.0.0.1:7499';
 // ---- fake chat plugin on 7498 (same endpoints the real one has) ----
 const log = { calls: [], transcript: [] };
+let holdNext = false; let releaseHeld = null; // holdNext: the next /message waits until releaseHeld(ok) is called; ok=false drops the connection
 const fake = http.createServer((req, res) => {
-  let body = ''; req.on('data', c => body += c); req.on('end', () => {
+  let body = ''; req.on('data', c => body += c); req.on('end', async () => {
     const b = body ? JSON.parse(body) : null; log.calls.push([req.method, req.url, b]);
     if (req.method === 'POST' && req.url === '/api/chat/new') { res.end(JSON.stringify({ id: 'chat-fake-1' })); return; }
     if (req.method === 'POST' && req.url.endsWith('/message')) {
+      if (holdNext) { holdNext = false; const proceed = await new Promise(r => { releaseHeld = r; }); releaseHeld = null; if (!proceed) { res.destroy(); return; } }
       log.transcript.push({ role: 'user', text: b.message });
       const reply = log.transcript.length === 1 ? 'Q1 - which repo? -> alpha' : 'Q2 - tests? -> yes';
       log.transcript.push({ role: 'assistant', text: reply });
@@ -89,4 +91,55 @@ try {
   ok(dialogs === 0, 'no blocking dialogs were raised');
   const unexpected = errs.filter(e => !/status of 400/.test(e));
   ok(unexpected.length === 0 && errs.length <= 1, 'no console or page errors other than the one deliberate 400');
+  // ---- send during a round, queued send, round error (SHARED CONTRACT) ----
+  await page.click('#bGrill'); await page.waitForSelector('#grill', { state: 'visible' });
+  const until = async f => { for (let i = 0; i < 400 && !f(); i++) await page.waitForTimeout(25); if (!f()) throw new Error('timed out waiting for the fake plugin'); };
+  const msgCalls = () => log.calls.filter(c => c[1].endsWith('/message')).length;
+  const gtHas = t => page.evaluate(s => document.querySelector('#gt').innerText.includes(s), t);
+  const gwhyText = async () => ((await page.textContent('#gwhy')) || '').trim();
+  const gtextVal = () => page.$eval('#gtext', e => e.value);
+  const startHeldRound = async () => { holdNext = true; await page.click('#gstart'); await until(() => releaseHeld !== null); };
+  // cases 1 and 2: Send and Ctrl+Enter during a round
+  for (const how of ['click', 'ctrl']) {
+    const text = how === 'click' ? 'urgent reply' : 'ctrl enter reply';
+    const label = how === 'click' ? 'click Send' : 'Ctrl+Enter';
+    await startHeldRound();
+    const before = msgCalls();
+    await page.fill('#gtext', text);
+    if (how === 'click') await page.click('#gsend'); else await page.press('#gtext', 'Control+Enter');
+    await page.waitForTimeout(300);
+    ok(await gtextVal() === text, `${label} during a round keeps #gtext`);
+    ok(await gwhyText() !== '', `${label} during a round shows non-empty #gwhy`);
+    ok(!(await gtHas(text)), `${label} during a round adds no user bubble`);
+    ok(!(await page.$eval('#gsend', b => b.disabled)), `${label} during a round does not disable #gsend`);
+    ok(msgCalls() === before, `${label} during a round sends nothing while the round runs`);
+    releaseHeld(true);
+    await until(() => msgCalls() === before + 1);
+    await page.waitForTimeout(300);
+    ok(msgCalls() === before + 1, `${label} text is sent exactly once when the round ends`);
+  }
+  // case 3: queued message sent exactly once at round end, box cleared
+  await startHeldRound();
+  const beforeQ = msgCalls();
+  await page.fill('#gtext', 'queued once');
+  await page.click('#gsend');
+  await page.waitForTimeout(300);
+  ok(msgCalls() === beforeQ, 'queued message is not sent while the round runs');
+  releaseHeld(true);
+  await until(() => msgCalls() === beforeQ + 1);
+  await page.waitForTimeout(500);
+  ok(msgCalls() === beforeQ + 1, 'queued message is sent exactly once at round end');
+  ok(await gtextVal() === '', 'queued message clears #gtext after it is sent');
+  ok(await gtHas('queued once'), 'queued message appears in #gt once sent');
+  // case 4: round error, nothing auto-sent, text kept
+  await startHeldRound();
+  await page.fill('#gtext', 'keep me');
+  await page.click('#gsend');
+  await page.waitForTimeout(200);
+  const beforeErr = msgCalls();
+  releaseHeld(false);
+  await page.waitForTimeout(500);
+  ok(msgCalls() === beforeErr, 'round error: nothing is auto-sent');
+  ok(await gtextVal() === 'keep me', 'round error keeps #gtext');
+  ok(!(await gtHas('keep me')), 'round error adds no user bubble for the kept text');
 } finally { await browser.close(); fake.close(); }
