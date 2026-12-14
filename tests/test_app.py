@@ -9,8 +9,9 @@ repo_root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(repo_root))
 try:
     from server.app import create_app
+    from server.core import filing
 except ImportError:
-    create_app = None
+    create_app = filing = None
 
 
 @unittest.skipIf(create_app is None, "flask and markdown are not installed")
@@ -19,6 +20,9 @@ class AppTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+        saved = filing._urlopen
+        filing._urlopen = lambda req, timeout=None: (_ for _ in ()).throw(OSError("no dashboard in tests"))
+        self.addCleanup(lambda: setattr(filing, "_urlopen", saved))
         self.client = create_app(self.root).test_client()
 
     def make_alpha(self):
@@ -105,20 +109,20 @@ class AppTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         data = r.get_json()
         self.assertEqual(data["order"], [alpha])
-        self.assertIsInstance(data["feature_ranks"], dict)
-        self.assertEqual(data["feature_ranks"].get(alpha), 1)
+        self.assertIsInstance(data["ranks"], dict)
+        self.assertEqual(data["ranks"].get(alpha), 1)
 
     def test_reorder_duplicate_slug_returns_400(self):
         alpha = self.make_alpha()
         r = self.client.post("/api/features/order", json={"order": [alpha, alpha]})
         self.assertEqual(r.status_code, 400)
-        self.assertIn("duplicate", r.get_json()["message"].lower())
+        self.assertIn("duplicate", r.get_json()["error"].lower())
 
     def test_reorder_unknown_slug_returns_400(self):
         self.make_alpha()
         r = self.client.post("/api/features/order", json={"order": ["nope"]})
         self.assertEqual(r.status_code, 400)
-        self.assertIn("nope", r.get_json()["message"])
+        self.assertIn("nope", r.get_json()["error"])
 
     def test_reorder_missing_order_returns_400(self):
         self.make_alpha()
