@@ -166,46 +166,6 @@ def create_app(root: Path | None = None) -> Flask:
                                    checked_for_duplicates=body.get("checked_for_duplicates"))
         return jsonify({"slug": slug}), 201
 
-    @app.post("/api/features/order")
-    def reorder_features():
-        """Save a new feature order.
-
-        Accepts {"order": [slugs...]}.  Slugs not listed keep their existing
-        relative order and are appended after the listed ones.  The saved list
-        is persisted through ``store.write_order``; the response includes the
-        full persisted list plus ``feature_ranks`` (1-based, Done features
-        omitted).
-        """
-        body = request.get_json(silent=True) or {}
-        if not isinstance(body, dict):
-            return jsonify({"message": "body must be a JSON object"}), 400
-        order = body.get("order")
-        if not isinstance(order, list):
-            return jsonify({"message": "'order' must be a list of slugs"}), 400
-        for item in order:
-            if not isinstance(item, str):
-                return jsonify({"message": "every entry in 'order' must be a string"}), 400
-        # All slugs must be known.
-        known = {f["slug"] for f in store.list_features(froot())}
-        for slug in order:
-            if slug not in known:
-                return jsonify({"message": f"unknown feature: {slug}"}), 400
-        # No duplicates.
-        seen: set[str] = set()
-        for slug in order:
-            if slug in seen:
-                return jsonify({"message": f"duplicate slug: {slug}"}), 400
-            seen.add(slug)
-        # Preserve relative order of unlisted slugs from the saved order.
-        listed = set(order)
-        current = store.read_order(froot())
-        new_order = list(order)
-        for slug in current:
-            if slug not in listed:
-                new_order.append(slug)
-        store.write_order(froot(), new_order)
-        return jsonify({"order": new_order, "feature_ranks": store.feature_ranks(froot())}), 200
-
     @app.get("/api/features/<slug>/tree")
     def tree(slug):
         base = store.feature_dir(slug, froot())
@@ -471,19 +431,24 @@ def create_app(root: Path | None = None) -> Flask:
 
     @app.get("/api/features/order")
     def features_order_get():
-        """The saved order (slugs, top first), each placed feature's rank, and the result of the last push to Agent Manager."""
-        return jsonify({"order": store.read_order(froot()), "ranks": store.placed_ranks(froot()), "rankSync": rank_push.state(froot())})
+        """The saved order (slugs, top first), each placed feature's rank, and the result of the last push to Agent Manager. A saved slug whose feature
+        folder is gone is left out, so a page that posts this list back is never refused for it."""
+        known = {row["slug"] for row in store.list_features(froot())}
+        order = [s for s in store.read_order(froot()) if s in known]
+        return jsonify({"order": order, "ranks": store.placed_ranks(froot()), "rankSync": rank_push.state(froot())})
 
     @app.post("/api/features/order")
     def features_order_post():
         """Save the owner's order: {"order": [slug, ...]}, top priority first. It REPLACES the saved order; a feature left out is unplaced (no rank).
         Refused, with nothing saved: not a list, an entry that is not text, a repeat, or a slug that is not a feature. After a save the ranks are pushed to
         Agent Manager; a push that fails is only recorded (rankSync), it never undoes or blocks the save."""
-        order = (request.get_json(silent=True) or {}).get("order")
+        body = request.get_json(silent=True)
+        order = body.get("order") if isinstance(body, dict) else None
         if not isinstance(order, list) or not all(isinstance(s, str) and s for s in order):
             return jsonify({"error": "order must be a list of feature slugs"}), 400
-        if len(set(order)) != len(order):
-            return jsonify({"error": "order names a feature twice"}), 400
+        twice = next((s for s in order if order.count(s) > 1), None)
+        if twice:
+            return jsonify({"error": f"order names a feature twice: duplicate slug {twice}"}), 400
         known = {row["slug"] for row in store.list_features(froot())}
         unknown = [s for s in order if s not in known]
         if unknown:
