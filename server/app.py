@@ -3,12 +3,14 @@
 Routes: GET / (the single-page UI), GET /api/health, GET|POST /api/features, GET /api/features/<slug>/tree,
 GET|PUT /api/features/<slug>/file?path=, GET /api/features/<slug>/render?path=, GET /api/search?q=, GET /api/features/similar?title=&text=&repo=,
 GET /api/repos, GET /api/repos/unregistered, GET|POST /api/features/<slug>/repo, GET /api/features/<slug>/checklist, POST .../checklist/preview|apply,
-POST /api/features/<slug>/checklist/<id>/file|flag, POST /api/features/<slug>/sync, GET /api/repos/plan?name=, POST /api/repos/create, GET /api/views/board, GET /api/views/repos, GET /api/features/<slug>/graph.svg, POST /api/grill/<slug>/<sid>/proposal, and the grill routes: POST /api/grill/start,
+POST /api/features/<slug>/checklist/<id>/file|flag, POST /api/features/<slug>/sync, POST /api/features/<slug>/prior-art/search, POST /api/feature-search/all-filtered,
+GET /api/feature-search and /api/feature-search/events (server-sent events), GET /api/repos/plan?name=, POST /api/repos/create, GET /api/views/board, GET /api/views/repos, GET /api/features/<slug>/graph.svg, POST /api/grill/<slug>/<sid>/proposal, and the grill routes: POST /api/grill/start,
 GET /api/grill/<slug>/sessions, POST /api/grill/<slug>/<sid>/begin|message (server-sent events), /save and /end.
 No timers and no polling: every response is computed when asked.
 """
 from __future__ import annotations
 
+import json
 import os
 import posixpath
 import re
@@ -19,7 +21,7 @@ import markdown as md
 from flask import Flask, Response, abort, g, jsonify, request, send_from_directory, stream_with_context
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import adopt_cases, checklist, checklist_deps, checkoff, failure_states, filing, grill, grill_rounds, order_sync, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, rank_push, refile, repo_create, search_utils, stall, startup_sync, status, store, views  # noqa: E402
+from server.core import adopt_cases, checklist, checklist_deps, checkoff, failure_states, feature_search_runner, filing, grill, grill_rounds, order_sync, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, rank_push, refile, repo_create, search_utils, stall, startup_sync, status, store, views  # noqa: E402
 from server.core.grill_rounds import GrillRoundError
 
 HREF_RE = re.compile(r'href="(?![a-z][a-z0-9+.-]*:|/|#)([^"#]+\.md)"', re.I)
@@ -298,10 +300,59 @@ def create_app(root: Path | None = None) -> Flask:
                          "failureLint": [] if i["ticked"] or checklist.is_locked(i) else failure_states.lint(checklist.plain_body(i))}
                         for i in checklist.items(entries)])
 
+    runners: dict = {}
+
+    def searches() -> feature_search_runner.Runner:
+        if froot() not in runners:
+            runners[froot()] = feature_search_runner.Runner(froot())
+        return runners[froot()]
+
+    app.extensions["feature_searches"] = searches
+
+    @app.errorhandler(feature_search_runner.SearchRefused)
+    def search_refused(e: feature_search_runner.SearchRefused):
+        return jsonify({"error": str(e)}), e.code
+
     @app.get("/api/features/<slug>/prior-art")
     def get_prior_art(slug):
         """The Prior art panel: search state, use/adapt results with their recorded answers, the first learn/ignore rows."""
-        return jsonify(prior_art_panel.panel(store.feature_dir(slug, froot())))
+        return jsonify({**prior_art_panel.panel(store.feature_dir(slug, froot())), "run": searches().status(slug)})
+
+    @app.post("/api/features/<slug>/prior-art/search")
+    def search_prior_art(slug):
+        """Search now: start the prior-art search for one feature (server/core/feature_search_runner.py)."""
+        store.feature_dir(slug, froot())
+        return jsonify(searches().start(slug)), 202
+
+    @app.post("/api/feature-search/all-filtered")
+    def search_all_filtered():
+        """Search all filtered: {"slugs": [...]} (the features the list shows), searched one after another."""
+        slugs = (request.get_json(silent=True) or {}).get("slugs")
+        if not isinstance(slugs, list) or not slugs or not all(isinstance(s, str) and s for s in slugs):
+            return jsonify({"error": "slugs must be a non-empty list of feature slugs"}), 400
+        for slug in slugs:
+            store.feature_dir(slug, froot())                 # an unknown one refuses the whole request, nothing is started
+        return jsonify(searches().start_all(list(dict.fromkeys(slugs)))), 202
+
+    @app.get("/api/feature-search")
+    def search_state():
+        return jsonify(searches().snapshot())
+
+    @app.get("/api/feature-search/events")
+    def search_events():
+        """The push channel of the searches: one message now, one on every change, the last one with end: true. ?slug= adds that feature."""
+        slug = request.args.get("slug") or None
+        if slug:
+            store.feature_dir(slug, froot())
+        runner = searches()
+
+        def events():
+            version, snap = runner.next_snapshot(slug, -1)
+            yield f"data: {json.dumps(snap)}\n\n"
+            while not snap["end"]:
+                version, snap = runner.next_snapshot(slug, version)
+                yield f"data: {json.dumps(snap)}\n\n"
+        return _sse(events())
 
     @app.post("/api/features/<slug>/prior-art/answer")
     def answer_prior_art(slug):
