@@ -18,6 +18,7 @@ page with its own tick and merge commit). Pieces are ordinary body lines, so the
 """
 from __future__ import annotations
 
+import calendar
 import re
 import time
 from pathlib import Path
@@ -29,7 +30,7 @@ from . import proposal_resolve
 from . import failure_states
 from .checklist_pieces import join_item_body, split_item_body, next_piece_label, _increment_label
 
-META_ORDER = ("task", "premium", "cloud", "deps", "after", "filed", "manual", "merged", "changed", "pipeline")
+META_ORDER = ("task", "premium", "cloud", "deps", "after", "filed", "carried", "manual", "merged", "changed", "pipeline")
 TITLE_CAP = 120
 BODY_CAP = 6000
 OPS = ("add", "change", "split", "remove", "supersede")
@@ -155,6 +156,43 @@ def update_piece(item: dict, piece_id: str, meta: dict | None = None, ticked: bo
         item["body"][n] = f"- [{box}] {piece_id} {label.group(2)}" + (f" <!-- {_meta_text(merged)} -->" if merged else "")
         return True
     return False
+
+
+# A filed task carried by hand is out of every queue folder for a while. Without this mark the manager reads that as lost and files it a second time.
+# The mark expires so a forgotten one can never freeze an item (the same 24 hours as the hub carry hold in agent-manager-hub-tasks).
+CARRY_HOURS = 24
+
+
+def is_carried(meta: dict, now: float | None = None) -> bool:
+    """True while the 'carried' stamp of an item or piece line is under CARRY_HOURS old. An unreadable stamp is not a mark."""
+    try:
+        since = calendar.timegm(time.strptime(str((meta or {}).get("carried") or ""), "%Y-%m-%dT%H:%M:%SZ"))
+    except ValueError:
+        return False
+    return (time.time() if now is None else now) - since < CARRY_HOURS * 3600
+
+
+def set_carried(slug: str, item_id: str, value: bool, root: Path | None = None, piece: str | None = None, now: str | None = None) -> dict:
+    """Mark (or unmark) a filed, open item or piece as carried by hand. Marking refuses an unfiled or ticked one: there is no task to carry."""
+    entries, it = _find_item(slug, item_id, root)
+    piece_id = str(piece or "").strip()
+    target = _piece_of(it, piece_id) if piece_id else it
+    key = item_id + ("/" + piece_id if piece_id else "")
+    if value and target["ticked"]:
+        raise ChecklistError(f"{key} is already done")
+    if value and not target["meta"].get("task"):
+        raise ChecklistError(f"{key} has no filed task to carry")
+    stamp = now or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    if piece_id:
+        update_piece(it, piece_id, {"carried": stamp} if value else None, drop=() if value else ("carried",))
+    else:
+        if value:
+            it["meta"]["carried"] = stamp
+        else:
+            it["meta"].pop("carried", None)
+        it["dirty"] = True
+    store.write_file(slug, "checklist.md", render(entries), root)
+    return dict((_piece_of(it, piece_id) if piece_id else it)["meta"])
 
 
 PIECE_BODY_CAP = 2000

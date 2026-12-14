@@ -128,6 +128,8 @@ def decide(label: str | None, record: dict | None, age_min: float | None, item_m
     """The outcome for one item: {'outcome', 'reason'} (plus 'evidence' and 'click' for the newer outcomes). Pure: no I/O.
     `facts` is gather_facts(); without it the decision is the one of before."""
     f = facts or {}
+    if f.get("carried") and label != "done":
+        return {"outcome": "ok", "reason": "being carried by hand"}
     if label is None:
         if f.get("refiled"):
             return {"outcome": "ask-owner", "reason": "the task vanished again after it was filed again once",
@@ -283,10 +285,11 @@ def _act(outcome: str, slug: str, key: str, reason: str, root: Path | None, now:
         entries = checklist.parse(store.read_file(slug, "checklist.md", root))
         it = next(i for i in checklist.items(entries) if i["id"] == item_id)
         if piece_id:
-            checklist.update_piece(it, piece_id, drop=("task", "filed"))
+            checklist.update_piece(it, piece_id, drop=("task", "filed", "carried"))
         else:
             it["meta"].pop("task", None)
             it["meta"].pop("filed", None)
+            it["meta"].pop("carried", None)
             it["dirty"] = True
         store.write_file(slug, "checklist.md", checklist.render(entries), root)
         r = filing.file_item(slug, item_id, accept_lint=True, root=root, piece=piece_id or None)
@@ -392,6 +395,7 @@ def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | 
         age = (now - c["filed"]).total_seconds() / 60 if c["filed"] else None
         archived = c["label"] == "archived"
         facts = gather_facts(c["slug"], c["item"], c["task"], c["label"], root, replaced() if archived else None)
+        facts["carried"] = checklist.is_carried(c["meta"], now.timestamp())
         d = decider(c["label"], c["record"], age, c["meta"], deadline, facts)
         if d["outcome"] == "ok" or (c["slug"], c["item"], c["task"], d["outcome"]) in seen:
             continue
