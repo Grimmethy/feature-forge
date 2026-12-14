@@ -79,18 +79,50 @@ form.rf select,form.rf input{background:var(--bg);color:var(--text);border:1px s
 .prop-evidence li{list-style:none}.prop-evidence li::before{content:"📎 "}
 .prop-outward{font-size:10px;padding:1px 6px;border-radius:8px;border:1px solid var(--accent);color:var(--accent);background:rgba(217,164,65,.1)}
 .prop-acts{margin-top:4px;text-align:right}.prop-acts button{margin-left:4px;font-size:12px;padding:3px 8px}
+#bMenu,#bBack{display:none}
+/* Phone layout: the list and the detail pane stack (never side by side); the detail slides in over the list. */
+@media (max-width:420px){
+body{flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
+#side{width:100%;min-width:0;flex:1;min-height:0;border-right:0}
+#bMenu{display:inline-block}#side header{flex-wrap:wrap}
+/* the top bar is the menu button, the search box and the filter chips; everything else is behind the menu button */
+#bSort,#bRefresh,#viewsRow,#searchAll{display:none!important}
+#side.menu #bSort,#side.menu #bRefresh{display:inline-block!important}#side.menu #viewsRow{display:flex!important;flex-wrap:wrap}#side.menu #searchAll{display:block!important;padding-top:6px}
+#q{margin:6px 8px 2px;font-size:16px}#filters{padding:4px 8px 6px}
+button,select,input:not([type=checkbox]),#q{min-height:40px}button{min-width:40px}
+#main{position:fixed;inset:0;z-index:20;background:var(--bg);transform:translateX(100%);visibility:hidden;transition:transform .2s,visibility .2s}
+body.detail #main{transform:none;visibility:visible}
+#bBack{display:inline-block}
+#top{flex-wrap:wrap;gap:6px;padding:6px 8px}#top .path{flex:1 1 calc(100% - 100px);white-space:normal;overflow-wrap:anywhere}#file-msg,#critStatus{overflow-wrap:anywhere}
+#body{flex-direction:column}
+#tree{width:100%;flex:none;max-height:30vh;border-right:0;border-bottom:1px solid var(--line)}
+.f{min-height:40px;align-items:center;overflow-wrap:anywhere}
+#view{padding:12px 10px;max-width:100%;overflow-wrap:anywhere;overflow-x:hidden}
+#edit{padding:12px 10px;font-size:16px;min-width:0}
+#view table{display:block;max-width:100%;overflow-x:auto}#view pre{white-space:pre-wrap}#view img,#view svg{max-width:100%;height:auto}
+#view a[data-md]{display:inline-block;min-height:40px;line-height:40px}
+.row .ti{flex:1 1 200px;min-width:0}.row .acts{margin-left:0;justify-content:flex-start;text-align:left;width:100%}
+.markform{margin-left:0}.markform input{min-width:0;flex:1 1 100%}
+.piece{flex-wrap:wrap}.pieces .pbtn{margin-left:0;font-size:13px}
+.board{grid-template-columns:minmax(0,1fr)}
+.stall{min-height:40px}.stall.green{min-height:0}.stall:not(.green){display:flex;align-items:center}
+.pop{display:flex;align-items:center;gap:8px;min-height:40px}
+.hit{min-height:40px}form.nf,form.rf{max-width:100%}form.nf input,form.nf textarea{width:100%;font-size:16px}
+#grill{position:fixed;inset:0;z-index:30;width:100%;min-width:0;border-left:0}#gtext{font-size:16px}#gin .row2 button{flex:1}
+#toast{z-index:40;left:12px;right:12px}.pa-summary{min-height:40px}
+}
 </style></head><body>
 <div id="side">
-  <header><b>Feature Forge</b><button id="bNew" class="primary" title="Describe a new feature">+ New</button><button id="bSort" title="Put features in priority order: drag a feature above the line to rank it" aria-pressed="false">Sort</button><button id="bRefresh" title="Reload the library">Refresh</button></header>
+  <header><button id="bMenu" aria-label="Menu" aria-expanded="false">&#9776;</button><b>Feature Forge</b><button id="bNew" class="primary" title="Describe a new feature">+ New</button><button id="bSort" title="Put features in priority order: drag a feature above the line to rank it" aria-pressed="false">Sort</button><button id="bRefresh" title="Reload the library">Refresh</button></header>
   <div id="rankSync" role="status" style="display:none"></div>
-  <div style="display:flex;gap:6px;padding:6px 12px 0"><button id="bBoard" title="Every item of every feature in three columns">Board</button><button id="bRepos" title="Features grouped by the repo they are built in">By repo</button><button id="bProposals" title="Scouted proposals ranked by value">Proposals</button><button id="bSweep" title="Check off items that are done but were never ticked. Shows a dry run first; nothing changes until you press the tick button.">Check off</button></div>
+  <div id="viewsRow" style="display:flex;gap:6px;padding:6px 12px 0"><button id="bBoard" title="Every item of every feature in three columns">Board</button><button id="bRepos" title="Features grouped by the repo they are built in">By repo</button><button id="bProposals" title="Scouted proposals ranked by value">Proposals</button><button id="bSweep" title="Check off items that are done but were never ticked. Shows a dry run first; nothing changes until you press the tick button.">Check off</button></div>
   <input id="q" placeholder="Search every feature (press Enter)">
   <div id="filters"></div>
   <div id="searchAll"><button id="bSearchAll" title="Run the prior-art search for every feature the list shows, one after another">Search all filtered</button><div id="searchAllLine" role="status"></div></div>
   <div id="list"><div id="feature-list-status" class="card" role="status" aria-live="polite"><small>Loading features...</small></div></div>
 </div>
 <div id="main">
-  <div id="top"><span class="path" id="path">Pick a feature, or create one.</span><span id="file-msg" class="warn" style="display:none;margin-left:8px;font-size:13px"></span>
+  <div id="top"><button id="bBack" title="Back to the feature list">&#8249; List</button><span class="path" id="path">Pick a feature, or create one.</span><span id="file-msg" class="warn" style="display:none;margin-left:8px;font-size:13px"></span>
     <button id="bRepo" style="display:none" title="Which repo is this feature built in?">Choose repo</button><button id="bGrill" class="primary" style="display:none" title="Interview me about this feature">&#128293; Grill</button><button id="bGraph" style="display:none" title="The dependency graph of this feature">Graph</button><button id="bView" class="on" style="display:none">View</button><button id="bEdit" style="display:none">Edit</button><button id="bSave" class="primary" style="display:none">Save</button><button id="bSetCrit" style="display:none" title="Make this feature the critical one">Set critical</button><button id="bClearCrit" style="display:none" title="Clear the critical slot">Clear critical</button><span id="slotBadge" class="tag need" style="display:none">critical</span><span id="critStatus" class="warn" style="font-size:13px"></span></div>
   <div id="body"><div id="tree"></div><div id="view"></div><textarea id="edit" spellcheck="false"></textarea></div>
 </div>
@@ -159,6 +191,13 @@ async function loadLibrary(){let r;try{r=await api('/api/features')}catch(e){
   try{const o=await api('/api/features/order');order=o.order||[];rankSync=o.rankSync||null}catch(e){/* the list still shows; ranks are just not marked */}
   renderFilters();renderList();renderRankSync()}
 
+// Phone layout (max-width 420px, see the style block): these two move between the list and the detail pane. They change nothing on a wide screen.
+const phone=()=>window.matchMedia('(max-width:420px)').matches;
+function showDetail(){closeMenu();document.body.classList.add('detail')}
+function showList(){document.body.classList.remove('detail')}
+function closeMenu(){$('side').classList.remove('menu');$('bMenu').setAttribute('aria-expanded','false')}
+$('bMenu').onclick=()=>{const open=$('side').classList.toggle('menu');$('bMenu').setAttribute('aria-expanded',String(open))};
+$('bBack').onclick=showList;
 function clearMain(){$('view').style.maxWidth='';$('view').style.display='block';$('edit').style.display='none';editing=false}
 function showButtons(on){['bRepo','bGrill','bGraph','bView','bEdit','bSetCrit','bClearCrit'].forEach(b=>$(b).style.display=on?'':'none');$('bSave').style.display='none'}
 let critState=null;
@@ -193,7 +232,7 @@ function actionsHtml(i){const m=i.meta||{};let h='';
   return h+`<button data-grill="${esc(i.id)}" title="Interview me about just this item">Grill</button>`}
 // The Mark done form opens inside the item's row (no browser dialog): a reason is required, a task id or commit is optional.
 function markDoneForm(id,piece){return `<form class="markform" data-markform="${esc(id)}" data-markformpiece="${esc(piece||'')}"><input name="reason" maxlength="120" placeholder="Why is it done? (required)" required><input name="ref" maxlength="200" placeholder="Task id or commit (optional)"><button class="primary" type="submit">Save</button><button type="button" data-markcancel="1">Cancel</button><small class="warn" data-markerr="1"></small></form>`}
-async function runSweep(dryRun){clearMain();showButtons(false);$('tree').style.display='none';cur=null;renderList();$('path').textContent='Check-off sweep';
+async function runSweep(dryRun){showDetail();clearMain();showButtons(false);$('tree').style.display='none';cur=null;renderList();$('path').textContent='Check-off sweep';
   $('view').innerHTML=`<h2>Check-off sweep</h2><p id="sweepBusy" role="status">${dryRun?'Reading every feature (dry run)':'Ticking the clear cases'}... this takes a minute or two.</p>`;
   let r;try{r=await post('/api/features/sweep',{dryRun})}catch(e){r={error:e.message}}
   $('view').innerHTML=checkoffView.sweepHtml(r);
@@ -234,6 +273,7 @@ function checklistHtml(items){
     <span class="acts">${actionsHtml(i)}</span></div>`}).join('');
 }
 async function openFeature(slug,path){
+showDetail();
 refreshCrit(slug);
   cur=slug;renderList();clearMain();showButtons(true);$('tree').style.display='block';refreshRepo().catch(()=>{});
   const tree=await api(`/api/features/${slug}/tree`);
@@ -310,7 +350,7 @@ async function save(){
   catch(e){toast('Save failed: '+e.message)}
 }
 function newForm(){
-  simFeats=[];dupInfo=null;cur=null;curPath=null;renderList();showButtons(false);$('tree').style.display='none';clearMain();$('path').textContent='New feature';
+  showDetail();simFeats=[];dupInfo=null;cur=null;curPath=null;renderList();showButtons(false);$('tree').style.display='none';clearMain();$('path').textContent='New feature';
   $('view').innerHTML=`<form class="nf" id="nf"><h2>New feature</h2><input id="nt" placeholder="Title" required>
     <textarea id="nr" placeholder="What do you want built? Name the repo if you know it (a line 'repo: name' is picked up)."></textarea>
     <div id="similar" hidden></div>
@@ -378,7 +418,7 @@ async function fetchSimilar(){
   box.hidden=false;
 }
 async function runSearch(){
-  const q=$('q').value.trim();if(!q)return;cur=null;renderList();showButtons(false);$('tree').style.display='none';clearMain();$('path').textContent=`Search: ${q}`;
+  const q=$('q').value.trim();if(!q)return;showDetail();cur=null;renderList();showButtons(false);$('tree').style.display='none';clearMain();$('path').textContent=`Search: ${q}`;
   const hits=await api('/api/search?q='+encodeURIComponent(q));
   $('view').innerHTML=hits.length?hits.map(h=>`<div class="hit" data-s="${esc(h.slug)}" data-p="${esc(h.path)}"><b>${esc(h.slug)}/${esc(h.path)}</b><small>${esc(h.snippet)}</small></div>`).join(''):'<p><small>No matches.</small></p>';
 }
@@ -475,7 +515,7 @@ document.addEventListener('submit',async ev=>{const f=ev.target.closest('[data-m
   const fp=f.dataset.markformpiece||'';
   try{await post(`/api/features/${cur}/checklist/${id}/mark-done`,Object.assign({reason:f.reason.value,ref:f.ref.value},fp?{piece:fp}:{}));toast(id+(fp?'/'+fp:'')+' marked done by hand');await loadLibrary();await openFile('checklist.md')}
   catch(e){err.textContent=e.message}});
-$('bSort').onclick=()=>{sorting=!sorting;$('bSort').classList.toggle('on',sorting);$('bSort').setAttribute('aria-pressed',String(sorting));renderList()};
+$('bSort').onclick=()=>{closeMenu();sorting=!sorting;$('bSort').classList.toggle('on',sorting);$('bSort').setAttribute('aria-pressed',String(sorting));renderList()};
 $('rankSync').onclick=async ev=>{if(ev.target.id!=='bRankRetry')return;ev.stopPropagation();
   try{rankSync=(await post('/api/features/order/push',{})).rankSync}catch(e){toast(e.message)}renderRankSync()};
 // Drag and drop in Sort mode. Each drop saves at once (POST /api/features/order); a failed save puts the list back.
@@ -490,10 +530,10 @@ $('list').addEventListener('dragenter',dragOver);$('list').addEventListener('dra
 $('list').addEventListener('dragend',()=>{dragSlug=null;document.querySelectorAll('#list .over,#list .dragging').forEach(e=>e.classList.remove('over','dragging'))});
 $('list').addEventListener('drop',ev=>{if(!sorting||!dragSlug)return;const t=dropTarget(ev);if(!t)return;ev.preventDefault();
   const next=featureOrder.orderAfterDrop(order,dragSlug,t.target);dragSlug=null;if(next)saveOrder(next);else renderList()});
-$('bNew').onclick=newForm;$('bRefresh').onclick=()=>loadLibrary().then(()=>{if(cur&&!editing)openFeature(cur,curPath)}).catch(e=>toast(e.message));
+$('bNew').onclick=newForm;$('bRefresh').onclick=()=>loadLibrary().then(()=>{if(cur&&!editing&&(!phone()||document.body.classList.contains('detail')))openFeature(cur,curPath)}).catch(e=>toast(e.message));
 $('bView').onclick=()=>openFile(curPath).catch(e=>toast(e.message));$('bEdit').onclick=()=>startEdit().catch(e=>toast(e.message));$('bSave').onclick=save;
 /* ---- views: board, by repo, graph (read-only, computed when asked) ---- */
-function plainView(title){cur=null;curPath=null;renderList();showButtons(false);$('tree').style.display='none';clearMain();$('path').textContent=title;$('view').style.maxWidth='none'}
+function plainView(title){showDetail();cur=null;curPath=null;renderList();showButtons(false);$('tree').style.display='none';clearMain();$('path').textContent=title;$('view').style.maxWidth='none'}
 async function showBoard(){plainView('Board');const cols=(await api('/api/views/board')).columns;
   $('view').innerHTML='<div class="board">'+['Not filed','In flight','Done'].filter(n=>cols[n]).map(name=>`<div class="col" data-col="${esc(name)}"><h3>${esc(name)} (${cols[name].length})</h3>`
     +(cols[name].map(c=>`<div class="card bcard" data-s="${esc(c.slug)}"><b>${esc(c.id)}</b> ${esc(c.title)}${c.premium?'<span class="tag">premium</span>':''}${c.cloud?'<span class="tag">cloud</span>':''}${c.took?`<span class="tag">took ${esc(c.took)} min</span>`:''}<small>${esc(c.feature)}${c.repo?' · '+esc(c.repo):''}</small></div>`).join('')||'<small>Nothing here.</small>')+'</div>').join('')+'</div>'}
