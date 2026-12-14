@@ -21,6 +21,7 @@ from pathlib import Path
 from . import checklist, grill, parallel_files, store
 from .piece_repo_lint import lint_piece_repo_mismatch
 from .piece_routing import route_pieces
+from .readiness_checks import _readiness_warnings
 
 AM_CORE = Path(os.environ.get("FEATUREFORGE_AM_CORE", "/media/model-cache/github/agent-manager"))
 AM_URL = os.environ.get("FEATUREFORGE_AM_URL", "http://localhost:7420")
@@ -320,6 +321,9 @@ def _file_pieces(slug, entries, it, item_id, piece_id, accept_lint, root, projec
     )
     if repo_line_warnings:
         warnings.extend(repo_line_warnings)
+    readiness = _readiness_warnings(slug, todo, root)
+    if readiness:
+        warnings.extend(readiness)
     if blocked and not accept_lint:
         raise FilingError(
             "polling language in piece(s) " + ", ".join(sorted(blocked)) + ": "
