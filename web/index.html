@@ -12,6 +12,7 @@
 #filters{display:flex;flex-wrap:wrap;gap:4px;padding:4px 12px 8px}
 #list{overflow:auto;flex:1}
 #rankSync{padding:6px 12px;font-size:12px;color:var(--accent);border-bottom:1px solid var(--line)}#rankSync button{margin-left:6px;font-size:12px;padding:2px 8px}
+#wqNote{padding:6px 12px;font-size:12px;border-bottom:1px solid var(--line)}
 .card .grip{cursor:grab;color:var(--muted);margin-right:6px;user-select:none}.card .rk{color:var(--muted);font-size:11px;margin-right:4px}
 .row.done .ti .tag{display:inline-block;text-decoration:none}
 .chain{text-align:left;margin:4px 0;padding-left:22px;overflow-wrap:anywhere}.pieces .pbtn{font-size:11px;padding:1px 7px;margin-left:6px}.pieces .markform{margin:4px 0 2px 22px}
@@ -114,6 +115,7 @@ body.detail #main{transform:none;visibility:visible}
 </style></head><body>
 <div id="side">
   <header><button id="bMenu" aria-label="Menu" aria-expanded="false">&#9776;</button><b>Feature Forge</b><button id="bNew" class="primary" title="Describe a new feature">+ New</button><button id="bSort" title="Put features in priority order: drag a feature above the line to rank it" aria-pressed="false">Sort</button><button id="bRefresh" title="Reload the library">Refresh</button></header>
+  <div id="wqNote" class="warn" role="status" hidden>Work queue module not loaded — using legacy list.</div>
   <div id="rankSync" role="status" style="display:none"></div>
   <div id="viewsRow" style="display:flex;gap:6px;padding:6px 12px 0"><button id="bBoard" title="Every item of every feature in three columns">Board</button><button id="bRepos" title="Features grouped by the repo they are built in">By repo</button><button id="bProposals" title="Scouted proposals ranked by value">Proposals</button><button id="bSweep" title="Check off items that are done but were never ticked. Shows a dry run first; nothing changes until you press the tick button.">Check off</button></div>
   <input id="q" placeholder="Search every feature (press Enter)">
@@ -143,6 +145,12 @@ body.detail #main{transform:none;visibility:visible}
 <script src="stall-view.js"></script>
 <script src="prior-art-view.js"></script>
 <script src="critical-client.js"></script>
+<!-- The vendored work-queue list module (web/vendor/README.md). index.js throws when a part did not load; window.WorkQueue then stays unset. -->
+<script src="vendor/work-queue/row-model.js"></script>
+<script src="vendor/work-queue/list-renderer.js"></script>
+<script src="vendor/work-queue/list-paging.js"></script>
+<script src="vendor/work-queue/list-view.js"></script>
+<script src="vendor/work-queue/index.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const STATUSES=['Grilling','Planned','Filed','Building','Done'];
@@ -153,6 +161,10 @@ function toast(m){const t=$('toast');t.textContent=m;t.classList.remove('show');
 async function api(url,opt){const r=await fetch(url,opt);const text=await r.text();let j;try{j=JSON.parse(text)}catch{j={}};if(!r.ok){const e=new Error(j.error||r.status);e.status=r.status;e.body=text;e.url=url;throw e};return j}
 const post=(url,body,method)=>api(url,{method:method||'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 
+// Without the work-queue module the page runs on its own list code below, and says so in the sidebar.
+// KEEP until work-queue module is stable
+const workQueue=window.WorkQueue||null;
+if(!workQueue){console.error('work-queue module not loaded (web/vendor/work-queue): using the legacy list');$('wqNote').hidden=false}
 function renderFilters(){
   const counts=featureCounts(features,STATUSES);
   const pills=['All',...STATUSES].concat(counts.Other>0?['Other']:[]).concat(stallView.filterNames());Object.assign(counts,stallView.counts(features));
