@@ -105,6 +105,19 @@ class PageTests(unittest.TestCase):
         self.assertIn("$('rcgo').disabled=false", SCRIPT)                # and usable again after an error
         self.assertIn("(already done)", SCRIPT)
 
+    def test_a_409_for_an_unregistered_repo_names_the_repo_instead_of_the_email_text(self):
+        # The File handler must not hardcode "Already registered" for any 409.
+        # For code 'not-registered' it must call repoCreateBox(j.repo) using the
+        # response body, which renders the steps and a "Create now" button.
+        self.assertNotIn("Already registered. Use a different email.", SCRIPT)
+        self.assertIn("j.code==='not-registered'", SCRIPT)
+        self.assertIn("repoCreateBox(j.repo)", SCRIPT)
+        self.assertIn("does not exist yet", SCRIPT)
+        self.assertIn("Create now", SCRIPT)
+        self.assertIn("rcplan", SCRIPT)
+        self.assertIn("rcgo", SCRIPT)
+        self.assertIn("repoCreateBox", SCRIPT)
+
     def test_sub_pieces_are_drawn_under_each_checklist_row(self):
         for needle in ("piecesHtml", "data-piece", "i.pieceDone", "i.pieceTotal", "pieces</span>", "tag merged", "tag need", "needs: "):
             with self.subTest(needle=needle):
