@@ -49,3 +49,19 @@ test('Proposals list: rows carry their feature slug for the answer, waiting show
   assert.match(v.proposalsHtml([]), /No use or adapt result/);
   assert.ok(!/data-pa-slug/.test(v.answerHtml({ key: 'k', answer: null })));
 });
+
+test('Search now is on the panel in every state, with the run state under it; the batch line counts and names failures', () => {
+  const base = { message: 'm', counts: {}, adopt: [], others: [], othersTotal: 0, failures: [] };
+  for (const state of ['no-search', 'failed', 'error', 'nothing-found', 'done']) {
+    assert.match(v.panelHtml({ ...base, state }), /<button class="primary" data-pa-search="1">Search now<\/button>/);
+  }
+  const html = v.panelHtml({ ...base, state: 'no-search', run: { state: 'running', message: 'Search <running>.' } });
+  assert.match(html, /data-pa-run="running">Search &lt;running&gt;\./);
+  assert.match(v.runHtml({ state: 'failed', message: 'x' }), /class="warn"/);
+  assert.strictEqual(v.runHtml({ state: 'idle', message: '' }), '');
+  assert.strictEqual(v.batchHtml({ total: 0 }), '');
+  const line = v.batchHtml({ total: 3, finished: 1, running: 'b<', queued: 1, failed: [{ slug: 'a', reason: 'r' }] });
+  assert.match(line, /data-pa-batch="running">Searched 1 of 3 · running: b&lt;/);
+  assert.match(line, /1 failed: a/);
+  assert.match(v.batchHtml({ total: 1, finished: 1, running: null, queued: 0, failed: [] }), /data-pa-batch="done"/);
+});

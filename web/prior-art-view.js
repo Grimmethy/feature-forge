@@ -27,9 +27,22 @@
     if (!p || p.state === 'no-search') return '';
     return `<div class="pa-summary ${STATE_CLASS[p.state] || ''}" data-pa-open="1">Prior art: ${esc(p.message)} <small>(open the panel)</small></div>`;
   }
+  // The state of the search run of the open feature, under the "Search now" button (server/core/feature_search_runner.py).
+  function runHtml(run) {
+    if (!run || !run.message) return '';
+    return `<span class="${run.state === 'failed' || run.state === 'refused' ? 'warn' : ''}" data-pa-run="${esc(run.state)}">${esc(run.message)}</span>`;
+  }
+  // The line under the list filters while "Search all filtered" runs, '' when there was no such run.
+  function batchHtml(b) {
+    if (!b || !b.total) return '';
+    const failed = b.failed && b.failed.length ? `<span class="warn"> · ${b.failed.length} failed: ${esc(b.failed.map(f => f.slug).join(', '))}</span>` : '';
+    const now = b.running ? ` · running: ${esc(b.running)}` : '';
+    return `<small data-pa-batch="${b.running || b.queued ? 'running' : 'done'}">Searched ${b.finished} of ${b.total}${now}${failed}</small>`;
+  }
   function panelHtml(p) {
     if (!p) return '<p><small>No prior-art data.</small></p>';
     const parts = [`<h2>Prior art</h2><p class="pa-state ${STATE_CLASS[p.state] || ''}" data-pa-state="${esc(p.state)}">${esc(p.message)}</p>`];
+    parts.push(`<p class="pa-search"><button class="primary" data-pa-search="1">Search now</button> <span id="paRun" role="status">${runHtml(p.run)}</span></p>`);
     if (p.searched) parts.push(`<p><small>searched ${esc(p.searched)} · ${p.queries} queries · ${p.total} results (use ${p.counts.use}, adapt ${p.counts.adapt}, learn ${p.counts.learn}, ignore ${p.counts.ignore})</small></p>`);
     if (p.error) parts.push(`<pre>${esc(p.error)}</pre>`);
     if (p.failures && p.failures.length) parts.push(`<p><small>failed or skipped steps:</small></p><ul>${p.failures.map(f => `<li><small>${esc(f)}</small></li>`).join('')}</ul>`);
@@ -53,7 +66,7 @@
         + `<span class="ti">${link(r)}${meta(r)}<br><small>${esc(r.reason || '')}</small><br><small>feature: <a href="#" class="pa-feature" data-s="${esc(r.slug)}">${esc(r.title || r.slug)}</a> · ${esc(r.question || '')}${r.waiting && !r.answer ? ' · <b>waiting on your answer</b>' : ''}</small></span>`
         + `<span class="acts">${answerHtml(r)}</span></div>`).join('') + '</div>';
   }
-  const api = { panelHtml, summaryHtml, answerHtml, proposalsHtml };
+  const api = { panelHtml, summaryHtml, answerHtml, proposalsHtml, runHtml, batchHtml };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.priorArtView = api;
 })(typeof window !== 'undefined' ? window : globalThis);

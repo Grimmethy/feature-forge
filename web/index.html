@@ -25,7 +25,7 @@
 .chip{font-size:11px;padding:1px 7px;border-radius:10px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
 .chip.Done{color:var(--ok);border-color:var(--ok)}.chip.Building,.chip.Filed{color:var(--accent);border-color:var(--accent)}
 .bar{height:5px;background:var(--line);border-radius:3px;margin-top:5px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}.bar.red{background:rgba(229,83,75,.35)}.bar.red i{background:#e5534b}.bar.yellow{background:rgba(212,167,44,.35)}.bar.yellow i{background:#d4a72c}.stall{font-size:12px;margin-top:4px;cursor:pointer;text-decoration:underline dotted}.stall.red{color:#e5534b}.stall.green{color:var(--ok);cursor:default;text-decoration:none;display:flex;white-space:nowrap}.stall.green .t{overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1 1 auto}.stall.green .a{flex:none}.stall.yellow{color:#d4a72c}.stallnote{border-left:4px solid #d4a72c;padding:6px 10px;margin:0 0 10px}.stallnote.red{border-color:#e5534b}.stallnote pre{white-space:pre-wrap;font-size:12px;max-height:240px;overflow:auto}
-.pa-summary{padding:6px 10px;margin:0 0 10px;border:1px solid var(--line);border-radius:6px;cursor:pointer;font-size:13px}.pa-summary.red,.pa-state.red{color:#e5534b;border-color:#e5534b}.pa-summary.muted,.pa-state.muted{color:var(--muted)}.pa-answer{display:inline-flex;gap:4px;flex-wrap:wrap}.pa-answer input{width:140px}
+.pa-summary{padding:6px 10px;margin:0 0 10px;border:1px solid var(--line);border-radius:6px;cursor:pointer;font-size:13px}.pa-summary.red,.pa-state.red{color:#e5534b;border-color:#e5534b}.pa-summary.muted,.pa-state.muted{color:var(--muted)}.pa-answer{display:inline-flex;gap:4px;flex-wrap:wrap}.pa-answer input{width:140px}.pa-search button,#bSearchAll{min-height:44px;min-width:44px;white-space:nowrap}#searchAll{padding:0 12px 8px;overflow-wrap:anywhere}.pa-search{overflow-wrap:anywhere}#tree .f[data-p="prior-art.md"]{min-height:44px;align-items:center}
 #main{flex:1;display:flex;flex-direction:column;min-width:0}
 #top{display:flex;gap:8px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--panel)}
 #top .path{flex:1;font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -86,6 +86,7 @@ form.rf select,form.rf input{background:var(--bg);color:var(--text);border:1px s
   <div style="display:flex;gap:6px;padding:6px 12px 0"><button id="bBoard" title="Every item of every feature in three columns">Board</button><button id="bRepos" title="Features grouped by the repo they are built in">By repo</button><button id="bProposals" title="Scouted proposals ranked by value">Proposals</button><button id="bSweep" title="Check off items that are done but were never ticked. Shows a dry run first; nothing changes until you press the tick button.">Check off</button></div>
   <input id="q" placeholder="Search every feature (press Enter)">
   <div id="filters"></div>
+  <div id="searchAll"><button id="bSearchAll" title="Run the prior-art search for every feature the list shows, one after another">Search all filtered</button><div id="searchAllLine" role="status"></div></div>
   <div id="list"><div id="feature-list-status" class="card" role="status" aria-live="polite"><small>Loading features...</small></div></div>
 </div>
 <div id="main">
@@ -140,10 +141,12 @@ async function saveOrder(next){const before=order;order=next;renderSortList();
   try{const r=await post('/api/features/order',{order:next});order=r.order;rankSync=r.rankSync;features=r.features;renderFilters()}
   catch(e){order=before;toast('Order not saved: '+e.message)}
   renderList();renderRankSync()}
+const filteredRows=()=>features.filter(f=>filter==='All'||(stallView.filterNames().includes(filter)?stallView.matches(filter,f):filter==='Other'?!STATUSES.includes(f.status):f.status===filter));
 function renderList(){
+  disarmSearchAll();
   if(sorting)return renderSortList();
   const rankOf=new Map(Object.entries(featureOrder.rankMap(features,order)));
-  const rows=features.filter(f=>filter==='All'||(stallView.filterNames().includes(filter)?stallView.matches(filter,f):filter==='Other'?!STATUSES.includes(f.status):f.status===filter));
+  const rows=filteredRows();
   const shown=filter==='Done'?featureOrder.sortDone(rows):rows;
   $('list').innerHTML=shown.length?shown.map(f=>cardHtml(f,rankOf.get(f.slug)||0,false)).join('')
     :'<div class="card"><small>No features in this view.</small></div>';
@@ -226,7 +229,9 @@ async function openFeature(slug,path){
 refreshCrit(slug);
   cur=slug;renderList();clearMain();showButtons(true);$('tree').style.display='block';refreshRepo().catch(()=>{});
   const tree=await api(`/api/features/${slug}/tree`);
-  $('tree').innerHTML=tree.map(t=>`<div class="f" data-p="${esc(t.path)}"><span>${esc(t.path)}</span><small>${t.words}</small></div>`).join('');
+  $('tree').innerHTML=tree.map(t=>`<div class="f" data-p="${esc(t.path)}"><span>${esc(t.path)}</span><small>${t.words}</small></div>`).join('')
+    // the panel (and its "Search now") must be reachable before any search has written prior-art.md
+    +(tree.some(t=>t.path==='prior-art.md')?'':'<div class="f" data-p="prior-art.md"><span>prior-art.md</span><small>not searched</small></div>');
   await openFile(path||(tree.find(t=>t.path==='checklist.md')?'checklist.md':tree[0]&&tree[0].path))
 }
 async function openFile(path){
@@ -237,8 +242,55 @@ async function openFile(path){
     try{const r=await post(`/api/features/${cur}/sync`,{});taskStates=r.states||{};if(r.ticked&&r.ticked.length){toast('Merged: '+r.ticked.join(', '));loadLibrary().catch(()=>{})}}catch(e){taskStates={}}
     $('view').innerHTML=checklistHtml(await api(`/api/features/${cur}/checklist`));$('view').insertAdjacentHTML('beforeend',checklistAddForm());wireChecklistAdd();
     const slugNow=cur;api(`/api/features/${slugNow}/prior-art`).then(p=>{if(cur===slugNow&&curPath==='checklist.md')$('view').insertAdjacentHTML('afterbegin',priorArtView.summaryHtml(p))}).catch(()=>{});return}
-  if(path==='prior-art.md'){$('view').innerHTML=priorArtView.panelHtml(await api(`/api/features/${cur}/prior-art`));return}
+  if(path==='prior-art.md'){const slug=cur,p=await api(`/api/features/${slug}/prior-art`);if(cur!==slug||curPath!==path)return;
+    showPanel(p);if(p.run&&(p.run.state==='running'||p.run.state==='queued'))watchSearches(slug,true);return}
   const r=await api(`/api/features/${cur}/render?path=${encodeURIComponent(path)}`);$('view').innerHTML=r.html;
+}
+// Searches run on the server; their changes are pushed to one event stream. It closes itself on the last message, and is never re-opened on a timer.
+let searchStream=null,searchLive=false,searchAllArmed=false;
+// prior-art.md is a file to edit only once a search has written it
+function showPanel(p){$('bEdit').style.display=p.state==='no-search'?'none':'';$('view').innerHTML=priorArtView.panelHtml(p)}
+// live: the page shows this feature as queued or running, so a first message that says it ended reloads the panel.
+function watchSearches(slug,live){
+  if(searchStream)searchStream.close();
+  searchLive=!!live;
+  const es=new EventSource('/api/feature-search/events'+(slug?'?slug='+encodeURIComponent(slug):''));searchStream=es;
+  es.onmessage=ev=>{if(es!==searchStream)return;const m=JSON.parse(ev.data);if(m.end){es.close();searchStream=null}showSearch(m)};
+  es.onerror=()=>{es.close();if(es!==searchStream)return;searchStream=null;
+    const el=$('paRun')||$('searchAllLine');el.innerHTML='<span class="warn">Lost the live search status. Press Refresh to see it again.</span>'};
+}
+function showSearch(m){
+  $('searchAllLine').innerHTML=priorArtView.batchHtml(m.batch);
+  const f=m.feature;if(!f)return;
+  const live=f.state==='running'||f.state==='queued',was=searchLive;searchLive=live;
+  if(cur!==f.slug||curPath!=='prior-art.md')return;
+  if($('paRun'))$('paRun').innerHTML=priorArtView.runHtml(f);
+  // the run ended while the panel was open: read prior-art.md again
+  if(was&&!live)reloadPanel(f.slug).catch(e=>toast(e.message));
+}
+async function reloadPanel(slug){
+  const tree=document.querySelector('#tree .f[data-p="prior-art.md"] small');
+  const p=await api(`/api/features/${slug}/prior-art`);if(cur!==slug||curPath!=='prior-art.md')return;
+  if(tree&&p.state!=='no-search')tree.textContent='';
+  showPanel(p);
+}
+async function searchNow(btn){
+  const slug=cur;btn.disabled=true;
+  try{const r=await post(`/api/features/${slug}/prior-art/search`,{});if(cur===slug&&$('paRun'))$('paRun').innerHTML=priorArtView.runHtml(r);
+    watchSearches(slug,true)}                             // it was started: a run that ends before the first message still reloads the panel
+  catch(e){if(cur===slug&&$('paRun'))$('paRun').innerHTML=priorArtView.runHtml({state:'refused',message:'Not started: '+e.message})}
+  btn.disabled=false;
+}
+function disarmSearchAll(){searchAllArmed=false;const b=$('bSearchAll');if(b)b.textContent='Search all filtered'}
+// Two presses, no dialog: the first says how many features the second will search.
+async function searchAllFiltered(){
+  const slugs=(sorting?features:filteredRows()).map(f=>f.slug);
+  if(!slugs.length){toast('No features in this view.');return}
+  if(!searchAllArmed){searchAllArmed=true;$('bSearchAll').textContent=`Press again to search ${slugs.length} feature(s)`;return}
+  disarmSearchAll();
+  try{const r=await post('/api/feature-search/all-filtered',{slugs});
+    toast(`Search queued for ${r.queued.length}${r.refused.length?`, ${r.refused.length} refused: ${r.refused[0].reason}`:''}`);watchSearches(curPath==='prior-art.md'?cur:null,false)}
+  catch(e){toast('Search not started: '+e.message)}
 }
 async function startEdit(){
   if(!cur||!curPath)return;const f=await api(`/api/features/${cur}/file?path=${encodeURIComponent(curPath)}`);
@@ -339,6 +391,7 @@ function displayError(element, response) {
 window.displayError = displayError;
 document.addEventListener('click',async ev=>{
   if(ev.target.closest('[data-pa-open]')){await openFile('prior-art.md');return}
+  const sn=ev.target.closest('[data-pa-search]');if(sn){await searchNow(sn);return}
   const pa=ev.target.closest('[data-pa-answer]');
   if(pa){const box=pa.closest('[data-pa-key]');const reason=(box.querySelector('.pa-reason')||{}).value||'';
     const paSlug=box.dataset.paSlug||cur;
@@ -396,6 +449,9 @@ document.addEventListener('click',async ev=>{
 });
 $('q').addEventListener('keydown',ev=>{if(ev.key==='Enter')runSearch().catch(e=>toast(e.message))});
 $('bSweep').onclick=()=>runSweep(true);
+$('bSearchAll').onclick=searchAllFiltered;
+// a "Search all filtered" started before this page was loaded
+api('/api/feature-search').then(m=>{if(!m.end)watchSearches(null,false);else $('searchAllLine').innerHTML=priorArtView.batchHtml(m.batch)}).catch(e=>{$('searchAllLine').innerHTML='<small class="warn">Search status not loaded: '+esc(e.message)+'</small>'});
 document.addEventListener('submit',async ev=>{const f=ev.target.closest('[data-markform]');if(!f)return;ev.preventDefault();
   const id=f.dataset.markform,err=f.querySelector('[data-markerr]');err.textContent='';
   const fp=f.dataset.markformpiece||'';
