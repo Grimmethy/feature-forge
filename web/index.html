@@ -168,9 +168,12 @@ async function critAct(slug,action){const st=$('critStatus');st.textContent='';t
 $('bSetCrit').onclick=()=>critAct(cur,'set');
 $('bClearCrit').onclick=()=>critAct(cur,'clear');
 let lintArmed=new Set(),taskStates={};
+const carriedNow=m=>!!m.carried&&Date.now()-Date.parse(m.carried)<24*3600*1000;
+function carryControl(m,id,piece){if(!m.task)return '';const on=carriedNow(m),cls=piece?' class="pbtn"':'';
+  return `${on?'<span class="tag" data-carried="1">carried by hand</span>':''}<button${cls} data-carry="${esc(id)}" data-carrypiece="${esc(piece||'')}" data-val="${on?'false':'true'}" title="While marked, a task taken out of the queue is not filed again (24 hours)">${on?'Stop carrying':'Carry by hand'}</button>`}
 function piecesHtml(i){if(!(i.pieces||[]).length)return '';
   return '<ul class="pieces">'+i.pieces.map(p=>{const m=p.meta||{};
-    return `<li class="piece ${p.ticked?'done':''}" data-piece="${esc(p.id)}"><input type="checkbox" disabled ${p.ticked?'checked':''}><b>${esc(p.id)}</b><span class="pt">${esc(p.title)}</span>${m.merged?`<span class="tag merged">merged ${esc(m.merged)}</span>`:''}${m.task?`<span class="tag" title="The Agent Manager task for this piece">task ${esc(m.task)}${lostWork.stateText(taskStates[i.id+'/'+p.id])}</span>${lostWork.lostWorkTag(taskStates[i.id+'/'+p.id])}${lostWork.refileButton(taskStates[i.id+'/'+p.id],i.id,p.id)}`:''}${m.needs?`<span class="tag need">needs: ${esc(m.needs)}</span>`:''}${(n=>n?`<span class="tag" data-done-note="${n.kind}" title="${esc(n.title)}">${esc(n.text)}</span>`:'')(checkoffView.doneNote(m))}${!p.ticked?`<button class="pbtn" data-markdone="${esc(i.id)}" data-markpiece="${esc(p.id)}" title="Tick this piece by hand, with a reason. For work that was done but never logged.">Mark done</button>`:(checkoffView.doneNote(m)||{}).undo?`<button class="pbtn" data-unmark="${esc(i.id)}" data-unmarkpiece="${esc(p.id)}" title="Open this piece again (removes the hand mark)">Undo mark</button>`:''}</li>`}).join('')+'</ul>'}
+    return `<li class="piece ${p.ticked?'done':''}" data-piece="${esc(p.id)}"><input type="checkbox" disabled ${p.ticked?'checked':''}><b>${esc(p.id)}</b><span class="pt">${esc(p.title)}</span>${m.merged?`<span class="tag merged">merged ${esc(m.merged)}</span>`:''}${m.task?`<span class="tag" title="The Agent Manager task for this piece">task ${esc(m.task)}${lostWork.stateText(taskStates[i.id+'/'+p.id])}</span>${lostWork.lostWorkTag(taskStates[i.id+'/'+p.id])}${lostWork.refileButton(taskStates[i.id+'/'+p.id],i.id,p.id)}`:''}${m.needs?`<span class="tag need">needs: ${esc(m.needs)}</span>`:''}${(n=>n?`<span class="tag" data-done-note="${n.kind}" title="${esc(n.title)}">${esc(n.text)}</span>`:'')(checkoffView.doneNote(m))}${p.ticked?'':carryControl(m,i.id,p.id)}${!p.ticked?`<button class="pbtn" data-markdone="${esc(i.id)}" data-markpiece="${esc(p.id)}" title="Tick this piece by hand, with a reason. For work that was done but never logged.">Mark done</button>`:(checkoffView.doneNote(m)||{}).undo?`<button class="pbtn" data-unmark="${esc(i.id)}" data-unmarkpiece="${esc(p.id)}" title="Open this piece again (removes the hand mark)">Undo mark</button>`:''}</li>`}).join('')+'</ul>'}
 function actionsHtml(i){const m=i.meta||{};let h='';
   if(!i.ticked){
     h+=`<button data-flag="premium" data-id="${esc(i.id)}" data-val="${m.premium==='true'?'false':'true'}" aria-pressed="${m.premium==='true'}" title="Premium puts the task at the front of the queue">${m.premium==='true'?'Premium: on':'Premium: off'}</button>`;
@@ -181,6 +184,7 @@ function actionsHtml(i){const m=i.meta||{};let h='';
       if(i.sizeLint&&i.sizeLint.length)h+=`<br><small class="warn" style="overflow-wrap:anywhere">${esc(i.sizeLint.join('. '))}.</small>`;
       if(i.failureLint&&i.failureLint.length)h+=`<br><small class="warn">${esc(i.failureLint.join(', '))}. Add one line: Failure states: &lt;state&gt; -&gt; &lt;responder&gt; by &lt;deadline&gt;, or none (reason).</small>`}
     else if(m.task)h+=`<br><small>task ${esc(m.task)}${lostWork.stateText(taskStates[i.id])}</small>${lostWork.lostWorkTag(taskStates[i.id])}${lostWork.refileButton(taskStates[i.id],i.id,'')}`}
+  if(!i.ticked)h+=carryControl(m,i.id,'');
   if(!i.ticked)h+=`<button data-markdone="${esc(i.id)}" title="Tick this item by hand, with a reason. For work that was done but never logged.">Mark done</button>`;
   else if((checkoffView.doneNote(m)||{}).undo)h+=`<button data-unmark="${esc(i.id)}" title="Open this item again (removes the hand mark)">Undo mark</button>`;
   return h+`<button data-grill="${esc(i.id)}" title="Interview me about just this item">Grill</button>`}
@@ -402,6 +406,8 @@ document.addEventListener('click',async ev=>{
   const gb=ev.target.closest('[data-grill]');if(gb){itemGrill(gb.dataset.grill);return}
   const rb=ev.target.closest('[data-refile]');
   if(rb){rb.disabled=true;try{const body=rb.dataset.refilepiece?{piece:rb.dataset.refilepiece}:{};const r=await post(`/api/features/${cur}/checklist/${encodeURIComponent(rb.dataset.refile)}/refile`,body);toast(`Refiled: ${(r.tasksCreated||[]).length} new task(s)`);await openFeature(cur,'checklist.md')}catch(e){rb.disabled=false;toast(e.message)}return}
+  const cb=ev.target.closest('[data-carry]');
+  if(cb){const piece=cb.dataset.carrypiece,value=cb.dataset.val==='true';try{await post(`/api/features/${cur}/checklist/${encodeURIComponent(cb.dataset.carry)}/carried`,piece?{value,piece}:{value});await openFile('checklist.md')}catch(e){toast('Carry mark failed: '+e.message)}return}
   const mb=ev.target.closest('[data-markdone]');
   if(mb){const piece=mb.dataset.markpiece||'',host=piece?mb.closest('li.piece'):mb.closest('.row');   // a piece's form opens inside that piece's line
     if(host&&!host.querySelector(':scope > [data-markform]')){host.insertAdjacentHTML('beforeend',markDoneForm(mb.dataset.markdone,piece));host.querySelector(':scope > [data-markform] input').focus()}return}

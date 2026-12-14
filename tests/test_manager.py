@@ -653,6 +653,12 @@ class OutcomeTests(Base):
         self.assertEqual(notes.count("OWNER: the task vanished again"), 1)
         self.assertEqual(len(self.calls), 1)                                           # filed again exactly once
 
+    def test_a_carried_task_that_left_the_queue_is_not_filed_again(self):
+        checklist.set_carried(self.slug, "FF-1", True, self.root, now=NOW.strftime("%Y-%m-%dT%H:%M:%SZ"))
+        (self.pipe / "queue" / "blocked" / "t-pend.json").unlink()
+        self.later(0)
+        self.assertEqual((self.mrows(), self.calls), ([], []))
+
     def test_an_outcome_outside_the_closed_list_is_logged_and_held(self):
         acted = []
         orig = manager._act

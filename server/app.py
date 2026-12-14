@@ -432,6 +432,15 @@ def create_app(root: Path | None = None) -> Flask:
             return jsonify({"error": "value must be true or false"}), 400
         return jsonify(filing.set_flag(slug, item_id, str(body.get("flag")), body["value"], froot()))
 
+    @app.post("/api/features/<slug>/checklist/<item_id>/carried")
+    def checklist_carried(slug, item_id):
+        """Mark a filed item, or one piece of it, as carried by hand: {"value": true|false, "piece": "1b" (optional)}. While marked (24 hours) the manager does not file it again."""
+        body = request.get_json(silent=True) or {}
+        piece = body.get("piece")
+        if not isinstance(body.get("value"), bool) or (piece is not None and not isinstance(piece, str)):
+            return jsonify({"error": "value must be true or false, and piece a piece label such as 4c"}), 400
+        return jsonify({"id": item_id, "piece": piece or None, "meta": checklist.set_carried(slug, item_id, body["value"], froot(), piece=piece)})
+
     @app.post("/api/features/<slug>/checklist/<item_id>/mark-done")
     def checklist_mark_done(slug, item_id):
         """Tick an open item by hand: {"reason": "...", "ref": "<task id or commit>" (optional)}. The item shows as marked done by hand, never as a merge."""
