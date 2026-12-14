@@ -20,6 +20,7 @@ from pathlib import Path
 
 from . import checklist, grill, parallel_files, store
 from .piece_repo_lint import lint_piece_repo_mismatch
+from .piece_size_lint import lint_sizes
 from .piece_routing import route_pieces
 from .readiness_checks import _readiness_warnings
 
@@ -62,6 +63,19 @@ def _negated(text: str, start: int) -> bool:
     """True when the match at `start` sits in a clause that negates it. A clause ends at . ; , ! ? or a newline."""
     clause_start = max((text.rfind(c, 0, start) for c in ".;,!?\n"), default=-1) + 1
     return NEGATION.search(text, clause_start, start) is not None
+
+
+def size_warnings(slug: str, items: list[dict], root: Path | None = None) -> list[list[str]]:
+    """One advisory size-warning list per {title, body} item, checked in the repo its 'Repo:' line names (else the feature's)."""
+    if not items:
+        return []
+    default = grill.target_repo(slug, root)
+    rows = []
+    for it in items:
+        m = re.search(r"^\s*repo:\s*([\w.-]+)", it["body"], re.M | re.I)
+        repo_root = Path(default["path"]).parent / m.group(1) if m and default["path"] else default["path"]
+        rows.append({"title": it["title"], "body": it["body"], "repoRoot": str(repo_root)})
+    return lint_sizes(rows, AM_CORE)
 
 
 def lint(text: str) -> list[str]:
@@ -347,6 +361,8 @@ def _file_pieces(slug, entries, it, item_id, piece_id, accept_lint, root, projec
     for r in routed:
         if r["status"] == "blocked":
             raise FilingError(r["message"])
+    for p, sized in zip(todo, size_warnings(slug, [{"title": p["title"], "body": p["body"]} for p in todo], root)):
+        warnings.extend(f"{p['id']}: {w}" for w in sized)
     premium = it["meta"].get("premium") == "true"
     out = {"id": item_id, "pieces": [], "premium": premium, "warnings": warnings}
     _deps_map: dict[str, set[str]] = {}
@@ -486,6 +502,7 @@ def file_item(slug: str, item_id: str, accept_lint: bool = False, root: Path | N
     from .foreign_deps import filter_foreign_deps
     _kept, _dep_warnings = filter_foreign_deps([(t, dep_repos.get(t)) for t in dep_tasks], item_repo or feature_repo, item_id)
     warnings.extend(_dep_warnings)
+    warnings.extend(size_warnings(slug, [{"title": it["title"], "body": "\n".join(it["body"])}], root)[0])
     task = _queue_task(project, f"{item_id} {it['title']}", record_text(slug, item_id, root), f"feature-forge:{slug}/{item_id}", _kept, feature_slug=slug)
     premium = it["meta"].get("premium") == "true"
     it["meta"]["task"] = task
