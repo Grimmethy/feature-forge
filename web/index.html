@@ -427,7 +427,15 @@ document.addEventListener('click',async ev=>{
       if(row&&row.lint.length&&!lintArmed.has(id)){lintArmed.add(id);await openFile('checklist.md');return}
       let r;try{r=await post(`/api/features/${cur}/checklist/${id}/file`,{acceptLint:lintArmed.has(id)})}catch(e){
         msg.style.display='';
-        if(e.status===409){msg.textContent='Already registered. Use a different email.'}
+        if(e.status===409){
+          let j;try{j=JSON.parse(e.body||'{}')}catch{j={}}
+          if(j.code==='not-registered'&&j.repo){
+            msg.style.display='none';
+            repoCreateBox(j.repo);
+            return
+          }
+          displayError(msg, e)
+        }
         else if(e.status){displayError(msg, e)}
         else{msg.textContent='Request failed'}
         return
