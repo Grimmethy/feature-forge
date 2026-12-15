@@ -151,5 +151,12 @@ class ProtocolTextTests(unittest.TestCase):
         self.assertIn('"op": "supersede"', doc)
 
 
+class ProtocolDepsRuleTests(unittest.TestCase):
+    def test_the_grill_protocol_tells_the_model_to_chain_ordered_steps_with_deps(self):
+        doc = (Path(__file__).resolve().parents[1] / "Docs" / "GRILL_PROTOCOL.md").read_text(encoding="utf-8")
+        self.assertIn('every `add` gives `deps` naming the step it follows', doc)
+        self.assertIn('An `add` with `deps: []` is built in parallel', doc)
+
+
 if __name__ == "__main__":
     unittest.main()
