@@ -36,6 +36,8 @@ class Base(unittest.TestCase):
                 self.origin = True
             if "get-url" in cmd:
                 return SimpleNamespace(returncode=0 if getattr(self, "origin", False) else 1, stdout="", stderr="")
+            if cmd[3:4] == ["log"]:
+                return SimpleNamespace(returncode=0, stdout=getattr(self, "log_out", "12345+me@users.noreply.github.com\n12345+me@users.noreply.github.com\n"), stderr="")
             return SimpleNamespace(returncode=0, stdout="", stderr="")
         saved = (repo_create.runner, filing.AM_CORE, os.environ.get("FEATUREFORGE_PROJECTS"))
         repo_create.runner, filing.AM_CORE = run, self.core
@@ -140,6 +142,26 @@ class VisibilityTests(Base):
         repo_create.create("brand-new", self.repos, "public")
         self.assertIn("--public", self.gh_call())
         self.assertNotIn("--private", self.gh_call())
+
+    def test_a_public_repo_is_stopped_before_gh_when_a_commit_address_is_personal(self):
+        self.log_out = "me@example.com\n12345+me@users.noreply.github.com\nOther@Example.org\n"
+        with self.assertRaises(repo_create.RepoCreateError) as cm:
+            repo_create.create("brand-new", self.repos, "public")
+        self.assertIn("me@example.com", str(cm.exception))
+        self.assertIn("Other@Example.org", str(cm.exception))
+        self.assertNotIn("12345+me@users.noreply.github.com", str(cm.exception))
+        self.assertFalse(any(c[:3] == ["gh", "repo", "create"] for c in self.calls), "gh must not run")
+        self.assertIn("--format=%ae%n%ce", next(c for c in self.calls if c[3:4] == ["log"]), "author and committer addresses are both read")
+
+    def test_a_private_repo_does_not_check_addresses(self):
+        self.log_out = "me@example.com\n"
+        repo_create.create("brand-new", self.repos)
+        self.assertFalse(any(c[3:4] == ["log"] for c in self.calls))
+        self.assertIn("--private", self.gh_call())
+
+    def test_the_public_plan_says_the_address_check(self):
+        github = next(s for s in repo_create.plan("brand-new", self.repos, "public") if s["id"] == "github")
+        self.assertIn("users.noreply.github.com", github["text"])
 
     def test_any_other_value_is_refused_before_anything_runs(self):
         for bad in ("Public", "internal", "", None, True):
