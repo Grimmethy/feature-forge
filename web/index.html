@@ -372,16 +372,21 @@ function newForm(){
     <textarea id="nr" placeholder="What do you want built? Name the repo if you know it (a line 'repo: name' is picked up)."></textarea>
     <div id="similar" hidden></div>
     <div id="dupq" hidden></div>
-    <div><button class="primary" type="submit">Create</button></div></form>`;
+    <div><button class="primary" type="submit" id="nfgo">Create</button></div></form>`;
   wireSimilar();
   $('nf').onsubmit=async ev=>{ev.preventDefault();
     if(simTimer){clearTimeout(simTimer);await fetchSimilar()}
     if(simFeats.length){dupAsk(simFeats,doCreate);return}
     doCreate()};
 }
+let creating=false;
 async function doCreate(){
+  if(creating)return;creating=true;   // a slow host (30 s under IO pressure) invited a second press and a duplicate entry
+  const go=$('nfgo');if(go){go.disabled=true;go.textContent='Creating...'}
   try{const payload={title:$('nt').value,request:$('nr').value};if(dupInfo)payload.checked_for_duplicates=dupInfo;
-    const r=await post('/api/features',payload);dupInfo=null;await loadLibrary();await openFeature(r.slug)}catch(e){toast(e.message)}
+    const r=await post('/api/features',payload);dupInfo=null;await loadLibrary();await openFeature(r.slug)}
+  catch(e){toast(e.message);if(go){go.disabled=false;go.textContent='Create'}}
+  finally{creating=false}
 }
 let simTimer=null,simSeq=0,simFeats=[],dupInfo=null;
 function simClear(){simFeats=[];const box=$('similar');if(box){box.hidden=true;box.replaceChildren()}}
