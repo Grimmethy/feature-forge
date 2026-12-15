@@ -1,6 +1,6 @@
 """Feature store: plain Markdown files under features/<slug>/ (files are the product).
 
-Layout per feature: request.md, plan.md, interview.md, checklist.md; overwritten files are copied to
+Layout per feature: request.md, interview.md, checklist.md (older features may still have a plan.md: it is kept and read, but no tab shows it); overwritten files are copied to
 .history/<name>.<timestamp> first. Checklist line format:
 
     - [ ] FF-3 Title <!-- key: value key: value -->
@@ -19,7 +19,7 @@ import tempfile
 import time
 from pathlib import Path
 
-FILES = ("request.md", "plan.md", "interview.md", "checklist.md")
+FILES = ("request.md", "interview.md", "checklist.md")
 STATUSES = ("Grilling", "Planned", "Filed", "Building", "Done")
 DEFAULT_ROOT = Path(__file__).resolve().parents[2] / "features"
 ORDER_FILE = "order.json"          # the owner's saved priority order of the feature list: a JSON list of slugs, top first
@@ -269,7 +269,6 @@ def create_feature(title: str, request_text: str, root: Path | None = None, tags
             if clean:
                 tags_line = "tags: " + ", ".join(clean) + "\n"
         d.joinpath("request.md").write_text(f"# {title}\n{tags_line}\n{body}\n", encoding="utf-8")
-        d.joinpath("plan.md").write_text(f"# Plan: {title}\n\n_Not started._\n", encoding="utf-8")
         d.joinpath("interview.md").write_text(f"# Interview: {title}\n\n_Not started._\n", encoding="utf-8")
         d.joinpath("checklist.md").write_text(f"# Checklist: {title}\n\n", encoding="utf-8")
     except BaseException:
@@ -339,7 +338,7 @@ def _heading(slug: str, rel: str, prefix: str, root: Path | None) -> str:
 
 
 def _request_info(slug: str, root: Path | None) -> tuple[str, str]:
-    """(title, repo). Title: the plan or checklist heading, then request.md's heading, then the slug."""
+    """(title, repo). Title: the plan (older features) or checklist heading, then request.md's heading, then the slug."""
     title = (_heading(slug, "plan.md", r"Plan:\s*", root) or _heading(slug, "checklist.md", r"Checklist:\s*", root)
              or _heading(slug, "request.md", "", root) or slug)
     try:

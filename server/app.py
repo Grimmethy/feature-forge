@@ -170,7 +170,7 @@ def create_app(root: Path | None = None) -> Flask:
     def tree(slug):
         base = store.feature_dir(slug, froot())
         return jsonify([{"path": p.relative_to(base).as_posix(), "words": len(p.read_text(encoding="utf-8").split())}
-                        for p in _md_files(slug, froot())])
+                        for p in _md_files(slug, froot()) if p.relative_to(base).as_posix() != "plan.md"])   # no plan tab (owner 2026-12-15)
 
     @app.get("/api/features/<slug>/file")
     def get_file(slug):
