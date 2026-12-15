@@ -644,7 +644,10 @@ function repoCreateBox(name,preset){
       toast('Repo created: '+name);await refreshRepo()}catch(e){toast(e.message);$('rcgo').disabled=false;$('rcvis').disabled=false}}}catch(e){toast(e.message)}};
   $('rcplan').onclick=showPlan;
   $('rcvis').onchange=()=>{if($('rcgo'))showPlan()}}
-$('bRepo').onclick=()=>repoChooser().catch(e=>toast(e.message));
+// The chooser reads the repo list first, which can take a minute on a loaded host: the button says so and cannot be pressed again meanwhile.
+async function openRepoChooser(){const b=$('bRepo'),was=b.textContent;b.disabled=true;b.textContent='Opening...';
+  try{await repoChooser()}catch(e){toast(e.message)}finally{b.disabled=false;b.textContent=was}}
+$('bRepo').onclick=openRepoChooser;
 
 /* ---- grill panel ---- */
 let G=null,gUnsaved=false,gEnding=false,gNode='feature';
