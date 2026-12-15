@@ -393,5 +393,41 @@ class ApplyTests(Base):
         self.assertEqual(store.derive_status(items), "Building")
 
 
+class BlankLineInBodyTests(unittest.TestCase):
+    """A blank line inside an item's body is a paragraph break, not the end of the body (HUB0134; 2026-12-06 the pieces after it were detached)."""
+    TEXT = ("# Checklist: Blank\n\n"
+            "- [ ] FF-1 Entry <!-- premium: false -->\n"
+            "  First paragraph.\n\n"
+            "  Acceptance: the second paragraph reaches the task.\n\n"
+            "  - [ ] 1a First piece <!-- task: adhoc-1a -->\n"
+            "  - [ ] 1b Second piece <!-- task: adhoc-1b -->\n"
+            "- [ ] FF-2 Next <!-- deps: FF-1 -->\n"
+            "  Body of the next.\n")
+
+    def test_every_paragraph_and_every_piece_stays_in_the_item(self):
+        entries = cl.parse(self.TEXT)
+        item = cl.items(entries)[0]
+        self.assertEqual(item["body"][:4], ["First paragraph.", "", "Acceptance: the second paragraph reaches the task.", ""])
+        self.assertEqual([p["id"] for p in cl.pieces(item)], ["1a", "1b"])
+        self.assertEqual([p["meta"]["task"] for p in cl.pieces(item)], ["adhoc-1a", "adhoc-1b"])
+        self.assertEqual([i["id"] for i in cl.items(entries)], ["FF-1", "FF-2"])
+
+    def test_render_gives_the_same_text_back_with_no_trailing_spaces(self):
+        out = cl.render(cl.parse(self.TEXT))
+        self.assertEqual(out, self.TEXT)
+        self.assertFalse(any(line != line.rstrip() for line in out.split("\n")))
+
+    def test_a_blank_line_before_the_next_item_or_at_the_end_is_not_part_of_the_body(self):
+        item = cl.items(cl.parse(self.TEXT))
+        self.assertEqual(item[1]["body"], ["Body of the next."])
+        spaced = "- [ ] FF-1 A\n  text\n\n- [ ] FF-2 B\n  text b\n\n"
+        self.assertEqual([i["body"] for i in cl.items(cl.parse(spaced))], [["text"], ["text b"]])
+
+    def test_the_task_links_of_a_checklist_with_blank_body_lines_are_all_seen(self):
+        from server.core import checklist_guard
+        self.assertEqual(checklist_guard.task_links(self.TEXT), {"FF-1/1a": "adhoc-1a", "FF-1/1b": "adhoc-1b"})
+        self.assertEqual(checklist_guard.lost_task_links(self.TEXT, self.TEXT.replace("adhoc-1b", "adhoc-9")), ["FF-1/1b"])
+
+
 if __name__ == "__main__":
     unittest.main()
