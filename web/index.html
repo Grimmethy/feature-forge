@@ -279,6 +279,10 @@ function wireChecklistAdd(){const f=$('checklist-add-form');if(!f)return;
       if(newId){ok.textContent=`Added ${newId}`;}
       f.elements.title.value='';f.elements.body.value='';f.elements.deps.value='';f.elements.premium.checked=false;
       await openFile('checklist.md');
+      // The page redraws the form after an add. Anything typed into the old form while that happened moves to the new one, and Title takes focus.
+      const nf=$('checklist-add-form');
+      if(nf&&nf!==f){for(const k of ['title','body','deps']){if(f.elements[k].value&&!nf.elements[k].value)nf.elements[k].value=f.elements[k].value}}
+      if(nf&&nf.elements.title.focus)nf.elements.title.focus();
     }catch(e){err.textContent=e.message||'Network error'}
     finally{if(btn)btn.disabled=false}}}
 function checklistHtml(items){
