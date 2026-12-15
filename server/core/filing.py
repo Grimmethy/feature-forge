@@ -444,7 +444,7 @@ def _file_pieces(slug, entries, it, item_id, piece_id, accept_lint, root, projec
 def _item_repo_line(item: dict) -> str | None:
     """The Repo line on an item's body, if any. Returns the repo name or None.
 
-    Reads the first non-empty body line for a `Repo: <name>` pattern. If the
+    Reads the first non-empty body line for a `Repo: <name>` pattern (the word Repo in any letter case). If the
     first non-empty line is not a Repo line, the item has no Repo line and
     returns None (so callers fall back to the feature repo).
     """
@@ -453,7 +453,7 @@ def _item_repo_line(item: dict) -> str | None:
         stripped = line.strip()
         if not stripped:
             continue
-        m = re.match(r"^Repo:\s*(\S+?)[.:]?\s*$", stripped)
+        m = re.match(r"^repo:\s*(\S+?)[.:]?\s*$", stripped, re.IGNORECASE)
         if m:
             return m.group(1)
         return None

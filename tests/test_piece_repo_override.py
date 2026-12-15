@@ -305,5 +305,18 @@ class SummaryFormattingTests(unittest.TestCase):
         self.assertIn("unknown repo 'repo-z' for piece 2", summary)
 
 
+
+class RepoLineCaseTests(unittest.TestCase):
+    """The word Repo is read in any letter case, so 'repo: x' routes like 'Repo: x'."""
+
+    def test_lowercase_repo_line_is_read(self):
+        self.assertEqual(parse_piece_repo("repo: beta\nDo it."), "beta")
+
+    def test_capitalised_repo_line_is_still_read(self):
+        self.assertEqual(parse_piece_repo("Repo: beta."), "beta")
+
+    def test_no_repo_line_gives_none(self):
+        self.assertIsNone(parse_piece_repo("Do it, the repo is nice."))
+
 if __name__ == "__main__":
     unittest.main()
