@@ -23,6 +23,7 @@ from flask import Flask, Response, abort, g, jsonify, request, send_from_directo
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from server.core import adopt_cases, checklist, checklist_deps, checklist_guard, checkoff, failure_states, feature_search_runner, filing, grill, grill_rounds, order_sync, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, rank_push, refile, repo_create, search_utils, stall, startup_sync, status, store, views  # noqa: E402
 from server.core.grill_rounds import GrillRoundError
+from server.merge_trigger import MergeSweepTrigger  # noqa: E402
 
 HREF_RE = re.compile(r'href="(?![a-z][a-z0-9+.-]*:|/|#)([^"#]+\.md)"', re.I)
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
@@ -66,6 +67,17 @@ def create_app(root: Path | None = None) -> Flask:
 
     def froot() -> Path | None:
         return app.config["FEATURE_ROOT"]
+
+    # One trigger per app: its ledger baselines are kept in memory for this app only (server/merge_trigger.py).
+    merge_trigger = MergeSweepTrigger()
+
+    def merge_sweep():
+        # The same sweep POST /api/features/sweep runs, with dryRun false, and it logs what it ticked. The POST route is unchanged.
+        result = checkoff.sweep(froot(), dry_run=False)
+        ticked = result.get("ticked") or []
+        app.logger.info("merge-triggered sweep ticked %d item(s): %s", len(ticked),
+                        ", ".join("%s:%s" % (t.get("slug"), t.get("item")) for t in ticked[:20]))
+        return result
 
     # A Done feature leaves features/order.json and a Done feature with new work re-enters at the bottom (server/core/order_sync.py). Done is derived
     # from the checklist, and ticks change in many routes (sync, mark-done, items, apply, refile ...), so every write request that can change a
@@ -156,6 +168,14 @@ def create_app(root: Path | None = None) -> Flask:
     def features():
         # Each feature with open work carries its stall colour (server/core/stall.py): one queue index per request, no timer.
         # ?status=Done answers only the Done features, newest completion first (store.done_features).
+        # A pipeline merge appends a row to each project's push ledger: the sweep runs once for the burst before the rows are read, so the
+        # Done count already has the ticks. A registry that cannot be read is logged and the GET still answers.
+        try:
+            projects = [p.get("repoRoot") for p in filing.all_projects() if isinstance(p.get("repoRoot"), str)]
+        except filing.FilingError:
+            app.logger.exception("merge trigger: project registry unreadable")
+            projects = []
+        merge_trigger.check_and_sweep(projects, merge_sweep)
         rows = store.done_features(froot()) if request.args.get("status") == "Done" else store.list_features(froot())
         return jsonify(stall.annotate(rows, froot()))
 
