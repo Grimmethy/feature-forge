@@ -91,6 +91,15 @@ def is_locked(item: dict) -> bool:
     return bool(item["meta"].get("task") or item["meta"].get("filed"))
 
 
+HELD_RE = re.compile(r"^\s*milestone\s+\d+\s*:\s*(?:later|out)\b", re.I)
+
+
+def is_held(item: dict) -> bool:
+    """True when the item's own body has a 'Milestone <n>: later' or 'Milestone <n>: out' line: documented now, not wanted yet (principle P-23).
+    Auto-filing (file_next.next_unit) skips it, and so do the items that depend on it, because a dependency is waited for until it is filed."""
+    return any(HELD_RE.match(line) for line in plain_body(item))
+
+
 def _deps(item: dict) -> list[str]:
     return [d for d in re.split(r"[,\s]+", item["meta"].get("deps", "")) if d]
 
