@@ -27,7 +27,7 @@ from . import store
 from . import piece_repo
 from . import proposal_titles
 from . import proposal_resolve
-from . import failure_states
+from . import failure_states, proposal_labels
 from .checklist_pieces import join_item_body, split_item_body, next_piece_label, _increment_label
 
 META_ORDER = ("task", "premium", "cloud", "deps", "after", "filed", "carried", "manual", "merged", "changed", "pipeline")
@@ -305,7 +305,7 @@ def _clean_title(title) -> str:
 
 
 def _clean_body(body) -> list[str]:
-    text = str(body or "").strip("\n")
+    text = proposal_labels.normalise(str(body or "").strip("\n"))
     if len(text) > BODY_CAP or "-->" in text or "<!--" in text:
         raise ChecklistError(f"body must be at most {BODY_CAP} characters without comment marks")
     return text.split("\n") if text.strip() else []
