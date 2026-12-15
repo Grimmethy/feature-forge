@@ -699,6 +699,10 @@ async function gReopen(sid,btn){
     $('gstart').parentElement.style.display='none';$('gin').style.display='flex';$('grill').setAttribute('data-state','ready');gadd('sys','Session reopened. Send your answer to continue.')}
   catch(e){btn.disabled=false;gadd('sys','Could not reopen the session: '+e.message)}}
 $('gresume').onclick=ev=>{const b=ev.target.closest('[data-resume]');if(b)gReopen(b.dataset.resume,b)};
+// The text for a failed Grill turn: the event's error or message, else the thrown value as text. An error event or throw with no text at all
+// gives '' and no line is shown (a turn that worked once printed 'Error: undefined').
+function gErrText(v){if(v==null)return '';if(typeof v==='string')return v.trim();
+  if(typeof v==='object'){const t=v.error!=null?v.error:v.message;return t==null||t===v?(typeof t==='string'?t.trim():''):gErrText(t)}return String(v)}
 async function gstream(url,body){
   $('grill').setAttribute('data-state','busy');
   const bub=gadd('','');$('gsend').disabled=true;
@@ -713,9 +717,9 @@ async function gstream(url,body){
           if(ev.type==='chunk'){bub.textContent+=ev.text;$('gt').scrollTop=1e9}
           else if(ev.type==='principles-warning')gadd('sys',ev.message);
           else if(ev.type==='error'&&ev.code==='interviewer_killed')gKilled(ev);
-          else if(ev.type==='error')gadd('sys','Error: '+ev.error)}}}
+          else if(ev.type==='error'){const t=gErrText(ev);if(t)gadd('sys','Error: '+t)}}}}
     if(!bub.textContent)bub.textContent='(no reply)';gUnsaved=true;
-  }catch(e){bub.className='gm sys';bub.textContent='Error: '+e.message;$('gsend').disabled=false;return false}
+  }catch(e){bub.className='gm sys';bub.textContent=gErrText(e)?'Error: '+gErrText(e):'(the reply stopped without a reason)';$('gsend').disabled=false;return false}
   $('gsend').disabled=false;$('grill').setAttribute('data-state','ready');return true}
 function gKilled(ev){const d=gadd('sys',(ev.message||'The interviewer was stopped.')+' Nothing was lost.');const b=document.createElement('button');b.textContent='Retry';b.onclick=()=>gRetry(ev.session_id||(G&&G.sid),b);d.appendChild(b)}
 async function gRetry(sid,b){b.disabled=true;try{const r=await post(`/api/grill/sessions/${sid}/retry`,{});b.remove();gadd('sys',`Retried from round ${r.round}. Send your answer to continue.`)}catch(e){b.disabled=false;gadd('sys','Retry failed: '+e.message)}}
