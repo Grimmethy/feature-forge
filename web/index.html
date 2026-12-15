@@ -231,6 +231,9 @@ function chainHtml(state){const steps=(state||{}).chain;if(!steps||!steps.length
 function piecesHtml(i){if(!(i.pieces||[]).length)return '';
   return '<ul class="pieces">'+i.pieces.map(p=>{const m=p.meta||{};
     return `<li class="piece ${p.ticked?'done':''}" data-piece="${esc(p.id)}"><input type="checkbox" disabled ${p.ticked?'checked':''}><b>${esc(p.id)}</b><span class="pt">${esc(p.title)}</span>${m.merged?`<span class="tag merged">merged ${esc(m.merged)}</span>`:''}${m.task?`<span class="tag" title="The Agent Manager task for this piece">task ${esc(m.task)}${lostWork.stateText(taskStates[i.id+'/'+p.id])}</span>${lostWork.lostWorkTag(taskStates[i.id+'/'+p.id])}${lostWork.refileButton(taskStates[i.id+'/'+p.id],i.id,p.id)}`:''}${m.needs?`<span class="tag need">needs: ${esc(m.needs)}</span>`:''}${(n=>n?`<span class="tag" data-done-note="${n.kind}" title="${esc(n.title)}">${esc(n.text)}</span>`:'')(checkoffView.doneNote(m))}${p.ticked?'':carryControl(m,i.id,p.id)}${!p.ticked?`<button class="pbtn" data-markdone="${esc(i.id)}" data-markpiece="${esc(p.id)}" title="Tick this piece by hand, with a reason. For work that was done but never logged.">Mark done</button>`:(checkoffView.doneNote(m)||{}).undo?`<button class="pbtn" data-unmark="${esc(i.id)}" data-unmarkpiece="${esc(p.id)}" title="Open this piece again (removes the hand mark)">Undo mark</button>`:''}</li>`}).join('')+'</ul>'}
+// File asks twice (row 2360): the first tap swaps the File button for Confirm and Cancel next to each other; only Confirm files. No native dialog, no hover.
+function fileConfirmHtml(id,n){const what=n>1?`File ${n} pieces?`:'File this item?';
+  return `<span class="fileconfirm" data-fileconfirm="${esc(id)}"><small class="warn">${esc(what)}</small> <button class="primary" data-file="${esc(id)}" data-confirmed="1">Confirm</button><button data-filecancel="${esc(id)}">Cancel</button></span>`}
 function actionsHtml(i){const m=i.meta||{};let h='';
   if(!i.ticked){
     if(m.refused)h+=`<small class="warn" data-refused="${esc(i.id)}" style="display:block;overflow-wrap:anywhere">Not filed automatically: ${esc(m.refused)}</small>`;
@@ -238,7 +241,7 @@ function actionsHtml(i){const m=i.meta||{};let h='';
     if(!i.locked)h+=`<button data-flag="cloud" data-id="${esc(i.id)}" data-val="${m.cloud==='true'?'false':'true'}" aria-pressed="${m.cloud==='true'}" title="Cloud sends the task to the Sonnet cloud lane">${m.cloud==='true'?'Cloud: on':'Cloud: off'}</button>`;
     if(i.held&&!i.locked)h+=`<button class="primary" data-release="${esc(i.id)}" title="Take the item out of its hold: its Milestone line becomes 'in' and auto-filing may file it">Release</button>`;
     if(!i.locked||i.pieceUnfiled>0){const armed=lintArmed.has(i.id);
-      h+=`<button class="primary" data-file="${esc(i.id)}" title="${i.pieceTotal?'Queue each unfiled piece as its own Agent Manager task, in order':'Queue this item as an Agent Manager task'}">${armed?'File anyway':'File'}</button>`;
+      h+=`<button class="primary" data-file="${esc(i.id)}" data-n="${i.pieceUnfiled||0}" title="${i.pieceTotal?'Queue each unfiled piece as its own Agent Manager task, in order':'Queue this item as an Agent Manager task'}">${armed?'File anyway':'File'}</button>`;
       if(i.lint&&i.lint.length)h+=`<br><small class="warn">Polling language: ${esc(i.lint.join(', '))}. Reword it to use a trigger${armed?', or press File anyway':''}.</small>`;
       if(i.sizeLint&&i.sizeLint.length)h+=`<br><small class="warn" style="overflow-wrap:anywhere">${esc(i.sizeLint.join('. '))}.</small>`;
       if(i.failureLint&&i.failureLint.length)h+=`<br><small class="warn">${esc(i.failureLint.join(', '))}. Add one line: Failure states: &lt;state&gt; -&gt; &lt;responder&gt; by &lt;deadline&gt;, or none (reason).</small>`}
@@ -508,6 +511,9 @@ document.addEventListener('click',async ev=>{
     else{toast('Start request succeeded (no URL returned)')}
   }catch(e){toast('Start failed: '+e.message)}return}
   const fb=ev.target.closest('[data-file]'),pb=ev.target.closest('[data-flag]');
+  if(fb&&!fb.dataset.confirmed&&!fb.dataset.chain){fb.outerHTML=fileConfirmHtml(fb.dataset.file,+fb.dataset.n||0);return}
+  const fc=ev.target.closest('[data-filecancel]');
+  if(fc){try{await openFile('checklist.md')}catch(e){toast(e.message)}return}
   if(fb||pb){try{
     if(pb){await post(`/api/features/${cur}/checklist/${pb.dataset.id}/flag`,{flag:pb.dataset.flag,value:pb.dataset.val==='true'})}
     else{const id=fb.dataset.file,msg=$('file-msg');msg.textContent='';msg.style.display='none';
