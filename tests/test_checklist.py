@@ -60,7 +60,7 @@ class ParseRenderTests(Base):
         self.assertEqual(cl.render(cl.parse(FIXTURE)), FIXTURE)
 
     def test_the_real_checklist_round_trips(self):
-        real = (Path(__file__).resolve().parents[1] / "features" / "feature-forge" / "checklist.md").read_text(encoding="utf-8")
+        real = (Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "feature-forge-checklist.md").read_text(encoding="utf-8")
         self.assertEqual(cl.render(cl.parse(real)), real)
 
     def test_body_lines_belong_to_their_item(self):
@@ -142,9 +142,20 @@ class PieceOpTests(Base):
     def pieces_of(self, item_id):
         return cl.pieces(self.by_id()[item_id])
 
-    def test_add_with_pieces_labels_them_from_the_new_item_number(self):
-        self.apply({"op": "add", "title": "Fifth", "body": "why", "deps": ["FF-4"],
-                    "pieces": ["First task", {"title": "Second task", "body": "Edit core.py.\nAcceptance: tests pass."}]})
+    def add_with_pieces(self, title, pieces, **extra):
+        """An add op may not carry pieces (a new item is created first); the pieces follow in a change op for the new item."""
+        self.apply(dict({"op": "add", "title": title}, **extra))
+        new_id = sorted(self.by_id(), key=lambda i: int(i.split("-")[1]))[-1]
+        self.apply({"op": "change", "id": new_id, "pieces": pieces})
+        return new_id
+
+    def test_an_add_op_that_carries_pieces_is_refused(self):
+        self.assertIn("add ops must not carry pieces", self.refused({"op": "add", "title": "Fifth", "pieces": ["A"]}))
+        self.assertEqual(self.text(), FIXTURE)
+
+    def test_pieces_added_by_a_change_op_are_labelled_from_the_item_number(self):
+        self.add_with_pieces("Fifth", ["First task", {"title": "Second task", "body": "Edit core.py.\nAcceptance: tests pass."}],
+                             body="why", deps=["FF-4"])
         ps = self.pieces_of("FF-5")
         self.assertEqual([(p["id"], p["title"], p["ticked"]) for p in ps], [("5a", "First task", False), ("5b", "Second task", False)])
         self.assertEqual(ps[1]["body"], "Edit core.py.\nAcceptance: tests pass.")
@@ -153,12 +164,12 @@ class PieceOpTests(Base):
         self.assertIn("  - [ ] 5b Second task\n    Edit core.py.\n    Acceptance: tests pass.", self.text())
 
     def test_the_rendered_result_round_trips_and_is_stable(self):
-        self.apply({"op": "add", "title": "Fifth", "pieces": [{"title": "A", "body": "text"}, "B"]})
+        self.add_with_pieces("Fifth", [{"title": "A", "body": "text"}, "B"])
         text = self.text()
         self.assertEqual(cl.render(cl.parse(text)), text)
 
     def test_change_appends_pieces_with_the_next_free_labels_and_leaves_existing_ones(self):
-        self.apply({"op": "add", "title": "Fifth", "pieces": ["A", "B"]})
+        self.add_with_pieces("Fifth", ["A", "B"])
         before = [dict(p) for p in self.pieces_of("FF-5")]
         self.apply({"op": "change", "id": "FF-5", "pieces": [{"title": "C", "body": "later"}]})
         ps = self.pieces_of("FF-5")
@@ -166,10 +177,10 @@ class PieceOpTests(Base):
         self.assertEqual(ps[:2], before)
         self.assertEqual(ps[2]["body"], "later")
 
-    def test_labels_skip_taken_ones(self):
+    def test_new_labels_continue_after_the_highest_taken_one(self):
         store.write_file(self.slug, "checklist.md", FIXTURE + "  - [x] 4a Old <!-- merged: abc1234 -->\n  - [ ] 4c Odd\n", self.root)
         self.apply({"op": "change", "id": "FF-4", "pieces": ["New one", "New two"]})
-        self.assertEqual([p["id"] for p in self.pieces_of("FF-4")], ["4a", "4c", "4b", "4d"])
+        self.assertEqual([p["id"] for p in self.pieces_of("FF-4")], ["4a", "4c", "4d", "4e"])
 
     def test_a_filed_item_can_gain_pieces_and_is_marked_changed(self):
         self.apply({"op": "change", "id": "FF-1", "pieces": ["Late task"]})
@@ -184,14 +195,14 @@ class PieceOpTests(Base):
         self.assertEqual(self.pieces_of("FF-6"), [])
 
     def test_bad_pieces_are_refused_and_nothing_is_written(self):
-        for bad in ([], "title", [{"body": "no title"}], [""], ["a --> b"], [{"title": "ok", "body": "x --> y"}], [{"title": "ok", "body": "z" * 2001}],
+        for bad in ("title", [{"body": "no title"}], [""], ["a --> b"], [{"title": "ok", "body": "x --> y"}], [{"title": "ok", "body": "z" * 2001}],
                     [5], ["x"] * 27):
             with self.subTest(pieces=bad if len(str(bad)) < 40 else "long"):
-                self.refused({"op": "add", "title": "T", "pieces": bad})
+                self.refused({"op": "change", "id": "FF-4", "pieces": bad})
         self.assertEqual(self.text(), FIXTURE)
 
     def test_26_pieces_fit_and_the_next_one_does_not(self):
-        self.apply({"op": "add", "title": "Big", "pieces": [f"p{n}" for n in range(26)]})
+        self.add_with_pieces("Big", [f"p{n}" for n in range(26)])
         self.assertEqual(len(self.pieces_of("FF-5")), 26)
         self.assertIn("at most 26", self.refused({"op": "change", "id": "FF-5", "pieces": ["one too many"]}))
 
@@ -249,10 +260,15 @@ class AddTests(Base):
         self.assertTrue(text.startswith(FIXTURE.rstrip("\n")))
 
     def test_add_validation(self):
-        for bad in [{"title": ""}, {"title": "x" * 200}, {"title": "a --> b"}, {"title": "ok", "deps": ["FF-99"]},
-                    {"title": "ok", "deps": ["nope"]}, {"title": "ok", "body": "x --> y"}]:
+        for bad in [{"title": ""}, {"title": "x" * 200}, {"title": "a --> b"}, {"title": "ok", "body": "x --> y"}]:
             with self.subTest(op=bad):
                 self.refused(dict(bad, op="add"))
+        # a dependency that is missing or not a whole item is refused by the proposal resolver, with an error that names it
+        for deps, word in ((["FF-99"], "FF-99"), (["nope"], "nope")):
+            with self.subTest(deps=deps):
+                with self.assertRaises(ValueError) as ctx:
+                    self.apply({"op": "add", "title": "ok", "deps": deps})
+                self.assertIn(word, str(ctx.exception))
         self.assertEqual(self.text(), FIXTURE)
 
 

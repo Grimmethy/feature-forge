@@ -412,15 +412,29 @@ def _do_change(entries, op):
     if "deps" in op:
         _set_deps(it, _clean_deps(op["deps"], known, it["id"]))
     if op.get("pieces") is not None:                       # new pieces are appended; existing ones (ticked or filed) are never touched
+        if not isinstance(op["pieces"], list):
+            raise ChecklistError("pieces must be a list of titles or {title, body} objects")
+        for spec in op["pieces"]:
+            title = spec if isinstance(spec, str) else spec.get("title") if isinstance(spec, dict) else None
+            if not isinstance(title, str):
+                raise ChecklistError("each piece needs a title: a text, or an object with a text title")
         _lead, existing_blocks = split_item_body("\n".join(it["body"]))
         if existing_blocks:
-            start_label = next_piece_label(existing_blocks)
+            try:
+                start_label = next_piece_label(existing_blocks)
+            except ValueError:
+                raise ChecklistError(f"an item can have at most 26 pieces ({it['id']} has used the last label)")
         else:
             num = it["id"].split("-")[1]
             start_label = f"{num}a"
         new_lines: list[str] = []
         label = start_label
-        for spec in op["pieces"]:
+        for n, spec in enumerate(op["pieces"]):
+            if n:                                          # the label moves on only when another piece needs it, so 26 pieces fit (a..z)
+                try:
+                    label = _increment_label(label)
+                except ValueError:
+                    raise ChecklistError(f"an item can have at most 26 pieces ({it['id']}: cannot extend piece label beyond 'z')")
             title, body = (spec, "") if isinstance(spec, str) else (spec.get("title"), spec.get("body", "")) if isinstance(spec, dict) else (None, "")
             text = str(body or "").strip("\n")
             if len(text) > PIECE_BODY_CAP or "-->" in text or "<!--" in text:
@@ -428,10 +442,6 @@ def _do_change(entries, op):
             new_lines.append(f"- [ ] {label} {_clean_title(title)}")
             if text.strip():
                 new_lines.extend("  " + b for b in text.split("\n") if b.strip())
-            try:
-                label = _increment_label(label)
-            except ValueError:
-                raise ChecklistError(f"cannot extend piece label beyond 'z' for item {it['id']}")
         it["body"] = it["body"] + new_lines
     # Drop guard: tagged pieces (task:/filed:/merged:) must survive byte-identical.
     # Ignore the pipeline: stamp so stamping a piece doesn't trigger a false 'altered' error.
