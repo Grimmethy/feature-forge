@@ -3,7 +3,7 @@
 Routes: GET / (the single-page UI), GET /api/health, GET|POST /api/features, GET /api/features/<slug>/tree,
 GET|PUT /api/features/<slug>/file?path=, GET /api/features/<slug>/render?path=, GET /api/search?q=, GET /api/features/similar?title=&text=&repo=,
 GET /api/repos, GET /api/repos/unregistered, GET|POST /api/features/<slug>/repo, GET /api/features/<slug>/checklist, POST .../checklist/preview|apply,
-POST /api/features/<slug>/checklist/<id>/file|flag, POST /api/features/<slug>/sync, POST /api/features/<slug>/prior-art/search, POST /api/feature-search/all-filtered,
+POST /api/features/<slug>/checklist/<id>/file|flag|adopt, POST /api/features/<slug>/sync, POST /api/features/<slug>/prior-art/search, POST /api/feature-search/all-filtered,
 GET /api/feature-search and /api/feature-search/events (server-sent events), GET /api/repos/plan?name=, POST /api/repos/create, GET /api/views/board, GET /api/views/repos, GET /api/features/<slug>/graph.svg, POST /api/grill/<slug>/<sid>/proposal, and the grill routes: POST /api/grill/start,
 GET /api/grill/<slug>/sessions, POST /api/grill/<slug>/<sid>/begin|message (server-sent events), /save and /end.
 No timers and no polling: every response is computed when asked.
@@ -103,7 +103,7 @@ def create_app(root: Path | None = None) -> Flask:
     @app.errorhandler(filing.FilingError)
     def filing_error(e: filing.FilingError):
         msg = str(e)
-        code = 404 if msg.startswith("no such") else 502 if msg.startswith("Agent Manager did not accept") else 400
+        code = 409 if isinstance(e, filing.AdoptConflict) else 404 if msg.startswith("no such") else 502 if msg.startswith("Agent Manager did not accept") else 400
         return jsonify({"error": msg}), code
 
     @app.errorhandler(repo_create.RepoCreateError)
@@ -403,6 +403,14 @@ def create_app(root: Path | None = None) -> Flask:
         if piece is not None and not isinstance(piece, str):
             return jsonify({"error": "piece must be a piece label such as 4c"}), 400
         return jsonify(refile.refile_lost(slug, item_id, froot(), piece or None))
+
+    @app.post("/api/features/<slug>/checklist/<item_id>/adopt")
+    def checklist_adopt(slug, item_id):
+        """Link an unfiled item to a task that already exists in its repo's pipeline: {"task": "<full task id>"}. No new task record is written."""
+        task = (request.get_json(silent=True) or {}).get("task")
+        if not isinstance(task, str) or not task.strip():
+            return jsonify({"error": "task must be the id of an existing task"}), 400
+        return jsonify(filing.adopt_task(slug, item_id, task, froot()))
 
     @app.post("/api/features/<slug>/checklist/<item_id>/flag")
     def checklist_flag(slug, item_id):
