@@ -45,6 +45,10 @@ class FilingError(RuntimeError):
     pass
 
 
+class AdoptConflict(FilingError):
+    """The item already has a task (or is done): adopting would replace it."""
+
+
 class NotRegisteredError(FilingError):
     """A repo name that matches no registered Agent Manager project. Carries only the repo name."""
 
@@ -223,6 +227,37 @@ def parse_pipeline_stamp(stamp: str) -> str | None:
         return None
     m = PIPELINE_STAMP_RE.match(stamp.strip())
     return m.group(1).strip() if m else None
+
+
+def adopt_task(slug: str, item_id: str, task_id: str, root: Path | None = None) -> dict:
+    """Link an item to a task that already exists in its repo's pipeline (any state), exactly as File records a new one, without writing a task record.
+    Refused: a done or already filed item (AdoptConflict), an item with pieces, a task id that is not in that pipeline ('no such task')."""
+    from . import status
+    task_id = str(task_id or "").strip()
+    if not task_id:
+        raise FilingError("give the id of the existing task")
+    entries, it = _item(slug, item_id, root)
+    if it["ticked"]:
+        raise AdoptConflict(f"{item_id} is already done")
+    if checklist.is_locked(it):
+        raise AdoptConflict(f"{item_id} is already filed as {it['meta'].get('task')}")
+    if checklist.pieces(it):
+        raise FilingError(f"{item_id} has pieces: adopt works on an item without pieces")
+    item_repo = _item_repo_line(it)
+    repo = item_repo or grill.target_repo(slug, root)["name"]
+    if not repo:
+        raise FilingError("choose the repo for this feature first")
+    project = project_for(repo)
+    state, rec = status.find_task(project["pipelineDir"], task_id, exact=True)
+    if rec is None:
+        raise FilingError(f"no such task {task_id} in the {project['label']} pipeline")
+    it["meta"]["task"] = task_id
+    it["meta"]["filed"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    it["meta"]["pipeline"] = format_pipeline_stamp(project["label"])
+    it["meta"].pop("refused", None)
+    it["dirty"] = True
+    _write_entries(slug, entries, root)
+    return {"id": item_id, "task": task_id, "state": state, "repo": repo, "adopted": True}
 
 
 def set_flag(slug: str, item_id: str, flag: str, value: bool, root: Path | None = None) -> dict:
