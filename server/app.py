@@ -389,6 +389,11 @@ def create_app(root: Path | None = None) -> Flask:
         piece = (request.get_json(silent=True) or {}).get("piece")
         if piece is not None and not isinstance(piece, str):
             return jsonify({"error": "piece must be a piece label such as 4c"}), 400
+        with_deps = (request.get_json(silent=True) or {}).get("withDeps")
+        if with_deps is not None and not isinstance(with_deps, bool):
+            return jsonify({"error": "withDeps must be true or false"}), 400
+        if with_deps:
+            return jsonify(filing.file_item_with_deps(slug, item_id, bool(accept), froot(), piece))
         return jsonify(filing.file_item(slug, item_id, bool(accept), froot(), piece))
 
     @app.post("/api/features/<slug>/checklist/<item_id>/refile")
