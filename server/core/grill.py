@@ -234,7 +234,7 @@ def reuse_section(slug: str, root: Path | None = None, repos: Path | None = None
 
 
 def build_seed(slug: str, root: Path | None = None, repos: Path | None = None, protocol: Path | None = None,
-               node: str = "feature", principles: dict | None = None) -> str:
+               node: str = "feature", principles: dict | None = None) -> tuple[str, dict]:
     fdir = store.feature_dir(slug, root)
     proto = Path(protocol) if protocol is not None else PROTOCOL_PATH
     protocol_text = proto.read_text(encoding="utf-8") if proto.is_file() else ""
@@ -288,8 +288,7 @@ def build_seed(slug: str, root: Path | None = None, repos: Path | None = None, p
     if tgt["exists"]:
         repo = Path(tgt["path"])
         docs_lines, docs_stats = grill_seed.docs_section(repo)
-        for line in docs_lines:
-            add(f"target repo `{tgt['name']}`: {line}", "")
+        add(f"target repo `{tgt['name']}`: documents", "\n".join(docs_lines))
         tree_lines_list, tree_stats = grill_seed.tree_lines(repo)
         add(f"target repo `{tgt['name']}`: file tree", "\n".join(tree_lines_list))
         target = (f"The target repo is `{tgt['name']}` at `{tgt['path']}`. "

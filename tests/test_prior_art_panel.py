@@ -176,14 +176,14 @@ class GrillSeedTests(unittest.TestCase):
             d = feature(root, "bom-swap", CONTRACT)
             proto = root / "protocol.md"
             proto.write_text("protocol", encoding="utf-8")
-            seed = grill.build_seed("bom-swap", root, root / "repos", proto)
+            seed = grill.build_seed("bom-swap", root, root / "repos", proto)[0]
             self.assertIn("Adopt or build `partcad/partcad`?", seed)
             self.assertIn("Adopt or build `kicad/kicad`?", seed)
             self.assertNotIn("bomforge`?", seed)
             self.assertEqual(adopt_pending.path_for(d).read_text().splitlines(),
                              ["Adopt or build `partcad/partcad`?", "Adopt or build `kicad/kicad`?"])
             adopt_cases.record_answer(d, "https://github.com/partcad/partcad", "adopt")
-            seed = grill.build_seed("bom-swap", root, root / "repos", proto)
+            seed = grill.build_seed("bom-swap", root, root / "repos", proto)[0]
             self.assertNotIn("Adopt or build `partcad/partcad`?", seed)
             self.assertIn("Adopt or build `kicad/kicad`?", seed)
 

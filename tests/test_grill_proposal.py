@@ -53,7 +53,7 @@ class Base(unittest.TestCase):
 
 class ItemSeedTests(Base):
     def seed(self, node):
-        return grill.build_seed(self.slug, self.root, Path(self.root) / "norepos", self.proto, node=node)
+        return grill.build_seed(self.slug, self.root, Path(self.root) / "norepos", self.proto, node=node)[0]
 
     def test_an_item_seed_carries_the_item_its_neighbours_and_the_job(self):
         seed = self.seed("FF-2")
@@ -86,7 +86,12 @@ class StartAndStreamTests(Base):
     def test_the_first_turn_of_an_item_session_sends_the_item_seed(self):
         grill.start(self.slug, "FF-2", root=self.root)
         sent = []
-        grill._urlopen = lambda req, timeout=None: (sent.append(json.loads(req.data.decode())) or io.BytesIO(b"data: {}\n\n"))
+        def fake_open(req, timeout=None):
+            if req.data is None:                  # a GET (the session's transcript): nothing to record
+                return io.BytesIO(json.dumps({"transcript": []}).encode())
+            sent.append(json.loads(req.data.decode()))
+            return io.BytesIO(b"data: {}\n\n")
+        grill._urlopen = fake_open
         list(grill.stream_turn(self.slug, "chat-1-abc", None, self.root, Path(self.root) / "norepos"))
         self.assertIn("checklist item FF-2", sent[0]["message"])
 
