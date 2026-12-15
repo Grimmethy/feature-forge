@@ -475,6 +475,42 @@ def file_item(slug: str, item_id: str, accept_lint: bool = False, root: Path | N
         return _file_item_locked(slug, item_id, accept_lint, root, piece)
 
 
+_FILE_FIRST_RE = re.compile(r"^file (\S+) first:")
+
+
+def file_item_with_deps(slug: str, item_id: str, accept_lint: bool = False, root: Path | None = None, piece: str | None = None) -> dict:
+    """File an item and, one at a time, whatever it is refused for ('file FF-x first: ...'): the dependency is filed first, then the item. The result is
+    file_item's result for the item asked for, plus 'alsoFiled': the results of the dependencies filed on the way, in the order they were filed.
+    A dependency that cannot be filed raises its own error (nothing after it is tried); an item is never visited twice, so a cycle ends in the refusal."""
+    also: list[dict] = []
+    seen = {item_id}
+
+    def go(iid: str, pc: str | None) -> dict:
+        while True:
+            try:
+                return file_item(slug, iid, accept_lint, root, pc)
+            except FilingError as e:
+                m = _FILE_FIRST_RE.match(str(e))
+                if not m:
+                    raise
+                dep = m.group(1)
+                if re.fullmatch(r"FF-\d+", dep):
+                    if dep in seen:
+                        raise
+                    seen.add(dep)
+                    also.append(go(dep, None))
+                else:                                       # an earlier piece of this same item
+                    key = f"{iid}/{dep}"
+                    if key in seen:
+                        raise
+                    seen.add(key)
+                    also.append(file_item(slug, iid, accept_lint, root, dep))
+
+    out = go(item_id, piece)
+    out["alsoFiled"] = also
+    return out
+
+
 def _file_item_locked(slug: str, item_id: str, accept_lint: bool = False, root: Path | None = None, piece: str | None = None) -> dict:
     """File an item as Agent Manager tasks. An item without pieces is one task; an item with pieces files each unfiled piece as its own task,
     in order, each waiting for the one before (or just one piece when `piece` names it). Returns {id, task, premium, warnings} plus a `pieces`

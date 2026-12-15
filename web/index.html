@@ -449,6 +449,10 @@ async function runSearch(){
   const hits=await api('/api/search?q='+encodeURIComponent(q));
   $('view').innerHTML=hits.length?hits.map(h=>`<div class="hit" data-s="${esc(h.slug)}" data-p="${esc(h.path)}"><b>${esc(h.slug)}/${esc(h.path)}</b><small>${esc(h.snippet)}</small></div>`).join(''):'<p><small>No matches.</small></p>';
 }
+// A refusal 'file FF-x first: ...' gets one button that files FF-x first and then the item (the server does it in order, withDeps).
+function offerChain(msg,id){const m=/^file (\S+) first:/.exec(msg.textContent||'');if(!m)return;
+  const b=document.createElement('button');b.dataset.file=id;b.dataset.chain='1';b.textContent=`File ${m[1]} first, then ${id}`;
+  msg.appendChild(document.createTextNode(' '));msg.appendChild(b)}
 function displayError(element, response) {
   if (response && response.body) {
     try {
@@ -503,7 +507,7 @@ document.addEventListener('click',async ev=>{
     else{const id=fb.dataset.file,msg=$('file-msg');msg.textContent='';msg.style.display='none';
       const row=(await api(`/api/features/${cur}/checklist`)).find(r=>r.id===id);
       if(row&&row.lint.length&&!lintArmed.has(id)){lintArmed.add(id);await openFile('checklist.md');return}
-      let r;try{r=await post(`/api/features/${cur}/checklist/${id}/file`,{acceptLint:lintArmed.has(id)})}catch(e){
+      let r;try{r=await post(`/api/features/${cur}/checklist/${id}/file`,{acceptLint:lintArmed.has(id),withDeps:fb.dataset.chain==='1'})}catch(e){
         msg.style.display='';
         if(e.status===409){
           let j;try{j=JSON.parse(e.body||'{}')}catch{j={}}
@@ -516,11 +520,11 @@ document.addEventListener('click',async ev=>{
         }
         else if(e.status){displayError(msg, e)}
         else{msg.textContent='Request failed'}
-        return
+        offerChain(msg,id);return
       }
       lintArmed.delete(id);
       const made=(r.pieces&&r.pieces.length)?r.pieces.map(x=>x.piece+' '+x.task).join(', '):r.task;const pe=r.premiumError||(r.pieces||[]).map(x=>x.premiumError).find(Boolean);
-      toast(`Filed ${id} as ${made}${pe?' (premium not set: '+pe+')':''}`);await loadLibrary()}
+      toast(`Filed ${(r.alsoFiled||[]).map(x=>x.id+', ').join('')}${id} as ${made}${pe?' (premium not set: '+pe+')':''}`);await loadLibrary()}
     await openFile('checklist.md')}catch(e){toast(e.message)}return}
   const sl=ev.target.closest('[data-stall]');
   if(sl){try{const f=features.find(x=>x.slug===sl.dataset.stall);await openFeature(sl.dataset.stall,'checklist.md');if(f)$('view').insertAdjacentHTML('afterbegin',stallView.noteHtml(f))}catch(e){toast(e.message)}return}
