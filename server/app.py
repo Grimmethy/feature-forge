@@ -289,7 +289,7 @@ def create_app(root: Path | None = None) -> Flask:
         sized = dict(zip((i["id"] for i in unfiled), filing.size_warnings(
             slug, [{"title": i["title"], "body": "\n".join(i["body"])} for i in unfiled], froot())))
         return jsonify([{"sizeLint": sized.get(i["id"], []),
-                         "id": i["id"], "title": i["title"], "ticked": i["ticked"], "locked": checklist.is_locked(i), "held": checklist.is_held(i), "heldLine": checklist.held_line(i),
+                         "id": i["id"], "title": i["title"], "ticked": i["ticked"], "locked": checklist.is_locked(i), "held": checklist.is_held(i), "heldLine": checklist.held_line(i), "milestone": checklist.milestone(i),
                          "deps": checklist._deps(i), "body": "\n".join(checklist.plain_body(i)), "meta": i["meta"],
                          "pieces": checklist.pieces(i), "pieceDone": sum(p["ticked"] for p in checklist.pieces(i)),
                          "pieceTotal": len(checklist.pieces(i)),
@@ -567,7 +567,7 @@ def create_app(root: Path | None = None) -> Flask:
             pass  # no checklist yet, self-dep not possible
         try:
             new_id = checklist.add_item(slug=slug, title=title.strip(), body=str(body.get("body", "")),
-                                  premium=premium, deps=deps, root=froot())
+                                  premium=premium, deps=deps, root=froot(), milestone=body.get("milestone"))
         except ValueError as e:
             status = 404 if "not found" in str(e).lower() else 400
             return jsonify({"error": str(e)}), status
