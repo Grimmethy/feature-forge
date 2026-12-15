@@ -489,6 +489,8 @@ def file_item(slug: str, item_id: str, accept_lint: bool = False, root: Path | N
         project = project_for(feature_repo)
     by_id = {i["id"]: i for i in checklist.items(entries)}
     dep_tasks = _item_dep_tasks(by_id, item_id, it)
+    if it["meta"].pop("refused", None) is not None:       # written back only by the write that records the new task
+        it["dirty"] = True
     dep_repos: dict = {}
     for _i in checklist.items(entries):
         for _q in (checklist.pieces(_i) or [_i]):

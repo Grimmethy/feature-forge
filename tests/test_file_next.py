@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[0]))
 from test_manager import NOW, Base                              # the temp project, fake queue script and dashboard
-from server.core import checklist, file_next, manager, store
+from server.core import checklist, file_next, filing, manager, stall, store
 
 FILED = (NOW - timedelta(minutes=150)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -247,6 +247,31 @@ class TickTests(FeedBase):
         self.assertEqual(self.calls, [])
         self.assertIsNone(self.items()["FF-2"]["meta"].get("task"))
         self.assertTrue(any(row.get("kind") == "gate" for row in (json.loads(l) for l in (self.root / self.slug / "manager.jsonl").read_text().splitlines())))
+
+    def test_a_refusal_is_kept_on_the_item_and_shown_on_the_list_card(self):
+        def refuse(cmd, **kw):
+            raise filing.FilingError("Failure states: none needs a reason --> see the line")
+        saved, filing.runner = filing.runner, refuse
+        try:
+            r = self.tick(env_overrides={"FEATUREFORGE_MANAGER_MODE": "on", "FEATUREFORGE_MANAGER_FILE_NEXT": "on"})
+        finally:
+            filing.runner = saved
+        self.assertTrue(r["done"].startswith("error:"), r["done"])                    # a refusal that is not the owner's stays an error on the ledger
+        meta = self.items()["FF-2"]["meta"]
+        self.assertIn("Failure states, none needs a reason", meta["refused"])
+        self.assertNotIn("Failure", [k for k in meta])                                # a ':' in the reason did not become a meta key
+        self.assertIn("FF-2: OWNER: not filed automatically: ", (self.root / self.slug / "notes.md").read_text())
+        row = [x for x in store.list_features(self.root) if x["slug"] == self.slug]
+        stall.annotate(row, self.root, projects=filing.all_projects())
+        self.assertEqual(row[0]["stall"]["colour"], "red")
+        self.assertIn("FF-2 not filed: Failure states, none", row[0]["stall"]["line"])
+
+    def test_filing_the_item_removes_the_refusal(self):
+        manager._keep_refusal(self.slug, "FF-2", "no: you cannot", self.root)
+        self.assertEqual(self.items()["FF-2"]["meta"]["refused"], "no, you cannot")
+        filing.file_item(self.slug, "FF-2", root=self.root)
+        self.assertNotIn("refused", self.items()["FF-2"]["meta"])
+        self.assertTrue(self.items()["FF-2"]["meta"]["task"])
 
     def test_the_global_off_switch_and_a_per_outcome_off_stop_it(self):
         self.assertEqual(self.tick(env_overrides={"FEATUREFORGE_MANAGER_MODE": "off"})["result"], "off")
