@@ -207,7 +207,8 @@ def _classify(state: str, rec: dict, pipeline: str):
         # A noop counts as 'no change needed' only when the resolution explicitly says so AND there's a reason (the lane's answer).
         # A noop from an empty draft ('produced no diff', 'outcome=unclassified') or a resolution of 'needs-human-decision'/'decompose'
         # means nothing was built: list under 'Not decided' with reason 'the draft was empty: nothing was built'.
-        resolution = str(rec.get("resolution") or "")
+        # Real task records carry the resolution under 'adhocResolution' ('resolution' is None on them); 'resolution' stays as a fallback.
+        resolution = str(rec.get("adhocResolution") or rec.get("resolution") or "")
         implement_response = str(rec.get("implementResponse") or "")
         history = rec.get("history") or []
         history_text = " ".join(str(h.get("detail") or h.get("stage") or "") for h in history if isinstance(h, dict))
