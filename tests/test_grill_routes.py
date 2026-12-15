@@ -78,6 +78,14 @@ class GrillRouteTests(unittest.TestCase):
         self.assertEqual((r["name"], r["exists"]), ("alpha", True))
         self.assertIn("repo: alpha", store.read_file(self.slug, "request.md", self.root))
 
+    def test_a_visibility_line_in_request_md_only_preselects_the_choice(self):
+        url = f"/api/features/{self.slug}/repo"
+        self.assertEqual(self.client.get(url).get_json()["visibility"], "private")
+        store.write_file(self.slug, "request.md", "repo: brand-new\nvisibility: Public\nbuild a thing\n", self.root)
+        self.assertEqual(self.client.get(url).get_json()["visibility"], "public")
+        store.write_file(self.slug, "request.md", "repo: brand-new\nvisibility: secret\n", self.root)
+        self.assertEqual(self.client.get(url).get_json()["visibility"], "private", "an unknown value is not a choice")
+
     def test_changing_the_repo_replaces_the_line_instead_of_adding_one(self):
         self.client.post(f"/api/features/{self.slug}/repo", json={"name": "alpha"})
         r = self.client.post(f"/api/features/{self.slug}/repo", json={"name": "brand-new"}).get_json()

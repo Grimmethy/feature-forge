@@ -548,7 +548,11 @@ def create_app(root: Path | None = None) -> Flask:
     @app.get("/api/features/<slug>/repo")
     def get_repo(slug):
         store.feature_dir(slug, froot())
-        return jsonify(grill.target_repo(slug, froot()))
+        out = grill.target_repo(slug, froot())
+        # A 'visibility: public' line in request.md only pre-selects the choice on the Create repo panel; nothing is created without the owner's press.
+        m = re.search(r"^visibility:\s*(public|private)\s*$", store.read_file(slug, "request.md", froot()), re.M | re.I)
+        out["visibility"] = m.group(1).lower() if m else "private"
+        return jsonify(out)
 
     @app.post("/api/features/<slug>/repo")
     def set_repo(slug):
