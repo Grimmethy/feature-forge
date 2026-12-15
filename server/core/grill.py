@@ -814,7 +814,8 @@ def format_transcript(entries: list[dict]) -> str:
             seen_seed = True
             continue
         if e["role"] == "user":
-            out.append("**Owner:**\n\n" + text)
+            # An answer an operator session typed carries the label '(Operator session...' and is saved as the operator's, never as the owner's.
+            out.append(("**Operator (not the owner):**\n\n" if text.startswith("(Operator session") else "**Owner:**\n\n") + text)
         elif seen_seed:
             out.append("**Grill:**\n\n" + text)
     return "\n\n---\n\n".join(out)

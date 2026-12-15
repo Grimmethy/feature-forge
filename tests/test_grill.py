@@ -216,6 +216,23 @@ class SaveTests(GrillTestBase):
         self.assertIn("**Owner:**\n\nyes, alpha", text)
         self.assertEqual(text.count("**Grill:**"), 2)
 
+    def test_an_answer_labelled_as_an_operator_session_is_saved_as_the_operators_not_the_owners(self):
+        text = grill.format_transcript([
+            {"role": "user", "text": "SEED"},
+            {"role": "assistant", "text": "Q1 - scope?"},
+            {"role": "user", "text": "(Operator session, not the owner.) all plugins"},
+            {"role": "assistant", "text": "Q2 - trigger?"},
+            {"role": "user", "text": "on merge"},
+        ])
+        self.assertIn("**Operator (not the owner):**\n\n(Operator session, not the owner.) all plugins", text)
+        self.assertIn("**Owner:**\n\non merge", text)
+        self.assertEqual(text.count("**Owner:**"), 1)
+
+    def test_the_protocol_tells_the_grill_to_name_who_answered(self):
+        text = grill.PROTOCOL_PATH.read_text(encoding="utf-8")
+        self.assertIn("Operator (not the owner)", text)
+        self.assertIn("(Operator session", text)
+
     def test_save_appends_a_session_block_without_the_placeholder(self):
         slug = self.feature()
         grill.start(slug, root=self.root)

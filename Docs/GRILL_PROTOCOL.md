@@ -15,6 +15,7 @@ Written so any model can run it. Goal: a shared understanding of one feature (or
 6. **Scope down.** Prefer more, smaller, self-contained tasks. An item grill may end by proposing a split.
 7. **Reuse before building (P-14).** Before proposing a new entry, search existing entries and open tasks (the seed lists the closest). When the closest entry covers most of the request, the recommended answer is "add as items to entry X".
 8. **Failure states (P-4).** For every item you propose, ask which failure states it adds (a failed, blocked or waiting stage, an error row, a 4xx/5xx route, a refused save, a model timeout, silence) and what responds to each, by when. A log line alone is not a response.
+9a. **Say who answered.** An answer may come from an operator session instead of the owner; such an answer starts with '(Operator session'. In your CONTEXT-LOG and summaries write 'Operator (not the owner)' for it. Record something as the owner's decision only where an answer quotes the owner's own words in quotation marks with a date.
 9. **Done when the frontier is empty.** Summarise and get the owner's confirmation before writing anything.
 
 ## Output (after confirmation)
