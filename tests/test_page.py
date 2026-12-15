@@ -51,6 +51,15 @@ class PageTests(unittest.TestCase):
         self.assertEqual(SCRIPT.count("setTimeout"), 1)
         self.assertIn("simTimer=setTimeout(fetchSimilar,300)", SCRIPT)
 
+    def test_the_critical_buttons_use_the_dashboard_critical_client_and_its_routes(self):
+        """Row 2451 of the 2026-12-14 friction run: the buttons posted /api/critical/set, which neither this server nor the dashboard has (405).
+        The dashboard's routes are POST /api/critical {type, id, by} and POST /api/critical/clear {by}; web/critical-client.js talks to them."""
+        self.assertNotIn("/api/critical/set", SCRIPT)
+        self.assertIn("createCriticalClient('')", SCRIPT)
+        self.assertIn(".setCritical(slug,", SCRIPT)
+        self.assertIn(".clearCritical(", SCRIPT)
+        self.assertIn('<script src="critical-client.js"></script>', PAGE)
+
     def test_the_stream_reader_handles_chunks_and_errors(self):
         self.assertIn("ev.type==='chunk'", SCRIPT)
         self.assertIn("ev.type==='error'", SCRIPT)
