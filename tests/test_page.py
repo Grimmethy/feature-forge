@@ -60,6 +60,12 @@ class PageTests(unittest.TestCase):
         self.assertIn(".clearCritical(", SCRIPT)
         self.assertIn('<script src="critical-client.js"></script>', PAGE)
 
+    def test_a_held_item_shows_its_hold_and_a_release_button_that_posts_to_the_release_route(self):
+        self.assertIn("data-held=", SCRIPT)
+        self.assertIn("data-release=", SCRIPT)
+        self.assertIn("/release`", SCRIPT)
+        self.assertIn("if(i.held&&!i.locked)h+=`<button class=\"primary\" data-release=", SCRIPT)
+
     def test_the_stream_reader_handles_chunks_and_errors(self):
         self.assertIn("ev.type==='chunk'", SCRIPT)
         self.assertIn("ev.type==='error'", SCRIPT)

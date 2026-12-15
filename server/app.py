@@ -261,7 +261,7 @@ def create_app(root: Path | None = None) -> Flask:
         sized = dict(zip((i["id"] for i in unfiled), filing.size_warnings(
             slug, [{"title": i["title"], "body": "\n".join(i["body"])} for i in unfiled], froot())))
         return jsonify([{"sizeLint": sized.get(i["id"], []),
-                         "id": i["id"], "title": i["title"], "ticked": i["ticked"], "locked": checklist.is_locked(i), "held": checklist.is_held(i),
+                         "id": i["id"], "title": i["title"], "ticked": i["ticked"], "locked": checklist.is_locked(i), "held": checklist.is_held(i), "heldLine": checklist.held_line(i),
                          "deps": checklist._deps(i), "body": "\n".join(checklist.plain_body(i)), "meta": i["meta"],
                          "pieces": checklist.pieces(i), "pieceDone": sum(p["ticked"] for p in checklist.pieces(i)),
                          "pieceTotal": len(checklist.pieces(i)),
@@ -397,6 +397,11 @@ def create_app(root: Path | None = None) -> Flask:
         if not isinstance(body.get("value"), bool):
             return jsonify({"error": "value must be true or false"}), 400
         return jsonify(filing.set_flag(slug, item_id, str(body.get("flag")), body["value"], froot()))
+
+    @app.post("/api/features/<slug>/checklist/<item_id>/release")
+    def checklist_release(slug, item_id):
+        """Release a held item (a 'Milestone <n>: later' or 'out' line in its body): the line becomes 'Milestone <n>: in' so auto-filing takes it."""
+        return jsonify(checklist.release_item(slug, item_id, froot()))
 
     @app.post("/api/features/<slug>/checklist/<item_id>/carried")
     def checklist_carried(slug, item_id):

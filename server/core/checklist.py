@@ -100,6 +100,29 @@ def is_held(item: dict) -> bool:
     return any(HELD_RE.match(line) for line in plain_body(item))
 
 
+def held_line(item: dict) -> str:
+    """The first 'Milestone <n>: later|out' line of the item's body ('' when the item is not held)."""
+    return next((line.strip() for line in plain_body(item) if HELD_RE.match(line)), "")
+
+
+def release_item(slug: str, item_id: str, root: Path | None = None) -> dict:
+    """Release a held item: every 'Milestone <n>: later|out' line in its body becomes 'Milestone <n>: in', so auto-filing may take it.
+    Refused: an item that is not held, and one that is already filed (its task exists; the body no longer decides). Returns {id, lines}."""
+    entries, it = _find_item(slug, item_id, root)
+    if is_locked(it):
+        raise ChecklistError(f"{item_id} is already filed, so there is nothing to release")
+    changed = []
+    for n, line in enumerate(it["body"]):
+        if HELD_RE.match(line):
+            it["body"][n] = re.sub(r"(?i)^(\s*milestone\s+\d+\s*:\s*)(later|out)\b", r"\g<1>in", line)
+            changed.append(it["body"][n].strip())
+    if not changed:
+        raise ChecklistError(f"{item_id} is not held (no 'Milestone <n>: later' or 'Milestone <n>: out' line)")
+    it["dirty"] = True
+    store.write_file(slug, "checklist.md", render(entries), root)
+    return {"id": item_id, "lines": changed}
+
+
 def _deps(item: dict) -> list[str]:
     return [d for d in re.split(r"[,\s]+", item["meta"].get("deps", "")) if d]
 
