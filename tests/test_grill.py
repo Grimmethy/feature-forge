@@ -111,7 +111,7 @@ class RepoTests(GrillTestBase):
 class SeedTests(GrillTestBase):
     def test_no_repo_chosen_asks_for_the_repo_first_and_lists_repos(self):
         self.make_repo("alpha", readme="# Alpha\n\nMakes alphas.\n")
-        seed = grill.build_seed(self.feature(), self.root, self.repos, self.proto)
+        seed = grill.build_seed(self.feature(), self.root, self.repos, self.proto)[0]
         self.assertIn("PROTOCOL TEXT", seed)
         self.assertIn("READ-ONLY", seed)
         self.assertIn("No target repo is chosen yet", seed)
@@ -124,9 +124,11 @@ class SeedTests(GrillTestBase):
         (d / "src").mkdir()
         (d / "src" / "main.py").write_text("x = 1", encoding="utf-8")
         slug = self.feature("repo: alpha\nbuild a thing")
-        seed = grill.build_seed(slug, self.root, self.repos, self.proto)
+        seed = grill.build_seed(slug, self.root, self.repos, self.proto)[0]
         self.assertIn(str(d), seed)
-        self.assertIn("NEVER-WRITE-RULE", seed)
+        self.assertIn("CONTEXT.md (", seed)                     # the doc is listed with its size and first heading
+        self.assertIn("Read CONTEXT.md when you need its rules", seed)
+        self.assertNotIn("NEVER-WRITE-RULE", seed)              # body text is never put into the seed
         self.assertIn("src/main.py", seed)
         self.assertNotIn("No target repo is chosen yet", seed)
         self.assertNotIn("MUST be the repo", seed)
@@ -134,13 +136,13 @@ class SeedTests(GrillTestBase):
     def test_a_new_repo_name_is_called_new(self):
         self.make_repo("alpha", readme="# A\n\nx\n")
         slug = self.feature("repo: brand-new\nbuild a thing")
-        seed = grill.build_seed(slug, self.root, self.repos, self.proto)
+        seed = grill.build_seed(slug, self.root, self.repos, self.proto)[0]
         self.assertIn("NEW repo `brand-new`", seed)
 
     def test_long_context_files_are_truncated(self):
-        d = self.make_repo("alpha", context="x" * (grill.FILE_CAP * 2))
-        slug = self.feature("repo: alpha\n")
-        seed = grill.build_seed(slug, self.root, self.repos, self.proto)
+        self.make_repo("alpha")
+        slug = self.feature("repo: alpha\n" + "x" * (grill.FILE_CAP * 2))
+        seed = grill.build_seed(slug, self.root, self.repos, self.proto)[0]
         self.assertIn("[...truncated...]", seed)
         self.assertLess(len(seed), grill.CONTEXT_CAP + 6000)
 
