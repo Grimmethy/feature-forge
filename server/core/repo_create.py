@@ -99,7 +99,7 @@ def plan(name: str, repos: Path | None = None, visibility: str = "private") -> l
     has_origin = (p["repo"] / ".git").is_dir() and runner(["git", "-C", str(p["repo"]), "remote", "get-url", "origin"], capture_output=True, text=True).returncode == 0
     return [
         {"id": "git", "text": f"git init {p['repo']} with a README and a first commit", "done": (p["repo"] / ".git").is_dir()},
-        {"id": "github", "text": f"create the {'PUBLIC' if visibility == 'public' else 'private'} GitHub repo {gh_owner()}/{name} and push the first commit", "done": has_origin},
+        {"id": "github", "text": f"create the {'PUBLIC' if visibility == 'public' else 'private'} GitHub repo {gh_owner()}/{name} and push the first commit" + (" (a public repo is only created after every commit address is a " + NOREPLY + " one)" if visibility == "public" else ""), "done": has_origin},
         {"id": "register", "text": f"add {name} to the Agent Manager project registry (pool: true) after a backup of {filing.projects_path()}", "done": _registered(name)},
         {"id": "pipeline", "text": f"create the pipeline folder {p['pipeline']} with its task-domains.json and queue folders", "done": (p["pipeline"] / "task-domains.json").is_file()},
     ]
@@ -123,7 +123,22 @@ def _do_git(name: str, p: dict) -> None:
     _run(["git", "-C", str(repo), "commit", "-q", "-m", "Initial commit"], "git commit")
 
 
+NOREPLY = "@users.noreply.github.com"
+
+
+def _check_public_emails(p: dict) -> None:
+    """A public repo shows every commit's author and committer address to the world, so before the push each one must be a GitHub
+    users.noreply address; a personal one stops the step and is named (the commits stay as they are: the owner fixes the address)."""
+    out = _run(["git", "-C", str(p["repo"]), "log", "--format=%ae%n%ce"], "reading the commit addresses")
+    bad = sorted({e.strip() for e in out.splitlines() if e.strip() and not e.strip().lower().endswith(NOREPLY)})
+    if bad:
+        raise RepoCreateError("the public repo was not created: these commit addresses are not " + NOREPLY + " addresses: " + ", ".join(bad)
+                              + ". Set git config user.email to the noreply address, rewrite the commit, then create the repo again.")
+
+
 def _do_github(name: str, p: dict, visibility: str = "private") -> None:
+    if visibility == "public":
+        _check_public_emails(p)
     _run(["gh", "repo", "create", f"{gh_owner()}/{name}", f"--{visibility}", "--source", str(p["repo"]), "--remote", "origin", "--push"], "creating the GitHub repo")
 
 
