@@ -158,6 +158,40 @@ class NextUnitTests(FeedBase):
         self.assertIsNone(file_next.next_unit(slug, self.root))
 
 
+class BuiltByCarryTests(FeedBase):
+    """Friction 2758: an item that a merged carry (named for several items) already built is not filed again."""
+    def carry(self, name, merged=True, title="Carried by hand: FF-1 and FF-2 of Thing, the two together", text="Feature Forge entry 'Thing' items FF-1 and FF-2."):
+        rec = {"id": name, "title": title, "promptContext": {"rawText": text}}
+        if merged:
+            rec["mergedAt"] = "2026-12-14T21:51:14+00:00"
+        (self.pipe / "queue" / "done" / f"{name}.json").write_text(json.dumps(rec))
+
+    def test_an_item_named_by_a_merged_carry_of_this_feature_is_not_next(self):
+        self.checklist("- [x] FF-1 One <!-- -->\n- [ ] FF-2 Two <!-- -->\n- [ ] FF-3 Three <!-- -->\n")
+        self.carry("adhoc-carried-by-hand-ff-1-and-ff-2-of-thing-the-two-together-17")
+        u = file_next.next_unit(self.slug, self.root)
+        self.assertEqual(u["key"], "FF-3")
+
+    def test_without_the_merged_carry_the_item_is_next(self):
+        self.checklist("- [x] FF-1 One <!-- -->\n- [ ] FF-2 Two <!-- -->\n")
+        self.assertEqual(file_next.next_unit(self.slug, self.root)["key"], "FF-2")
+
+    def test_a_carry_that_never_merged_does_not_hold_the_item(self):
+        self.checklist("- [ ] FF-2 Two <!-- -->\n")
+        self.carry("adhoc-carried-by-hand-ff-1-and-ff-2-of-thing-the-two-together-17", merged=False)
+        self.assertEqual(file_next.next_unit(self.slug, self.root)["key"], "FF-2")
+
+    def test_a_merged_carry_of_another_feature_does_not_hold_the_item(self):
+        self.checklist("- [ ] FF-2 Two <!-- -->\n")
+        self.carry("adhoc-carried-by-hand-ff-1-and-ff-2-of-other-17", text="Feature Forge entry 'Other' items FF-1 and FF-2.", title="Carried by hand: FF-1 and FF-2 of Other")
+        self.assertEqual(file_next.next_unit(self.slug, self.root)["key"], "FF-2")
+
+    def test_the_tick_files_nothing_for_an_item_a_carry_built(self):
+        self.checklist("- [ ] FF-2 Two <!-- -->\n")
+        self.carry("adhoc-carried-by-hand-ff-1-and-ff-2-of-thing-the-two-together-17")
+        self.assertIsNone(file_next.decide([], self.root, env={"FEATUREFORGE_MANAGED_FEATURES": str(self.managed)}))
+
+
 class DecideTests(FeedBase):
     def cand(self, label, slug=None):
         return {"slug": slug or self.slug, "item": "FF-1", "task": "t", "label": label}
