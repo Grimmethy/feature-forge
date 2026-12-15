@@ -30,7 +30,7 @@ from . import proposal_resolve
 from . import failure_states, proposal_labels
 from .checklist_pieces import join_item_body, split_item_body, next_piece_label, _increment_label
 
-META_ORDER = ("task", "premium", "cloud", "deps", "after", "filed", "carried", "manual", "merged", "changed", "pipeline")
+META_ORDER = ("task", "premium", "cloud", "milestone", "deps", "after", "filed", "carried", "manual", "merged", "changed", "pipeline")
 TITLE_CAP = 120
 BODY_CAP = 6000
 OPS = ("add", "change", "split", "remove", "supersede")
@@ -103,32 +103,82 @@ def is_locked(item: dict) -> bool:
 
 
 HELD_RE = re.compile(r"^\s*milestone\s+\d+\s*:\s*(?:later|out)\b", re.I)
+MILESTONE_LINE_RE = re.compile(r"^\s*milestone\s+(\d+)\s*:\s*(in|later|out)\b", re.I)
+MILESTONE_META_RE = re.compile(r"^(\d+)\s*:\s*(in|later|out)$", re.I)
+MILESTONE_STATES = ("in", "later", "out")
+
+
+def milestone(item: dict) -> dict | None:
+    """The item's milestone as {'n': int, 'state': 'in'|'later'|'out', 'source': 'meta'|'body'}, or None when it has none.
+    The first-class field is the item's 'milestone: <n>:<state>' comment key; an item without it still reads its first
+    'Milestone <n>: in|later|out' body line, so every entry written before the field existed keeps working."""
+    m = MILESTONE_META_RE.match(str(item["meta"].get("milestone", "")).strip())
+    if m:
+        return {"n": int(m.group(1)), "state": m.group(2).lower(), "source": "meta"}
+    for line in plain_body(item):
+        m = MILESTONE_LINE_RE.match(line)
+        if m:
+            return {"n": int(m.group(1)), "state": m.group(2).lower(), "source": "body"}
+    return None
+
+
+def milestone_value(value) -> str:
+    """'2:later' (also '2 later', {'n': 2, 'state': 'later'}) -> the canonical '2:later'; '' or None clears the field (returns ''). Anything else is refused."""
+    if value is None or value == "":
+        return ""
+    if isinstance(value, dict):
+        value = f"{value.get('n')}:{value.get('state')}"
+    m = re.match(r"^(\d+)\s*:?\s*(in|later|out)$", str(value).strip(), re.I)
+    if not m:
+        raise ChecklistError("milestone must be '<n>:in', '<n>:later' or '<n>:out' (for example '2:later')")
+    return f"{int(m.group(1))}:{m.group(2).lower()}"
+
+
+def _set_milestone(item: dict, value) -> None:
+    text = milestone_value(value)
+    if text:
+        item["meta"]["milestone"] = text
+    else:
+        item["meta"].pop("milestone", None)
+    item["dirty"] = True
 
 
 def is_held(item: dict) -> bool:
-    """True when the item's own body has a 'Milestone <n>: later' or 'Milestone <n>: out' line: documented now, not wanted yet (principle P-23).
-    Auto-filing (file_next.next_unit) skips it, and so do the items that depend on it, because a dependency is waited for until it is filed."""
+    """True when the item is documented now but not wanted yet (principle P-23): its 'milestone' field says later or out, or, with no field,
+    its own body has a 'Milestone <n>: later' or 'Milestone <n>: out' line. Auto-filing (file_next.next_unit) skips it, and so do the items
+    that depend on it, because a dependency is waited for until it is filed."""
+    if MILESTONE_META_RE.match(str(item["meta"].get("milestone", "")).strip()):
+        return milestone(item)["state"] != "in"
     return any(HELD_RE.match(line) for line in plain_body(item))
 
 
 def held_line(item: dict) -> str:
-    """The first 'Milestone <n>: later|out' line of the item's body ('' when the item is not held)."""
+    """The text that says why the item is held: 'Milestone <n>: later|out' from the field, else the first such line of the body ('' when not held)."""
+    if not is_held(item):
+        return ""
+    ms = milestone(item)
+    if ms and ms["source"] == "meta":
+        return f"Milestone {ms['n']}: {ms['state']}"
     return next((line.strip() for line in plain_body(item) if HELD_RE.match(line)), "")
 
 
 def release_item(slug: str, item_id: str, root: Path | None = None) -> dict:
-    """Release a held item: every 'Milestone <n>: later|out' line in its body becomes 'Milestone <n>: in', so auto-filing may take it.
+    """Release a held item: the field becomes '<n>:in' and every 'Milestone <n>: later|out' line in its body becomes 'Milestone <n>: in', so auto-filing may take it.
     Refused: an item that is not held, and one that is already filed (its task exists; the body no longer decides). Returns {id, lines}."""
     entries, it = _find_item(slug, item_id, root)
     if is_locked(it):
         raise ChecklistError(f"{item_id} is already filed, so there is nothing to release")
+    if not is_held(it):
+        raise ChecklistError(f"{item_id} is not held (no 'milestone' field and no 'Milestone <n>: later' or 'Milestone <n>: out' line)")
     changed = []
+    ms = milestone(it)
+    if ms["source"] == "meta":
+        it["meta"]["milestone"] = f"{ms['n']}:in"
+        changed.append(f"Milestone {ms['n']}: in")
     for n, line in enumerate(it["body"]):
         if HELD_RE.match(line):
             it["body"][n] = re.sub(r"(?i)^(\s*milestone\s+\d+\s*:\s*)(later|out)\b", r"\g<1>in", line)
             changed.append(it["body"][n].strip())
-    if not changed:
-        raise ChecklistError(f"{item_id} is not held (no 'Milestone <n>: later' or 'Milestone <n>: out' line)")
     it["dirty"] = True
     store.write_file(slug, "checklist.md", render(entries), root)
     return {"id": item_id, "lines": changed}
@@ -318,7 +368,7 @@ def number_checklist(slug: str, root: Path | None = None) -> dict:
     return {"assigned": assigned, "items": len(store.parse_checklist_text(new_text))}
 
 
-def add_item(slug: str, title, body, premium=None, deps=None, root: Path | None = None) -> str:
+def add_item(slug: str, title, body, premium=None, deps=None, root: Path | None = None, milestone=None) -> str:
     """Append a new item to a feature's checklist.md and return its id. The write goes through store.write_file, which keeps the history copy."""
     if title is None or not str(title).strip():
         raise ValueError("title must not be blank")
@@ -329,7 +379,7 @@ def add_item(slug: str, title, body, premium=None, deps=None, root: Path | None 
     entries = parse(text)
     new_id = next_free_id(items(entries))
     try:
-        item = _new_item(entries, {"title": title, "body": body, "premium": premium, "deps": deps})
+        item = _new_item(entries, {"title": title, "body": body, "premium": premium, "deps": deps, "milestone": milestone})
     except ChecklistError as e:
         raise ValueError(str(e)) from e
     item["id"] = new_id
@@ -398,6 +448,9 @@ def _new_item(entries: list[dict], spec: dict, inherit: dict | None = None) -> d
         v = spec.get(flag, (inherit or {}).get(flag))
         if v is not None and str(v).lower() in ("true", "false"):
             meta[flag] = str(v).lower() if not isinstance(v, bool) else ("true" if v else "false")
+    ms = milestone_value(spec.get("milestone", (inherit or {}).get("milestone")))
+    if ms:
+        meta["milestone"] = ms
     item = {"kind": "item", "raw": None, "ticked": False, "id": new_id, "title": _clean_title(spec.get("title")),
             "meta": meta, "body": _clean_body(spec.get("body")), "dirty": True}
     _set_deps(item, _clean_deps(spec.get("deps"), known, new_id))
@@ -445,6 +498,8 @@ def _do_change(entries, op):
         it["body"] = new_text.split("\n")[:-1] if new_text else []
     if "deps" in op:
         _set_deps(it, _clean_deps(op["deps"], known, it["id"]))
+    if "milestone" in op:
+        _set_milestone(it, op["milestone"])
     if op.get("pieces") is not None:                       # new pieces are appended; existing ones (ticked or filed) are never touched
         if not isinstance(op["pieces"], list):
             raise ChecklistError("pieces must be a list of titles or {title, body} objects")
@@ -573,8 +628,8 @@ def _do_split(entries, op):
 
 # The op keys each handler actually reads (plus 'op' itself). Any other key is reported as ignored, never rejected.
 ALLOWED_KEYS = {
-    "add": {"title", "body", "deps", "premium", "cloud", "pieces", "id", "piece"},
-    "change": {"id", "title", "body", "deps", "pieces"},
+    "add": {"title", "body", "deps", "premium", "cloud", "milestone", "pieces", "id", "piece"},
+    "change": {"id", "title", "body", "deps", "milestone", "pieces"},
     "remove": {"id", "piece"},
     "split": {"id", "into"},
     "supersede": {"id", "piece", "reason"},
