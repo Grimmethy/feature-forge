@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 
 LINE_RE = re.compile(r"^\s*failure states:\s*(.*?)\s*$", re.I)
-NONE_RE = re.compile(r"^none\s*\(\s*(\S.*?)\s*\)\s*$", re.I)
+NONE_RE = re.compile(r"^none\s*\(\s*(\S.*?)\s*\)", re.I)
 ENTRY_RE = re.compile(r"^(?P<state>.+?)\s*->\s*(?P<responder>.+?)\s+by\s+(?P<deadline>\S.*)$", re.I)
 
 FORMAT = ("Failure states: <state> -> <what responds and what it does> by <deadline>; <next state> -> ... "
