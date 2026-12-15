@@ -666,7 +666,27 @@ def proposal_from_session(slug: str, sid: str, root: Path | None = None) -> dict
             text = e.get("display_text") or e.get("text") or ""
             if PROPOSAL_RE.search(text):
                 return retarget_item_proposal(extract_proposal(text), slug, str(meta.get("node") or "feature"), root)
+    for e in reversed(transcript(sid)):
+        if e.get("role") == "assistant" and not e.get("marker"):
+            tag = _other_tagged_ops_block(e.get("display_text") or e.get("text") or "")
+            if tag is not None:
+                raise GrillError(f"found a {tag or 'untagged'} block with ops, but the page reads only blocks tagged checklist-diff: ask the model to re-send it with that tag")
     raise GrillError("no checklist-diff proposal in this conversation yet")
+
+
+OTHER_FENCE_RE = re.compile(r"```([A-Za-z0-9_-]*)[ \t]*\n(.*?)\n[ \t]*```", re.S)
+
+
+def _other_tagged_ops_block(text: str):
+    """The tag of the newest fenced block (the caller has already found no checklist-diff block) that parses to an object with a non-empty ops list, else None."""
+    for tag, body in reversed(OTHER_FENCE_RE.findall(text or "")):
+        try:
+            obj = json.loads(body)
+        except ValueError:
+            continue
+        if isinstance(obj, dict) and isinstance(obj.get("ops"), list) and obj["ops"]:
+            return tag
+    return None
 
 
 def transcript(sid: str) -> list[dict]:
