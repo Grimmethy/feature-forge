@@ -149,7 +149,7 @@ test('Create new anyway proceeds and records the reason; empty reason becomes "n
   env.$('dupq').children.find((c) => c.textContent === 'Create new anyway').onclick();
   assert.equal(created, 1);
   assert.equal(vm.runInContext('dupInfo.reason', env.ctx), 'no reason given');
-  assert.equal(vm.runInContext('dupInfo.slugs.join(",")', env.ctx), 'dark-mode,themes');
+  assert.equal(vm.runInContext('dupInfo.slugs.join(",")', env.ctx), 'dark-mode');   // only the match the question shows, not every similar feature (row 2742)
   env.ctx.dupAsk(FEATS, () => {});
   const box = env.$('dupq');
   box.children.find((c) => c.id === 'dupreason').value = '  different repo ';

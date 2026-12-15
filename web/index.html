@@ -390,7 +390,7 @@ async function doCreate(){
 }
 let simTimer=null,simSeq=0,simFeats=[],dupInfo=null;
 function simClear(){simFeats=[];const box=$('similar');if(box){box.hidden=true;box.replaceChildren()}}
-// In-page question on Create when similar features exist: open the closest one, or create new anyway with an optional reason (dupInfo, passed on by the form).
+// In-page question on Create when similar features exist (request.md records only the match shown here, not the whole list: row 2742): open the closest one, or create new anyway with an optional reason (dupInfo, passed on by the form).
 function dupAsk(feats,proceed){
   const box=$('dupq');if(!box||!feats.length)return;
   const top=feats[0],name=top.title||top.slug;
@@ -400,7 +400,7 @@ function dupAsk(feats,proceed){
   const why=document.createElement('input');why.id='dupreason';why.placeholder='Why create a new one? (optional)';
   const go=document.createElement('button');go.type='button';go.textContent='Create new anyway';
   go.onclick=()=>{
-    dupInfo={slugs:feats.map(f=>f.slug),reason:(why.value||'').trim()||'no reason given'};
+    dupInfo={slugs:[top.slug],reason:(why.value||'').trim()||'no reason given'};
     box.hidden=true;box.replaceChildren();proceed();
   };
   box.replaceChildren(q,open,why,go);box.hidden=false;
