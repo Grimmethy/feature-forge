@@ -83,7 +83,7 @@ test('badge condition checks type feature and id against the open slug, without 
 });
 
 test('409 reason is written into the status element and no alert, confirm or prompt is used', () => {
-  assert.ok(html.includes('st.textContent=j.reason'));
+  assert.ok(html.includes('st.textContent=(b&&typeof b===\'object\'&&(b.reason||b.error))'));
   assert.ok(!/alert\(|confirm\(|prompt\(/.test(html));
 });
 
