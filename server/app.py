@@ -255,7 +255,7 @@ def create_app(root: Path | None = None) -> Flask:
         sized = dict(zip((i["id"] for i in unfiled), filing.size_warnings(
             slug, [{"title": i["title"], "body": "\n".join(i["body"])} for i in unfiled], froot())))
         return jsonify([{"sizeLint": sized.get(i["id"], []),
-                         "id": i["id"], "title": i["title"], "ticked": i["ticked"], "locked": checklist.is_locked(i),
+                         "id": i["id"], "title": i["title"], "ticked": i["ticked"], "locked": checklist.is_locked(i), "held": checklist.is_held(i),
                          "deps": checklist._deps(i), "body": "\n".join(checklist.plain_body(i)), "meta": i["meta"],
                          "pieces": checklist.pieces(i), "pieceDone": sum(p["ticked"] for p in checklist.pieces(i)),
                          "pieceTotal": len(checklist.pieces(i)),

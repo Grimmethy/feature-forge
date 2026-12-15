@@ -130,6 +130,19 @@ class NextUnitTests(FeedBase):
         self.checklist("- [ ] FF-2 Two <!-- deps: FF-9 -->\n")
         self.assertIsNone(file_next.next_unit(self.slug, self.root))
 
+    def test_an_item_marked_later_or_out_is_never_fed_and_what_depends_on_it_waits(self):
+        self.checklist("- [ ] FF-1 One <!-- -->\n- [ ] FF-2 Two <!-- -->\n  Milestone 2: later (documented now, not wanted yet)\n- [ ] FF-3 Three <!-- deps: FF-2 -->\n- [ ] FF-4 Four <!-- -->\n  milestone 3: OUT\n")
+        self.assertEqual(file_next.next_unit(self.slug, self.root)["key"], "FF-1")
+        self.checklist(f"- [ ] FF-1 One <!-- task: t-a filed: {FILED} -->\n- [ ] FF-2 Two <!-- -->\n  Milestone 2: later (documented now, not wanted yet)\n- [ ] FF-3 Three <!-- deps: FF-2 -->\n- [ ] FF-4 Four <!-- -->\n  milestone 3: OUT\n")
+        self.assertIsNone(file_next.next_unit(self.slug, self.root), "held items and their dependants give nothing")
+        self.checklist(f"- [ ] FF-1 One <!-- task: t-a filed: {FILED} -->\n- [ ] FF-2 Two <!-- -->\n  Milestone 2: in\n")
+        self.assertEqual(file_next.next_unit(self.slug, self.root)["key"], "FF-2", "released: the line says in")
+
+    def test_the_held_flag_is_set_on_the_item_and_only_by_its_own_body_lines(self):
+        self.checklist("- [ ] FF-1 One <!-- -->\n  Milestone 1: in\n- [ ] FF-2 Two <!-- -->\n  Milestone 2: later\n- [ ] FF-3 Three <!-- -->\n  notes: Milestone 2: later is mentioned here\n")
+        held = {i["id"]: checklist.is_held(i) for i in checklist.items(checklist.parse(store.read_file(self.slug, "checklist.md", self.root)))}
+        self.assertEqual(held, {"FF-1": False, "FF-2": True, "FF-3": False})
+
     def test_an_item_with_pieces_gives_its_first_unfiled_piece(self):
         self.checklist(f"- [ ] FF-1 One <!-- -->\n  - [x] 1a first\n  - [ ] 1b second <!-- task: t-b filed: {FILED} -->\n  - [ ] 1c third\n  - [ ] 1d fourth\n")
         u = file_next.next_unit(self.slug, self.root)

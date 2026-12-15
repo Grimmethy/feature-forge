@@ -75,7 +75,7 @@ def next_unit(slug: str, root: Path | None = None) -> dict | None:
     items = checklist.items(entries)
     by_id = {i["id"]: i for i in items}
     for it in items:
-        if it["ticked"]:
+        if it["ticked"] or checklist.is_held(it):
             continue
         ps = checklist.pieces(it)
         if ps:
