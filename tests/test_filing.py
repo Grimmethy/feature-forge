@@ -685,6 +685,18 @@ class ItemRepoLineTests(Base):
         _cmd, kw = self.calls[0]
         self.assertEqual(kw["env"]["AGENT_MANAGER_PIPELINE_DIR"], "/p/beta-pipeline")
 
+    def test_item_with_lowercase_repo_line_files_to_that_repo(self):
+        reg = Path(os.environ["FEATUREFORGE_PROJECTS"])
+        reg.write_text(json.dumps([
+            {"repoRoot": "/r/alpha", "pipelineDir": "/p/alpha-pipeline", "domainsPath": "/p/alpha-pipeline/d.json", "label": "alpha"},
+            {"repoRoot": "/r/beta", "pipelineDir": "/p/beta-pipeline", "domainsPath": "/p/beta-pipeline/d.json", "label": "beta"},
+        ]))
+        item_id = self._item_no_pieces(["repo: beta", "REPO: gamma."])
+        r = self.file(item_id)
+        self.assertEqual(r["repo"], "beta")
+        _cmd, kw = self.calls[0]
+        self.assertEqual(kw["env"]["AGENT_MANAGER_PIPELINE_DIR"], "/p/beta-pipeline")
+
     def test_item_without_repo_line_inherits_feature_repo(self):
         item_id = self._item_no_pieces(["Do the thing."])
         r = self.file(item_id)
