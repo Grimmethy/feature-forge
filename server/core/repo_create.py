@@ -81,14 +81,25 @@ def unregistered_repos(root) -> list[str]:
     return list(result)
 
 
-def plan(name: str, repos: Path | None = None) -> list[dict]:
+VISIBILITIES = ("private", "public")
+
+
+def _check_visibility(visibility) -> str:
+    """'private' (the default) or 'public'; anything else is refused. A public repo is outward-facing, so it is never implied."""
+    if visibility not in VISIBILITIES:
+        raise RepoCreateError("visibility is 'private' or 'public'")
+    return visibility
+
+
+def plan(name: str, repos: Path | None = None, visibility: str = "private") -> list[dict]:
     """The steps create() would take, each with what it will do and whether it is already done."""
     _check(name)
+    _check_visibility(visibility)
     p = _paths(name, repos)
     has_origin = (p["repo"] / ".git").is_dir() and runner(["git", "-C", str(p["repo"]), "remote", "get-url", "origin"], capture_output=True, text=True).returncode == 0
     return [
         {"id": "git", "text": f"git init {p['repo']} with a README and a first commit", "done": (p["repo"] / ".git").is_dir()},
-        {"id": "github", "text": f"create the private GitHub repo {gh_owner()}/{name} and push the first commit", "done": has_origin},
+        {"id": "github", "text": f"create the {'PUBLIC' if visibility == 'public' else 'private'} GitHub repo {gh_owner()}/{name} and push the first commit", "done": has_origin},
         {"id": "register", "text": f"add {name} to the Agent Manager project registry (pool: true) after a backup of {filing.projects_path()}", "done": _registered(name)},
         {"id": "pipeline", "text": f"create the pipeline folder {p['pipeline']} with its task-domains.json and queue folders", "done": (p["pipeline"] / "task-domains.json").is_file()},
     ]
@@ -112,8 +123,8 @@ def _do_git(name: str, p: dict) -> None:
     _run(["git", "-C", str(repo), "commit", "-q", "-m", "Initial commit"], "git commit")
 
 
-def _do_github(name: str, p: dict) -> None:
-    _run(["gh", "repo", "create", f"{gh_owner()}/{name}", "--private", "--source", str(p["repo"]), "--remote", "origin", "--push"], "creating the GitHub repo")
+def _do_github(name: str, p: dict, visibility: str = "private") -> None:
+    _run(["gh", "repo", "create", f"{gh_owner()}/{name}", f"--{visibility}", "--source", str(p["repo"]), "--remote", "origin", "--push"], "creating the GitHub repo")
 
 
 def _do_register(name: str, p: dict) -> None:
@@ -142,14 +153,14 @@ def _do_pipeline(name: str, p: dict) -> None:
 STEPS = {"git": _do_git, "github": _do_github, "register": _do_register, "pipeline": _do_pipeline}
 
 
-def create(name: str, repos: Path | None = None) -> list[dict]:
+def create(name: str, repos: Path | None = None, visibility: str = "private") -> list[dict]:
     """Run every step that is not already done. Returns the steps with 'result' (done, skipped) and stops with RepoCreateError on a failure."""
-    steps = plan(name, repos)
+    steps = plan(name, repos, visibility)
     p = _paths(name, repos)
     for s in steps:
         if s["done"]:
             s["result"] = "skipped (already done)"
             continue
-        STEPS[s["id"]](name, p)
+        STEPS[s["id"]](name, p, visibility) if s["id"] == "github" else STEPS[s["id"]](name, p)
         s["result"] = "done"
     return steps

@@ -335,7 +335,7 @@ def create_app(root: Path | None = None) -> Flask:
     @app.get("/api/repos/plan")
     def repo_plan():
         """What creating a new repo would do, step by step. Changes nothing."""
-        return jsonify({"steps": repo_create.plan(request.args.get("name", ""))})
+        return jsonify({"steps": repo_create.plan(request.args.get("name", ""), visibility=request.args.get("visibility", "private"))})
 
     @app.post("/api/repos/create")
     def repo_make():
@@ -343,7 +343,7 @@ def create_app(root: Path | None = None) -> Flask:
         body = request.get_json(silent=True) or {}
         if body.get("confirm") is not True:
             return jsonify({"error": "send confirm: true after showing the steps"}), 400
-        return jsonify({"steps": repo_create.create(body.get("name", ""))})
+        return jsonify({"steps": repo_create.create(body.get("name", ""), visibility=body.get("visibility", "private"))})
 
     @app.get("/api/views/board")
     def view_board():

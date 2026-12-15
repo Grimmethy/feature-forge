@@ -121,3 +121,31 @@ class CreateTests(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VisibilityTests(Base):
+    def gh_call(self):
+        return next(c for c in self.calls if c[:3] == ["gh", "repo", "create"])
+
+    def test_the_default_is_private_in_the_plan_and_in_the_gh_call(self):
+        github = next(s for s in repo_create.plan("brand-new", self.repos) if s["id"] == "github")
+        self.assertIn("private GitHub repo", github["text"])
+        repo_create.create("brand-new", self.repos)
+        self.assertIn("--private", self.gh_call())
+        self.assertNotIn("--public", self.gh_call())
+
+    def test_public_is_said_in_the_plan_and_passed_to_gh(self):
+        github = next(s for s in repo_create.plan("brand-new", self.repos, "public") if s["id"] == "github")
+        self.assertIn("PUBLIC GitHub repo", github["text"])
+        repo_create.create("brand-new", self.repos, "public")
+        self.assertIn("--public", self.gh_call())
+        self.assertNotIn("--private", self.gh_call())
+
+    def test_any_other_value_is_refused_before_anything_runs(self):
+        for bad in ("Public", "internal", "", None, True):
+            with self.subTest(bad=bad):
+                with self.assertRaises(repo_create.RepoCreateError):
+                    repo_create.plan("brand-new", self.repos, bad)
+                with self.assertRaises(repo_create.RepoCreateError):
+                    repo_create.create("brand-new", self.repos, bad)
+        self.assertEqual(self.calls, [])
