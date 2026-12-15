@@ -107,7 +107,7 @@ class ModesMapOutcomesTests(unittest.TestCase):
         self.assertEqual(set(manager._modes_map()), set(manager.OUTCOMES))
 
     def test_outcome_names_are_stable(self):
-        expected = {"ok", "tick", "bump", "refile", "flag", "link", "track-fix", "ask-owner"}
+        expected = {"ok", "tick", "bump", "refile", "flag", "link", "track-fix", "ask-owner", "file-next"}
         self.assertEqual(set(manager.OUTCOMES), expected)
 
 

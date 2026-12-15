@@ -44,9 +44,12 @@ class PageTests(unittest.TestCase):
                 self.assertIn(needle, SCRIPT)
 
     def test_no_timers_and_no_blocking_dialogs(self):
-        for banned in ("setInterval", "setTimeout", "confirm(", "alert(", "prompt("):
+        for banned in ("setInterval", "confirm(", "alert(", "prompt("):
             with self.subTest(banned=banned):
                 self.assertNotIn(banned, SCRIPT)
+        # the one setTimeout is the 300 ms debounce of the similar-features lookup while typing: it fires once per pause, it is not a poll
+        self.assertEqual(SCRIPT.count("setTimeout"), 1)
+        self.assertIn("simTimer=setTimeout(fetchSimilar,300)", SCRIPT)
 
     def test_the_stream_reader_handles_chunks_and_errors(self):
         self.assertIn("ev.type==='chunk'", SCRIPT)
