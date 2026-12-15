@@ -631,14 +631,41 @@ def extract_proposal(text: str) -> dict:
     raise GrillError(f"{first_error} (blocks found: {len(blocks)}, none parses)")
 
 
+def _norm_title(text) -> str:
+    return re.sub(r"\s+", " ", str(text or "")).strip().lower()
+
+
+def retarget_item_proposal(proposal: dict, slug: str, node: str, root: Path | None = None) -> dict:
+    """A Grill about ONE item changes that item. When its proposal 'adds' an item whose title equals the grilled item's title (the model copying the item
+    instead of editing it), that op becomes a change of the grilled item, so applying it cannot leave two copies of the same work. An add with any other
+    title stays an add. Feature-level sessions (node 'feature') are left alone. Returns the proposal (changed in place) and notes what it did."""
+    if not node or node == "feature" or not isinstance(proposal.get("ops"), list):
+        return proposal
+    try:
+        entries = checklist.parse(store.read_file(slug, "checklist.md", root))
+        item = next(i for i in checklist.items(entries) if i["id"] == node)
+    except (store.StoreError, StopIteration):
+        return proposal
+    wanted = _norm_title(item["title"])
+    changed = []
+    for n, op in enumerate(proposal["ops"]):
+        if isinstance(op, dict) and op.get("op") == "add" and _norm_title(op.get("title")) == wanted:
+            proposal["ops"][n] = {"op": "change", "id": node, **{k: v for k, v in op.items() if k not in ("op", "id")}}
+            changed.append(n + 1)
+    if changed:
+        note = f"op {', '.join(map(str, changed))} added a copy of {node}; it is shown as a change of {node}"
+        proposal["warning"] = (proposal["warning"] + "; " + note) if proposal.get("warning") else note
+    return proposal
+
+
 def proposal_from_session(slug: str, sid: str, root: Path | None = None) -> dict:
     """The newest checklist-diff proposal in this grill session's conversation."""
-    load_meta(slug, sid, root)
+    meta = load_meta(slug, sid, root)
     for e in reversed(transcript(sid)):
         if e.get("role") == "assistant" and not e.get("marker"):
             text = e.get("display_text") or e.get("text") or ""
             if PROPOSAL_RE.search(text):
-                return extract_proposal(text)
+                return retarget_item_proposal(extract_proposal(text), slug, str(meta.get("node") or "feature"), root)
     raise GrillError("no checklist-diff proposal in this conversation yet")
 
 

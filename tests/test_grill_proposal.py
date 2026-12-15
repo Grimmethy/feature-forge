@@ -177,6 +177,26 @@ class ProposalTests(Base):
         ]
         self.assertEqual(grill.proposal_from_session(self.slug, "chat-1-abc", self.root)["ops"][0]["title"], "New")
 
+    def _item_session(self, ops, node="FF-2"):
+        grill.start(self.slug, node, root=self.root)
+        self.fake.transcript = [{"role": "assistant", "text": "```checklist-diff\n" + json.dumps({"ops": ops}) + "\n```"}]
+        return grill.proposal_from_session(self.slug, "chat-1-abc", self.root)
+
+    def test_an_item_grill_that_adds_a_copy_of_its_item_proposes_a_change_of_it(self):
+        p = self._item_session([{"op": "add", "title": "  build the CORE ", "body": ["Better text."], "deps": ["FF-1"]}])
+        op = p["ops"][0]
+        self.assertEqual((op["op"], op["id"], op["body"], op["deps"]), ("change", "FF-2", ["Better text."], ["FF-1"]))
+        self.assertIn("FF-2", p["warning"])
+
+    def test_an_item_grill_add_with_another_title_stays_an_add(self):
+        p = self._item_session([{"op": "add", "title": "Docs"}])
+        self.assertEqual(p["ops"], [{"op": "add", "title": "Docs"}])
+        self.assertNotIn("warning", p)
+
+    def test_a_feature_grill_add_with_an_items_title_is_left_alone(self):
+        p = self._item_session([{"op": "add", "title": "Build the core"}], node="feature")
+        self.assertEqual(p["ops"][0]["op"], "add")
+
     def test_no_proposal_yet_and_unknown_sessions(self):
         grill.start(self.slug, "feature", root=self.root)
         self.fake.transcript = [{"role": "assistant", "text": "Q1 - what?"}]

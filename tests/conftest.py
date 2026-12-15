@@ -16,7 +16,7 @@ CLOUD_ONLY = {"local": {"ok": False, "why": "test default: local off"},
 
 @pytest.fixture(autouse=True)
 def _no_real_model_facts(monkeypatch):
-    monkeypatch.setattr(grill_model, "gather", lambda override=None: {"override": override, **CLOUD_ONLY})
+    monkeypatch.setattr(grill_model, "gather", lambda override=None, **kw: {"override": override, **CLOUD_ONLY})
     monkeypatch.setattr(grill_model, "_urlopen", _refuse_network)
 
 
