@@ -61,3 +61,8 @@ test('showProp sets data-count to PROP.proposal.ops.length', () => {
 test('showProp adds data-op-id to each pop element', () => {
   assert.match(html, /data-op-id=".*esc\(op\.op\).*"/, 'showProp adds data-op-id attribute');
 });
+
+test('showProp shows an op warning next to its row (an add that says after FF-n but has no deps)', () => {
+  assert.match(html, /r\.warning\?`<small class="pwarn"> Warning: \$\{esc\(r\.warning\)\}<\/small>`:''/, 'the warning is drawn inside the label');
+  assert.match(html, /\.pwarn\{display:block/, 'and styled');
+});

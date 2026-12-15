@@ -63,7 +63,7 @@ form.nf textarea{min-height:180px}
 #gin .row2{display:flex;gap:6px;flex-wrap:wrap}
 .repo-opt{padding:6px 0;border-bottom:1px solid var(--line)}.repo-opt small{color:var(--muted);display:block}
 #prop{border-top:1px solid var(--line);padding:8px;display:none;max-height:40%;overflow:auto;font-size:13px}
-.pop{padding:4px 0;border-bottom:1px solid var(--line)}.pop.bad{color:var(--muted)}
+.pop{padding:4px 0;border-bottom:1px solid var(--line)}.pop.bad{color:var(--muted)}.pwarn{display:block;color:var(--accent)}
 .pieces{list-style:none;margin:8px 0 0;padding:0}.piece{display:flex;gap:6px;align-items:baseline;padding:2px 0;font-size:13px}.piece.done b{color:var(--ok)}.piece b{font-family:ui-monospace,monospace;min-width:34px;color:var(--muted)}.piece.done .pt{color:var(--muted)}.tag.need{color:var(--accent);border-color:var(--accent)}.tag.merged{color:var(--ok);border-color:var(--ok)}
 .row .acts{margin-left:auto;text-align:right;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;max-width:100%;min-width:0}.warn{color:var(--accent)}.row .acts button{margin-left:4px}.row .acts small{display:block}.tag.lock{color:var(--accent);border-color:var(--accent)}
 .board{display:grid;grid-template-columns:repeat(3,minmax(220px,1fr));gap:14px}.board h3{margin:0 0 4px;font-size:14px;color:var(--muted)}
@@ -754,7 +754,7 @@ function showProp(){
   else{
   box.setAttribute('data-count', String(PROP.proposal.ops.length));
   box.innerHTML='<b>Proposed checklist changes</b>'+PROP.proposal.ops.map((op,n)=>{const r=PROP.preview[n]||{};
-    return `<label class="pop ${r.ok?'':'bad'}" data-op="${n}" data-op-id="${esc(op.op)}"><input type="checkbox" ${r.ok?'checked':'disabled'}> ${esc(r.summary||op.op)}${r.ok?'':' (refused)'}</label>`}).join('')
+    return `<label class="pop ${r.ok?'':'bad'}" data-op="${n}" data-op-id="${esc(op.op)}"><input type="checkbox" ${r.ok?'checked':'disabled'}> ${esc(r.summary||op.op)}${r.ok?'':' (refused)'}${r.warning?`<small class="pwarn"> Warning: ${esc(r.warning)}</small>`:''}</label>`}).join('')
     +'<div class="row2" style="margin-top:6px"><button id="gapply" class="primary">Apply selected</button>'
     +(PROP.preview.some(r=>r&&r.needsNumbering)?'<button id="gnumber">Number items</button>':'')+'</div>';
   $('gapply').onclick=applyProp;
