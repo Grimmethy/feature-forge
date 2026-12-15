@@ -321,6 +321,45 @@ class SweepTests(Base):
         self.assertIn("draft was empty", ff99_why)
         self.assertNotIn("FF-99", [x["item"] for x in r["ticked"]], "should NOT be ticked")
 
+    def test_a_noop_whose_real_record_key_adhocResolution_says_decide_or_decompose_is_not_a_clear_case(self):
+        """The real record shape (agent-manager queue/done/adhoc-ff-4-docs-and-tests-1796122560643.json): resolution is None, the answer is in adhocResolution,
+        the draft has a response text and no 'produced no diff' history, so only the resolution can say nothing was built."""
+        for n, res in enumerate(("needs-human-decision", "decompose")):
+            noop_id = f"adhoc-real-shape-{res}-17961225608{n}0"
+            self.put("done", noop_id, {
+                "id": noop_id, "status": "done", "terminalDisposition": "noop",
+                "resolution": None, "adhocResolution": res,
+                "implementResponse": "A long answer text that is not empty.",
+                "history": [{"stage": "noop", "detail": "the lane answered with a question"}],
+            })
+            item = 90 + n
+            store.write_file(self.slug, "checklist.md", self.text() + f"\n- [ ] FF-{item} Real shape {res} <!-- task: {noop_id} -->", self.root)
+        r = checkoff.sweep(self.root, dry_run=True)
+        undecided = {x["item"]: x["why"] for x in r["undecided"]}
+        for item in ("FF-90", "FF-91"):
+            self.assertIn(item, undecided)
+            self.assertIn("draft was empty", undecided[item])
+            self.assertNotIn(item, [x["item"] for x in r["ticked"]])
+
+    def test_the_older_resolution_key_still_counts_as_a_fallback(self):
+        noop_id = "adhoc-old-key-1796122560991"
+        self.put("done", noop_id, {"id": noop_id, "status": "done", "terminalDisposition": "noop", "resolution": "decompose",
+                                   "implementResponse": "Some text.", "history": []})
+        store.write_file(self.slug, "checklist.md", self.text() + f"\n- [ ] FF-93 Old key <!-- task: {noop_id} -->", self.root)
+        r = checkoff.sweep(self.root, dry_run=True)
+        self.assertIn("FF-93", {x["item"] for x in r["undecided"]})
+
+    def test_a_noop_with_adhocResolution_no_changes_needed_and_a_response_is_still_ticked(self):
+        noop_id = "adhoc-real-shape-valid-1796122560990"
+        self.put("done", noop_id, {
+            "id": noop_id, "status": "done", "terminalDisposition": "noop",
+            "resolution": None, "adhocResolution": "no-changes-needed",
+            "implementResponse": "The feature was not needed because the upstream API changed.", "history": [],
+        })
+        store.write_file(self.slug, "checklist.md", self.text() + f"\n- [ ] FF-92 Real shape valid <!-- task: {noop_id} -->", self.root)
+        r = checkoff.sweep(self.root, dry_run=True)
+        self.assertIn("FF-92", {x["item"] for x in r["ticked"]})
+
     def test_noop_with_valid_resolution_is_a_clear_case(self):
         """A noop with resolution='no-changes-needed' and a non-empty implementResponse IS a clear case."""
         noop_id = "adhoc-valid-noop-1796122560700"
