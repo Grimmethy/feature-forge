@@ -131,6 +131,7 @@ body.detail #main{transform:none;visibility:visible}
 <div id="grill" data-state="idle">
   <header><b id="gtitle">Grill</b><button id="gclose" title="Hide the panel (the session keeps running)">Hide</button></header>
   <div id="gt"></div>
+  <div id="gresume" style="padding:8px 8px 0" data-testid="grill-resume"></div>
   <div style="padding:8px"><button id="gstart" class="primary">Start the interview</button> <label style="font-size:12px">Model for the next session <select id="gmodelsel" title="Applies to the next session only"><option value="">Automatic</option><option value="local">Local</option><option value="claude">Cloud lane</option></select></label> <span id="gmodel" data-testid="grill-model" style="font-size:12px"></span><div id="gmodelwhy" data-testid="grill-model-reason" class="warn" style="font-size:12px"></div></div>
   <div id="gin"><textarea id="gtext" placeholder="Your answers (Ctrl+Enter sends)"></textarea>
     <div class="row2"><button id="gsend" class="primary">Send</button><button id="gsave" title="Append this conversation to interview.md">Save to interview</button><button id="grev" title="Read the newest checklist proposal in this conversation">Review proposal</button><button id="gend" title="End the session (press twice if it is unsaved)">End</button></div></div>
@@ -641,7 +642,26 @@ function openGrill(){
   if(!cur){toast('Open a feature first');return}
   if(G&&G.slug!==cur)gReset();
   $('grill').style.display='flex';$('gtitle').textContent=`Grill: ${cur}${gNode!=='feature'?' / '+gNode:''}`;$('grill').setAttribute('data-state','starting');
-  if(!G&&!$('gt').children.length)gadd('sys','Starts an interview about this feature. The model can read the repos but cannot change anything. Nothing is saved until you press "Save to interview".')}
+  if(!G&&!$('gt').children.length)gadd('sys','Starts an interview about this feature. The model can read the repos but cannot change anything. Nothing is saved until you press "Save to interview".')
+  if(!G)gOffer().catch(()=>{})}
+// Reopen a session that is still open (not ended) for this feature and item: the page lists them and replays the saved transcript.
+async function gOffer(){
+  const el=$('gresume');el.innerHTML='';if(G||!cur)return;const slug=cur,node=gNode;
+  let list;try{list=await api('/api/grill/'+encodeURIComponent(slug)+'/sessions')}catch(e){if(!G&&cur===slug)el.innerHTML='<small class="warn">Earlier sessions not loaded: '+esc(e.message)+'</small>';return}
+  if(G||cur!==slug||gNode!==node)return;
+  const open=list.filter(m=>!m.ended&&(m.node||'feature')===node);
+  el.innerHTML=open.map(m=>`<button data-resume="${esc(m.id)}">Reopen the session from ${esc(m.started||'earlier')} (${esc(String(m.turns||0))} turns)</button>`).join(' ')}
+async function gReopen(sid,btn){
+  const slug=cur;btn.disabled=true;
+  try{const r=await api('/api/grill/'+encodeURIComponent(slug)+'/'+encodeURIComponent(sid));
+    if(cur!==slug||G)return;
+    $('gt').innerHTML='';gShowModel(r.meta);
+    (r.transcript||[]).forEach((e,i)=>{const t=e.text!=null?e.text:e.content;if(!t)return;
+      if(i===0&&e.role==='user'&&r.meta.seeded)gadd('sys','Interview opened (the opening prompt is not shown).');else gadd(e.role==='user'?'me':'',t)});
+    G={sid:r.meta.id,slug,node:r.meta.node||'feature',info:r.meta};gUnsaved=false;$('gresume').innerHTML='';
+    $('gstart').parentElement.style.display='none';$('gin').style.display='flex';$('grill').setAttribute('data-state','ready');gadd('sys','Session reopened. Send your answer to continue.')}
+  catch(e){btn.disabled=false;gadd('sys','Could not reopen the session: '+e.message)}}
+$('gresume').onclick=ev=>{const b=ev.target.closest('[data-resume]');if(b)gReopen(b.dataset.resume,b)};
 async function gstream(url,body){
   $('grill').setAttribute('data-state','busy');
   const bub=gadd('','');$('gsend').disabled=true;
