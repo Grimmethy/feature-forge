@@ -103,6 +103,14 @@ class PageTests(unittest.TestCase):
                 self.assertIn(needle, SCRIPT)
         self.assertLess(SCRIPT.index("/api/repos/plan?name="), SCRIPT.index("/api/repos/create"))
 
+    def test_the_create_repo_box_offers_private_or_public_and_sends_the_choice_with_plan_and_create(self):
+        self.assertIn('<select id="rcvis"><option value="private" selected>Private (default)</option><option value="public">Public</option></select>', SCRIPT)
+        self.assertIn("&visibility=${encodeURIComponent(vis())}", SCRIPT)          # the plan asks for the chosen visibility
+        self.assertIn("{name,confirm:true,visibility:vis()}", SCRIPT)             # and so does the create call
+        self.assertIn("repoCreateBox(now.name,now.visibility)", SCRIPT)           # request.md's visibility line pre-selects, nothing more
+        self.assertIn("if(preset==='public')$('rcvis').value='public'", SCRIPT)
+        self.assertIn("$('rcvis').onchange=()=>{if($('rcgo'))showPlan()}", SCRIPT)  # changing it after the steps are shown re-reads them
+
     def test_create_now_cannot_be_pressed_twice_and_done_steps_are_marked(self):
         self.assertIn("$('rcgo').disabled=true", SCRIPT)                 # disabled while the request runs
         self.assertIn("$('rcgo').disabled=false", SCRIPT)                # and usable again after an error
