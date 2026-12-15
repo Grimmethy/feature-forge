@@ -697,7 +697,9 @@ $('gstart').onclick=async()=>{
     gadd('sys','Session started. Waiting for the first round...');await gstream(`/api/grill/${G.slug}/${G.sid}/begin`);
   }catch(e){let bj={};try{bj=JSON.parse(e&&e.body||'{}')}catch{};const rs=bj.reasons||(bj.local||bj.cloud?{local:bj.local,cloud:bj.cloud}:null);if(rs)gShowModel({refused:true,reasons:rs});gadd('sys','Could not start: '+e.message)}finally{$('gstart').disabled=false}};
 $('gsend').onclick=async()=>{const t=$('gtext').value.trim();if(!t||!G)return;gadd('me',t);if(await gstream(`/api/grill/${G.slug}/${G.sid}/message`,{message:t}))$('gtext').value=''};
-$('gtext').addEventListener('keydown',e=>{if(e.ctrlKey&&e.key==='Enter')$('gsend').click()});
+$('gtext').addEventListener('keydown',e=>{if(!(e.ctrlKey&&e.key==='Enter'))return;
+  if($('gsend').disabled){gadd('sys','The model is still replying. Your answer is kept in the box: press Ctrl+Enter again when the reply has finished.');return}
+  $('gsend').click()});
 $('gsave').onclick=async()=>{if(!G)return;
   try{const r=await post(`/api/grill/${G.slug}/${G.sid}/save`,{});gUnsaved=false;gadd('sys',`Saved ${r.words} words to ${r.path}`);await loadLibrary();if(cur===G.slug)await openFeature(cur,'interview.md')}
   catch(e){gadd('sys','Save failed: '+e.message)}};
