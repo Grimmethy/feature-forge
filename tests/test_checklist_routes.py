@@ -103,6 +103,32 @@ class ChecklistRouteTests(unittest.TestCase):
                     self.assertNotIn("merged", p["meta"], p["title"])
         self.assertIn("owner decision", checklist.pieces(items["FF-4"])[2]["meta"]["needs"])
 
+    def test_a_held_item_is_listed_as_held_and_one_release_makes_auto_filing_take_it(self):
+        from server.core import file_next
+        store.write_file(self.slug, "request.md", "repo: alpha\nx\n", self.root)         # filing needs a repo name
+        held = "# Checklist: Thing\n\n- [ ] FF-1 One <!-- task: t-a filed: 2026-12-01 -->\n- [ ] FF-2 Two <!-- -->\n  Milestone 2: later (documented now, not wanted yet)\n  Other line.\n- [ ] FF-3 Three <!-- -->\n"
+        store.write_file(self.slug, "checklist.md", held, self.root)
+        rows = {r["id"]: r for r in self.client.get(self.url("")).get_json()}
+        self.assertEqual((rows["FF-2"]["held"], rows["FF-3"]["held"]), (True, False))
+        self.assertEqual(rows["FF-2"]["heldLine"], "Milestone 2: later (documented now, not wanted yet)")
+        self.assertEqual(file_next.next_unit(self.slug, self.root)["key"], "FF-3", "the held item is skipped")
+        r = self.client.post(self.url("/FF-2/release"))
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual(r.get_json()["lines"], ["Milestone 2: in (documented now, not wanted yet)"])
+        self.assertIn("  Other line.", self.text())
+        rows = {r["id"]: r for r in self.client.get(self.url("")).get_json()}
+        self.assertFalse(rows["FF-2"]["held"])
+        self.assertEqual(file_next.next_unit(self.slug, self.root)["key"], "FF-2", "released: it is the next one to file")
+
+    def test_release_is_refused_for_an_item_that_is_not_held_is_filed_or_unknown(self):
+        store.write_file(self.slug, "checklist.md", "# Checklist: Thing\n\n- [ ] FF-1 One <!-- -->\n- [ ] FF-2 Two <!-- task: t-a filed: 2026-12-01 -->\n  Milestone 2: later\n", self.root)
+        before = self.text()
+        for item, word in (("FF-1", "not held"), ("FF-2", "already filed"), ("FF-9", "no such item")):
+            r = self.client.post(self.url(f"/{item}/release"))
+            self.assertEqual(r.status_code, 400, item)
+            self.assertIn(word, r.get_json()["error"])
+        self.assertEqual(self.text(), before)
+
     def test_unknown_feature_is_404(self):
         self.assertEqual(self.client.get("/api/features/nope/checklist").status_code, 404)
         self.assertEqual(self.client.post("/api/features/nope/checklist/preview", json={"proposal": {"ops": [{"op": "add", "title": "x"}]}}).status_code, 404)
