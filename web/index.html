@@ -703,9 +703,11 @@ $('gresume').onclick=ev=>{const b=ev.target.closest('[data-resume]');if(b)gReope
 // gives '' and no line is shown (a turn that worked once printed 'Error: undefined').
 function gErrText(v){if(v==null)return '';if(typeof v==='string')return v.trim();
   if(typeof v==='object'){const t=v.error!=null?v.error:v.message;return t==null||t===v?(typeof t==='string'?t.trim():''):gErrText(t)}return String(v)}
+// The local model ends a reply with working markers (CONTEXT-LOG: ..., TASK-REF: ..., END-TEMPLATE). The saved interview never has them (the server strips them), so the live bubble drops them too, from the first marker to the end of the reply.
+function gStripMarkers(t){return String(t==null?'':t).replace(/\s*\b(?:CONTEXT-LOG|TASK-REF):[\s\S]*$/,'').replace(/\s*\bEND-TEMPLATE\b\s*$/,'')}
 async function gstream(url,body){
   $('grill').setAttribute('data-state','busy');
-  const bub=gadd('','');$('gsend').disabled=true;
+  const bub=gadd('','');let raw='';$('gsend').disabled=true;
   if(G&&G.info){const t=document.createElement('small');t.className='gmodel';t.setAttribute('data-testid','grill-reply-model');t.textContent=renderModelLabel(G.info).label;bub.before(t)}
   try{
     const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
@@ -714,7 +716,7 @@ async function gstream(url,body){
     for(;;){const{value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
       let i;while((i=buf.indexOf('\n\n'))>=0){const fr=buf.slice(0,i);buf=buf.slice(i+2);
         for(const ln of fr.split('\n')){if(!ln.startsWith('data:'))continue;let ev;try{ev=JSON.parse(ln.slice(5))}catch{continue}
-          if(ev.type==='chunk'){bub.textContent+=ev.text;$('gt').scrollTop=1e9}
+          if(ev.type==='chunk'){raw+=ev.text;bub.textContent=gStripMarkers(raw);$('gt').scrollTop=1e9}
           else if(ev.type==='principles-warning')gadd('sys',ev.message);
           else if(ev.type==='error'&&ev.code==='interviewer_killed')gKilled(ev);
           else if(ev.type==='error'){const t=gErrText(ev);if(t)gadd('sys','Error: '+t)}}}}
