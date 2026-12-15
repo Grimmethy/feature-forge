@@ -50,16 +50,27 @@ class FailureStatesQuestion(ChecklistError):
 def parse(text: str) -> list[dict]:
     """Entries in file order: {'kind': 'raw', 'line': ...} or {'kind': 'item', 'raw', 'ticked', 'id', 'title', 'meta', 'body', 'dirty'}."""
     entries: list[dict] = []
-    for line in text.split("\n"):
+    lines = text.split("\n")
+    for n, line in enumerate(lines):
         m = store.ITEM_RE.match(line.rstrip())
         if m:
             entries.append({"kind": "item", "raw": line, "ticked": m.group(1) != " ", "id": m.group(2),
                             "title": m.group(3).strip(), "meta": store._parse_meta(m.group(4)), "body": [], "dirty": False})
         elif entries and entries[-1]["kind"] == "item" and line.startswith("  ") and line.strip():
             entries[-1]["body"].append(line[2:])
+        elif entries and entries[-1]["kind"] == "item" and not line.strip() and _indented_line_follows(lines, n):
+            entries[-1]["body"].append("")      # a blank line inside an item: a paragraph break, the body goes on after it (HUB0134)
         else:
             entries.append({"kind": "raw", "line": line})
     return entries
+
+
+def _indented_line_follows(lines: list[str], n: int) -> bool:
+    """True when the next non-blank line after lines[n] is indented body text, so a blank line between them is inside the body."""
+    for nxt in lines[n + 1:]:
+        if nxt.strip():
+            return nxt.startswith("  ")      # an item line starts at column 0, so an indented line is body text
+    return False
 
 
 def _meta_text(meta: dict) -> str:
@@ -79,7 +90,7 @@ def render(entries: list[dict]) -> str:
             out.append(f"- [{box}] {e['id']} {e['title']}{tail}")
         else:
             out.append(e["raw"].rstrip("\n"))
-        out.extend("  " + b for b in e["body"])
+        out.extend(("  " + b) if b else "" for b in e["body"])    # a blank body line is written empty, never as trailing spaces
     return "\n".join(out)
 
 
