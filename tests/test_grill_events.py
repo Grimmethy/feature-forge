@@ -191,6 +191,22 @@ class GrillEventsTest(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn("memory pressure", errors[0]["message"].lower())
 
+    def test_read_meminfo_fills_the_values_from_proc_meminfo(self):
+        """The reader used to skip every key (a guard that was always false), so the kill log said 'unknown' for all three."""
+        text = "MemTotal: 100 kB\nMemAvailable:    8000000 kB\nSwapTotal:   2000 kB\nSwapFree:   1500 kB\n"
+        with mock.patch("builtins.open", mock.mock_open(read_data=text)):
+            info = grill._read_meminfo()
+        self.assertEqual(info, {"MemAvailable": "8000000", "SwapTotal": "2000", "SwapFree": "1500"})
+
+    def test_kill_with_enough_memory_says_the_cause_is_not_known(self):
+        def killed(method, path, body=None, timeout=None, stream=False):
+            return _StubStream(["data: {\"type\": \"error\", \"error\": \"claude -p failed: exit=137 signal=SIGKILL\"}"])
+        with mock.patch.object(grill, "_read_meminfo", return_value={"MemAvailable": "8000000", "SwapTotal": "1000", "SwapFree": "1000"}):
+            events = _events(self._run("hello", killed))
+        msg = [e for e in events if e.get("type") == "error"][0]["message"]
+        self.assertIn("what sent the signal is not known", msg)
+        self.assertIn("7812MB available", msg)
+
     def test_chunk_frames_count_as_a_reply(self):
         """The chat plugin streams {"type": "chunk"} frames (routes/chat.py): a turn made of chunks is a reply, no error."""
         def chunks(method, path, body=None, timeout=None, stream=False):

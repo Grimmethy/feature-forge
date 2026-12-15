@@ -94,7 +94,7 @@ def _read_meminfo() -> dict[str, str]:
             for line in f:
                 line = line.strip()
                 for key in result:
-                    if line.startswith(key + ":") and key not in result:
+                    if line.startswith(key + ":"):
                         # Value is in kB, may have units after the number
                         parts = line.split()
                         if len(parts) >= 2:
@@ -491,7 +491,7 @@ def stream_turn(slug: str, sid: str, message: str | None, root: Path | None = No
                         if mem_available_mb < 500 or swap_used_pct > 80:
                             frame["message"] = f"The interviewer was killed (memory pressure: {int(mem_available_mb)}MB available, {int(swap_used_pct)}% swap used). Nothing was lost."
                         else:
-                            frame["message"] = f"The interviewer was killed (exit={code}, signal={sig}). Nothing was lost."
+                            frame["message"] = f"The interviewer was killed (exit={code}, signal={sig}). Memory was not the cause ({int(mem_available_mb)}MB available); what sent the signal is not known. Nothing was lost."
                         
                         # Write a structured log line with memory info
                         print(f"interviewer_killed exit_code={code} signal={sig} MemAvailable={mem_info['MemAvailable']} SwapTotal={mem_info['SwapTotal']} SwapFree={mem_info['SwapFree']}",
