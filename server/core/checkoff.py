@@ -19,7 +19,7 @@ import re
 import sys
 from pathlib import Path
 
-from . import filing, status, store
+from . import filing, resolve_task, status, store
 
 # In a merged task's text: the word REPLACES (capitals, as the hand-carry template writes it) and the task ids on the rest of that line.
 _REPLACES_RE = re.compile(r"\bREPLACES\b([^\n]{0,1200})")
@@ -56,6 +56,12 @@ def replaced_index(projects: list[dict]) -> dict[str, list[str]]:
 
 
 def sweep(root: Path | None = None, dry_run: bool = True) -> dict:
+    """The pass below, run inside one resolve_task scan session: every queue folder is listed once and every record title read once for the whole sweep."""
+    with resolve_task.scan_session():
+        return _sweep(root, dry_run)
+
+
+def _sweep(root: Path | None = None, dry_run: bool = True) -> dict:
     """{'dryRun', 'ticked': [{slug, item, why, rule?}], 'undecided': [{slug, item, why}], 'rule_summary': {rule: {count, items: [{slug, item}]}}, 'features': n}. With dry_run nothing is written."""
     out = {"dryRun": bool(dry_run), "ticked": [], "undecided": [], "rule_summary": {}, "features": 0}
     try:
