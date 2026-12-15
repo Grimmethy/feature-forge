@@ -63,7 +63,10 @@ class ChecklistItemsRouteTests(unittest.TestCase):
         r = self.client.post(self.url(), json={"title": "FF-4 New", "body": "done"})
         self.assertEqual(r.status_code, 201, r.get_json())
         self.assertIn("id", r.get_json())
-        self.assertIn("FF-4 New", self.text())
+        # a leading item number in the title is dropped (proposal_titles.normalise_title); the server assigns the real id
+        self.assertEqual(r.get_json()["id"], "FF-1")
+        self.assertIn("FF-1 New", self.text())
+        self.assertNotIn("FF-4", self.text())
         self.assertIn("done", self.text())
 
     def test_premium_and_deps_are_stored_as_named_fields(self):
@@ -109,7 +112,7 @@ class ChecklistItemsRouteTests(unittest.TestCase):
     def test_an_unknown_or_malformed_dependency_is_a_400_that_names_it_and_writes_nothing(self):
         self.three_items()
         before = self.text()
-        for deps, word in (("FF-9", "FF-9"), ("FF-1, nonsense", "nonsense"), (["FF-1", 7], "list of strings"), ({"a": 1}, "list of strings"), (5, "list of strings")):
+        for deps, word in (("FF-9", "FF-9"), ("FF-1, nonsense", "nonsense"), (["FF-1", 7], "7"), ({"a": 1}, "list of strings"), (5, "list of strings")):
             r = self.client.post(self.url(), json={"title": "Bad", "body": "x", "deps": deps})
             self.assertEqual(r.status_code, 400, (deps, r.get_json()))
             self.assertIn(word, r.get_json()["error"], deps)
