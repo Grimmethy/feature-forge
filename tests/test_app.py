@@ -98,6 +98,24 @@ class AppTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/search?q=").get_json(), [])
         self.assertEqual(self.client.get("/api/search?q=zzzqqq").get_json(), [])
 
+    def test_search_finds_an_entry_by_its_slug_or_title_words_first(self):
+        alpha = self.make_alpha()              # title 'Alpha Thing', slug from it
+        self.client.put(f"/api/features/{alpha}/file?path=plan.md", json={"text": "nothing about the name here"})
+        for q in (alpha, "alpha-thing", "ALPHA", "thing"):          # one token: the exact search; the name hits come first
+            hits = self.client.get("/api/search", query_string={"q": q}).get_json()
+            self.assertTrue(hits and hits[0]["slug"] == alpha and hits[0]["mode"] == "name", (q, hits))
+        words = self.client.get("/api/search", query_string={"q": "alpha thing"}).get_json()       # two words: the word search finds it by title
+        self.assertEqual([(h["slug"], h["mode"]) for h in words], [(alpha, "words")])
+        self.assertEqual(self.client.get("/api/search?q=zzzqqq").get_json(), [])
+
+    def test_search_finds_an_entry_by_a_slug_word_that_the_title_spells_with_punctuation(self):
+        r = self.client.post("/api/features", json={"title": "Genetics: rust (v2)!", "request": "body without the name"})
+        self.assertEqual(r.status_code, 201)
+        slug = [d.name for d in self.root.iterdir() if d.is_dir() and not d.name.startswith(".")][0]
+        self.assertNotIn("rust-v2", "Genetics: rust (v2)!".lower())
+        hits = self.client.get("/api/search", query_string={"q": "rust-v2"}).get_json()
+        self.assertEqual([(h["slug"], h["mode"]) for h in hits], [(slug, "name")])
+
     def test_duplicate_title_returns_409_with_exact_json(self):
         self.make_alpha()
         r = self.client.post("/api/features", json={"title": "Alpha Thing", "request": "duplicate"})

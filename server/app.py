@@ -219,6 +219,12 @@ def create_app(root: Path | None = None) -> Flask:
         if not q:
             return jsonify([])
         hits: list[dict] = []
+        # Entries whose slug or title holds the query come first (instant, from the list in memory): the slug 'a-b-c' is found by 'a-b-c' or 'a b c'.
+        q_name = q.replace("-", " ")
+        for f in store.list_features(froot()):
+            name = (f["title"] + " " + f["slug"].replace("-", " ")).lower()
+            if q in name or q_name in name:
+                hits.append({"slug": f["slug"], "path": "request.md", "snippet": f["title"], "mode": "name", "words_matched": 1})
         for f in store.list_features(froot()):
             base = store.feature_dir(f["slug"], froot())
             for p in _md_files(f["slug"], froot()):
