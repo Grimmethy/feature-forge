@@ -602,7 +602,30 @@ def _run(entries: list[dict], ops: list, only: set[int] | None):
             continue
         entries[:] = trial
         results.append({"index": n, "ok": True, "summary": summary})
+        warning = _order_warning(op)
+        if warning:
+            results[-1]["warning"] = warning
+    _warn_when_no_add_has_deps(ops, results)
     return results
+
+
+_AFTER_RE = re.compile(r"\bafter\s+(FF-\d+)\b", re.I)
+
+
+def _order_warning(op) -> str:
+    """An add op whose own text says it comes 'after FF-n' but that carries no deps would be filed in parallel with FF-n (2026-12-06: the grill
+    often returned deps [] although the answers said to chain the steps). A warning for the review screen, never a refusal."""
+    if op.get("op") != "add" or op.get("deps"):
+        return ""
+    m = _AFTER_RE.search(f"{op.get('title') or ''}\n{op.get('body') or ''}")
+    return f"its text says it comes after {m.group(1).upper()} but it has no deps, so it would be filed in parallel: ask the grill to chain it" if m else ""
+
+
+def _warn_when_no_add_has_deps(ops, results) -> None:
+    """Two or more added items and not one of them has a dep: say so on the last one, because steps that are meant to run in order need deps."""
+    adds = [n for n, op in enumerate(ops) if isinstance(op, dict) and op.get("op") == "add" and n < len(results) and results[n].get("ok")]
+    if len(adds) >= 2 and not any(ops[n].get("deps") for n in adds) and "warning" not in results[adds[-1]]:
+        results[adds[-1]]["warning"] = f"all {len(adds)} added items have empty deps: if they are meant to be built in order, ask the grill to chain them"
 
 
 NEW_ITEM_OPS = ("add", "split")

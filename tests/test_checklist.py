@@ -393,5 +393,46 @@ class ApplyTests(Base):
         self.assertEqual(store.derive_status(items), "Building")
 
 
+class OrderWarningTests(unittest.TestCase):
+    """The review screen warns when a proposed add says 'after FF-n' but carries no deps, or when several added items have no deps at all."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "f").mkdir()
+        (self.root / "f" / "checklist.md").write_text(FIXTURE)
+
+    def preview(self, ops):
+        return cl.preview("f", {"ops": ops}, self.root)
+
+    def test_text_that_says_after_with_no_deps_gets_a_warning_that_names_the_item(self):
+        r = self.preview([{"op": "add", "title": "Second step", "body": "Runs after FF-2 has merged.", "deps": []}])
+        self.assertTrue(r[0]["ok"])
+        self.assertIn("after FF-2", r[0]["warning"])
+        self.assertIn("no deps", r[0]["warning"])
+
+    def test_the_same_text_with_a_dep_gets_no_warning(self):
+        r = self.preview([{"op": "add", "title": "Second step", "body": "Runs after FF-2 has merged.", "deps": ["FF-2"]}])
+        self.assertNotIn("warning", r[0])
+
+    def test_text_without_an_ordering_phrase_gets_no_warning(self):
+        r = self.preview([{"op": "add", "title": "One", "body": "Standalone work."}])
+        self.assertNotIn("warning", r[0])
+
+    def test_two_added_items_with_no_deps_warn_on_the_last_and_one_dep_clears_it(self):
+        r = self.preview([{"op": "add", "title": "A", "body": "x"}, {"op": "add", "title": "B", "body": "y"}])
+        self.assertNotIn("warning", r[0])
+        self.assertIn("all 2 added items have empty deps", r[1]["warning"])
+        r = self.preview([{"op": "add", "title": "A", "body": "x"}, {"op": "add", "title": "B", "body": "y", "deps": ["FF-2"]}])
+        self.assertNotIn("warning", r[1])
+
+    def test_a_refused_op_carries_no_warning_and_a_warning_never_blocks_apply(self):
+        r = self.preview([{"op": "remove", "id": "FF-99"}])
+        self.assertFalse(r[0]["ok"])
+        self.assertNotIn("warning", r[0])
+        out = cl.apply("f", {"ops": [{"op": "add", "title": "S", "body": "after FF-3 goes in", "deps": []}]}, None, self.root)
+        self.assertTrue(out["results"][0]["ok"])
+
+
 if __name__ == "__main__":
     unittest.main()
