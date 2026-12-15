@@ -45,6 +45,7 @@ Rules for the block:
 - Filed items (their line has a task or filed key) can only be reworded with `change`; never split or remove them.
 - To close ONE piece nobody will build, use the piece ops, not a step `remove`: `remove` with `piece` drops it, `supersede` (with a one-line `reason`) ticks it as done by hand. A piece with a task, filed or merged tag is never dropped or superseded. When every piece left in the step is ticked, the step is ticked too.
 - Every dependency must be an existing item; no cycles. A split's parts chain one after another unless you give `deps`.
+- When the steps are meant to run in order (a step's text says "after FF-n", or the owner's answers say to chain the steps), every `add` gives `deps` naming the step it follows. An `add` with `deps: []` is built in parallel with the others. The review screen warns on an `add` that says "after FF-n" but has no `deps`.
 - Every `add` and every part of a `split` needs a `Failure states:` line in its body, one line: `Failure states: <state> -> <what responds and what it does> by <deadline>; <next state> -> ...`, or `Failure states: none (<reason>)`. An item without it is refused and the page shows the question to answer. `change` is not checked.
 - For every task answer "what event could trigger this instead of a timer?" and say so in the body; a poll or timer needs a written justification there.
 - Propose nothing the owner has not confirmed. The page shows the block as a preview; the owner accepts each operation before anything is written.
