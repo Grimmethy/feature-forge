@@ -33,6 +33,27 @@ class ParseTests(unittest.TestCase):
         self.assertTrue(fs.problems("Failure states: none"))
         self.assertTrue(fs.problems("Failure states: none ()"))
 
+    def test_none_with_trailing_text_after_bracket_is_accepted(self):
+        """Sighting 2026-12-13: 'Failure states: none (reason). ACCEPTANCE: ...' must not be blocked."""
+        got = fs.parse("Failure states: none (repo setup; a failed push check blocks the push and names the file). ACCEPTANCE: it is present")
+        self.assertEqual(got["none"], True)
+        self.assertEqual(got["reason"], "repo setup; a failed push check blocks the push and names the file")
+        self.assertEqual(got["problems"], [])
+
+    def test_none_with_trailing_full_stop_only_is_accepted(self):
+        """Sighting 2026-12-14: 'Failure states: none (reason).' must not be blocked."""
+        got = fs.parse("Failure states: none (a skill file; a failed save leaves the previous version).")
+        self.assertEqual(got["none"], True)
+        self.assertEqual(got["reason"], "a skill file; a failed save leaves the previous version")
+        self.assertEqual(got["problems"], [])
+
+    def test_none_with_clean_shape_still_works(self):
+        """Existing shape without trailing text must still parse."""
+        got = fs.parse("Failure states: none (a documentation edit with no runtime path)")
+        self.assertEqual(got["none"], True)
+        self.assertEqual(got["reason"], "a documentation edit with no runtime path")
+        self.assertEqual(got["problems"], [])
+
     def test_a_missing_empty_or_malformed_line_is_a_problem(self):
         self.assertEqual(fs.problems("just a body"), ["no Failure states line"])
         self.assertTrue(fs.problems("Failure states:"))
