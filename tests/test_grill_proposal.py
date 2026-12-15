@@ -205,6 +205,20 @@ class ProposalTests(Base):
         with self.assertRaisesRegex(grill.GrillError, "no such grill session"):
             grill.proposal_from_session(self.slug, "chat-9-zzz", self.root)
 
+    def test_a_reply_with_ops_under_another_tag_names_the_tag_problem(self):
+        grill.start(self.slug, "feature", root=self.root)
+        for tag in ("json", ""):
+            self.fake.transcript = [{"role": "assistant", "text": "Plan:\n```" + tag + "\n{\"ops\": [{\"op\": \"add\", \"title\": \"X\"}]}\n```"}]
+            with self.assertRaisesRegex(grill.GrillError, "page reads only blocks tagged checklist-diff"):
+                grill.proposal_from_session(self.slug, "chat-1-abc", self.root)
+
+    def test_a_block_with_another_tag_and_no_ops_keeps_the_old_message(self):
+        grill.start(self.slug, "feature", root=self.root)
+        for body in ('{"ops": []}', '{"name": "x"}', "not json", "[1]"):
+            self.fake.transcript = [{"role": "assistant", "text": "```json\n" + body + "\n```"}]
+            with self.assertRaisesRegex(grill.GrillError, "no checklist-diff proposal in this conversation yet"):
+                grill.proposal_from_session(self.slug, "chat-1-abc", self.root)
+
     def test_the_protocol_documents_the_block_and_the_rules(self):
         text = grill.PROTOCOL_PATH.read_text(encoding="utf-8")
         for needle in ("```checklist-diff", '"op": "split"', "smaller tasks", "instead of a timer", "Filed items", '"pieces"', "the TASKS are its `pieces`", "appends new pieces"):
