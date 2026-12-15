@@ -21,7 +21,7 @@ import markdown as md
 from flask import Flask, Response, abort, g, jsonify, request, send_from_directory, stream_with_context
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import adopt_cases, checklist, checklist_deps, checkoff, failure_states, feature_search_runner, filing, grill, grill_rounds, order_sync, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, rank_push, refile, repo_create, search_utils, stall, startup_sync, status, store, views  # noqa: E402
+from server.core import adopt_cases, checklist, checklist_deps, checklist_guard, checkoff, failure_states, feature_search_runner, filing, grill, grill_rounds, order_sync, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, rank_push, refile, repo_create, search_utils, stall, startup_sync, status, store, views  # noqa: E402
 from server.core.grill_rounds import GrillRoundError
 
 HREF_RE = re.compile(r'href="(?![a-z][a-z0-9+.-]*:|/|#)([^"#]+\.md)"', re.I)
@@ -183,6 +183,14 @@ def create_app(root: Path | None = None) -> Flask:
         body = request.get_json(silent=True) or {}
         if not isinstance(body.get("text"), str):
             return jsonify({"error": "body must be JSON with a text string"}), 400
+        if rel == "checklist.md" and body.get("dropTaskLinks") is not True:
+            try:
+                lost = checklist_guard.lost_task_links(store.read_file(slug, rel, froot()), body["text"])
+            except store.StoreError:
+                lost = []
+            if lost:        # the editor text predates the server's task stamps: saving it would make filed items read as unfiled and file twice
+                return jsonify({"error": "Not saved: this text would remove the task link of " + ", ".join(lost[:6]) + (" and more" if len(lost) > 6 else "")
+                                + ". Reload the file and edit it again.", "lost": lost}), 409
         store.write_file(slug, rel, body["text"], froot())
         return jsonify({"ok": True, "path": rel})
 
