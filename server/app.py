@@ -563,6 +563,12 @@ def create_app(root: Path | None = None) -> Flask:
     def grill_sessions(slug):
         return jsonify(grill.list_sessions(slug, froot()))
 
+    @app.get("/api/grill/<slug>/<sid>")
+    def grill_session(slug, sid):
+        """One saved session for the panel to reopen: its record and the chat plugin's transcript (404 no such session, 502 chat plugin down)."""
+        meta = grill.load_meta(slug, sid, froot())
+        return jsonify({"meta": meta, "transcript": grill.transcript(sid)})
+
     @app.post("/api/grill/<slug>/<sid>/begin")
     def grill_begin(slug, sid):
         grill.load_meta(slug, sid, froot())
