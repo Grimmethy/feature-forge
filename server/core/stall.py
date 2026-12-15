@@ -151,6 +151,15 @@ def _pieces_of(slug: str, root) -> tuple[list[dict], bool]:
     return out, started
 
 
+def _refused(slug: str, root) -> list[tuple[str, str]]:
+    """(item id, reason) of every open item the manager was refused when it tried to file it (checklist.set_refused)."""
+    try:
+        entries = checklist.parse(store.read_file(slug, "checklist.md", root))
+    except (OSError, ValueError, store.StoreError):
+        return []
+    return [(i["id"], i["meta"]["refused"]) for i in checklist.items(entries) if not i["ticked"] and i["meta"].get("refused")]
+
+
 def _all_units(slug: str, root) -> list[dict]:
     """Every item and piece of a feature that names a task, ticked or not: [{'label', 'title', 'task'}] (for the last merge)."""
     try:
@@ -217,6 +226,8 @@ def feature_stall(slug: str, root, index: dict, now: float) -> dict:
         elif state == "done" and rec.get("branch") and not rec.get("mergedAt"):
             red.append({"piece": u["label"], "reason": "applied, not merged", "since": _last_change(rec),
                         "detail": "branch %s has no merge" % rec.get("branch")})
+    for item_id, why in _refused(slug, root):
+        red.append({"piece": item_id, "reason": "not filed: %s" % _short(why, 90), "since": None, "detail": why})
     if _search_failed(slug, root) and not started and not any(u["state"] in STARTED_STATES for u in units):
         red.append({"piece": "first piece", "reason": "held: prior-art search failed", "since": None, "detail": "prior-art.md says status: failed"})
     if red:

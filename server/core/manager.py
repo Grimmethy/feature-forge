@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import statistics
 import sys
 import time
@@ -184,6 +185,18 @@ def _append(root: Path | None, row: dict) -> None:
         f.write(json.dumps(row) + "\n")
 
 
+def _keep_refusal(slug: str, item_id: str, reason: str, root: Path | None) -> None:
+    """Keep the reason an item could not be filed on the item itself; filing it removes the mark (filing.file_item).
+    The meta comment reads a word ending in ':' as a key and ends at '-->', so both are taken out of the reason."""
+    entries = checklist.parse(store.read_file(slug, "checklist.md", root))
+    it = next((i for i in checklist.items(entries) if i["id"] == item_id), None)
+    if it is None:
+        return
+    it["meta"]["refused"] = re.sub(r":(?=\s|$)", ",", " ".join(reason.split()).replace("--", "-"))
+    it["dirty"] = True
+    store.write_file(slug, "checklist.md", checklist.render(entries), root)
+
+
 def _note(slug: str, item_id: str, text: str, root: Path | None, now: datetime) -> None:
     p = _root(root) / slug / "notes.md"
     head = "" if p.exists() else "# Manager notes\n\n"
@@ -300,9 +313,10 @@ def _act(outcome: str, slug: str, key: str, reason: str, root: Path | None, now:
         try:
             r = filing.file_item(slug, item_id, accept_lint=False, root=root, piece=piece_id or None)
         except filing.FilingError as e:
+            _keep_refusal(slug, item_id, str(e), root)                 # the entry and its list card show what was refused and why
+            _note(slug, key, f"OWNER: not filed automatically: {e}", root, now)
             if "polling language" in str(e) or "choose the repo" in str(e):          # only the owner may accept a lint warning or pick a repo
                 manager_ledger.append(slug, {"kind": "gate", "id": key, "gateKind": "owner-click", "evidence": {"reason": str(e)}, "click": "Reword the item or accept the warning, then File it."}, root)
-                _note(slug, key, f"OWNER: not filed automatically: {e}", root, now)
                 return "owner gate recorded"
             raise
         manager_ledger.append(slug, {"kind": "decision", "outcome": "FILE-NEXT", "evidence": {"key": key, "task": r["task"]}}, root)
