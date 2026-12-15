@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 from . import checklist, filing, grill, store
@@ -64,6 +65,35 @@ def managed_slugs(env=None, root: Path | None = None) -> list[str]:
         return []
 
 
+def built_by_merged_task(slug: str, item_id: str, root: Path | None = None) -> str | None:
+    """The id of a MERGED task in the feature's repo pipeline that already built this item, or None. A hand carry that built several items is filed under one
+    item (or none), so another item it names would be filed again: owner 2026-12-15 (FF-3 of work-queue-order-file, built and merged by one carry with FF-2).
+    A merged done record counts when its file name carries the item id as a word (carry titles name their items) and its text names the item id
+    and the feature (its slug, or its title up to the first colon). Cheap: only file names are listed, only the few that carry the id are read. Never raises."""
+    try:
+        repo = grill.target_repo(slug, root)["name"]
+        pipeline = Path(filing.project_for(repo)["pipelineDir"])
+        title = store.list_features(root)
+        title = next((f["title"] for f in title if f["slug"] == slug), "")
+        names = [p for p in (pipeline / "queue" / "done").glob("*.json") if re.search(rf"(?:^|-){re.escape(item_id.lower())}(?:-|$)", p.stem)]
+    except Exception:
+        return None
+    phrase = title.split(":")[0].strip().lower()
+    word = re.compile(rf"\b{re.escape(item_id)}\b", re.I)
+    for p in names:
+        try:
+            rec = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(rec, dict) or not rec.get("mergedAt"):
+            continue
+        ctx = rec.get("promptContext") if isinstance(rec.get("promptContext"), dict) else {}
+        text = (str(rec.get("title") or "") + "\n" + str(ctx.get("rawText") or "")).lower()
+        if word.search(text) and ((phrase and phrase in text) or slug in text):
+            return str(rec.get("id") or p.stem)
+    return None
+
+
 def next_unit(slug: str, root: Path | None = None) -> dict | None:
     """The next fileable unit of one feature: {'item', 'piece' (label or None), 'key', 'title'}, or None when nothing can be filed now."""
     try:
@@ -87,6 +117,8 @@ def next_unit(slug: str, root: Path | None = None) -> dict | None:
             if checklist.is_locked(it):
                 continue
             unit = {"item": it["id"], "piece": None, "key": it["id"], "title": it["title"]}
+            if built_by_merged_task(slug, it["id"], root):
+                continue                                  # already built by a merged carry: never file it again; the owner or the check-off ticks it
         try:
             filing._item_dep_tasks(by_id, it["id"], it)   # raises while a dependency is not filed yet
         except filing.FilingError:
