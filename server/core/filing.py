@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -460,7 +461,21 @@ def _item_repo_line(item: dict) -> str | None:
     return None
 
 
+_FILE_LOCKS: dict = {}
+_FILE_LOCKS_GUARD = threading.Lock()
+
+
 def file_item(slug: str, item_id: str, accept_lint: bool = False, root: Path | None = None, piece: str | None = None) -> dict:
+    """One File at a time per item: a second call (a double tap, a retry after a slow answer, file-next racing a click) waits for the first, then reads the
+    checklist again and finds the item already filed, so it can never queue a second task record for the same item."""
+    key = (str(Path(root).resolve()) if root is not None else str(store.DEFAULT_ROOT), slug, item_id)
+    with _FILE_LOCKS_GUARD:
+        lock = _FILE_LOCKS.setdefault(key, threading.Lock())
+    with lock:
+        return _file_item_locked(slug, item_id, accept_lint, root, piece)
+
+
+def _file_item_locked(slug: str, item_id: str, accept_lint: bool = False, root: Path | None = None, piece: str | None = None) -> dict:
     """File an item as Agent Manager tasks. An item without pieces is one task; an item with pieces files each unfiled piece as its own task,
     in order, each waiting for the one before (or just one piece when `piece` names it). Returns {id, task, premium, warnings} plus a `pieces`
     list with one entry per piece, each holding status (filed/blocked/failed) and target repo.
