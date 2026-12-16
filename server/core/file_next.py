@@ -95,7 +95,9 @@ def built_by_merged_task(slug: str, item_id: str, root: Path | None = None) -> s
 
 
 def next_unit(slug: str, root: Path | None = None) -> dict | None:
-    """The next fileable unit of one feature: {'item', 'piece' (label or None), 'key', 'title'}, or None when nothing can be filed now."""
+    """The next fileable unit of one feature: {'item', 'piece' (label or None), 'key', 'title'}, or None when nothing can be filed now.
+    Among the units whose dependencies are filed, the earliest open milestone comes first (checklist.milestone; held 'later'/'out' items stay held);
+    file order breaks ties. Only this feature is reordered: the order across features (decide) is the owner's order file, unchanged."""
     try:
         if not grill.target_repo(slug, root)["name"]:
             return None                                  # filing needs a repo; the owner chooses it
@@ -104,7 +106,8 @@ def next_unit(slug: str, root: Path | None = None) -> dict | None:
         return None
     items = checklist.items(entries)
     by_id = {i["id"]: i for i in items}
-    for it in items:
+    ready = []                                            # (milestone rank, file position, item, unit): every unit that could be filed now
+    for pos, it in enumerate(items):
         if it["ticked"] or checklist.is_held(it):
             continue
         ps = checklist.pieces(it)
@@ -117,14 +120,24 @@ def next_unit(slug: str, root: Path | None = None) -> dict | None:
             if checklist.is_locked(it):
                 continue
             unit = {"item": it["id"], "piece": None, "key": it["id"], "title": it["title"]}
-            if built_by_merged_task(slug, it["id"], root):
-                continue                                  # already built by a merged carry: never file it again; the owner or the check-off ticks it
         try:
             filing._item_dep_tasks(by_id, it["id"], it)   # raises while a dependency is not filed yet
         except filing.FilingError:
             continue
+        ready.append((_milestone_rank(it), pos, it, unit))
+    ready.sort(key=lambda r: (r[0], r[1]))                # earliest open milestone first inside this feature; file order breaks ties
+    for _rank, _pos, it, unit in ready:
+        if unit["piece"] is None and built_by_merged_task(slug, it["id"], root):
+            continue                                      # already built by a merged carry: never file it again; the owner or the check-off ticks it
         return unit
     return None
+
+
+def _milestone_rank(item: dict) -> int:
+    """Where an item sorts inside its feature: its milestone number; an item with no milestone (field or body line) sorts after every numbered one,
+    because the code does not call it milestone 1 (checklist.milestone gives None and the checklist page lists it under 'No milestone')."""
+    ms = checklist.milestone(item)
+    return ms["n"] if ms else 10 ** 9
 
 
 def decide(candidates: list[dict], root: Path | None = None, env=None, seen=frozenset()) -> dict | None:

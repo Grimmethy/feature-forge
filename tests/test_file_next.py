@@ -138,6 +138,28 @@ class NextUnitTests(FeedBase):
         self.checklist(f"- [ ] FF-1 One <!-- task: t-a filed: {FILED} -->\n- [ ] FF-2 Two <!-- -->\n  Milestone 2: in\n")
         self.assertEqual(file_next.next_unit(self.slug, self.root)["key"], "FF-2", "released: the line says in")
 
+    def test_the_earliest_open_milestone_is_fed_first_inside_one_feature(self):
+        self.checklist("- [ ] FF-1 One <!-- milestone: 2:in -->\n- [ ] FF-2 Two <!-- milestone: 1:in -->\n- [ ] FF-3 Three <!-- milestone: 1:in -->\n")
+        self.assertEqual(file_next.next_unit(self.slug, self.root)["key"], "FF-2", "milestone 1 before milestone 2; file order breaks the tie")
+
+    def test_the_milestone_is_read_from_the_body_line_too_and_a_later_one_never_jumps_the_queue(self):
+        self.checklist("- [ ] FF-1 One <!-- -->\n  Milestone 3: in\n- [ ] FF-2 Two <!-- -->\n  Milestone 2: in\n- [ ] FF-3 Three <!-- -->\n  Milestone 1: later\n")
+        self.assertEqual(file_next.next_unit(self.slug, self.root)["key"], "FF-2", "the held milestone 1 item stays held; 2 comes before 3")
+
+    def test_dependency_order_still_wins_over_the_milestone(self):
+        self.checklist("- [ ] FF-1 One <!-- milestone: 2:in -->\n- [ ] FF-2 Two <!-- milestone: 1:in deps: FF-1 -->\n")
+        self.assertEqual(file_next.next_unit(self.slug, self.root)["key"], "FF-1", "FF-2 waits for FF-1 although its milestone is earlier")
+
+    def test_an_item_with_no_milestone_comes_after_the_numbered_ones_and_keeps_file_order_among_itself(self):
+        self.checklist("- [ ] FF-1 One <!-- -->\n- [ ] FF-2 Two <!-- -->\n- [ ] FF-3 Three <!-- milestone: 7:in -->\n")
+        self.assertEqual(file_next.next_unit(self.slug, self.root)["key"], "FF-3")
+        self.checklist("- [ ] FF-1 One <!-- -->\n- [ ] FF-2 Two <!-- -->\n")
+        self.assertEqual(file_next.next_unit(self.slug, self.root)["key"], "FF-1", "no milestones anywhere: file order, as before")
+
+    def test_a_piece_of_an_item_follows_the_items_milestone(self):
+        self.checklist("- [ ] FF-1 One <!-- milestone: 2:in -->\n  - [ ] 1a first\n- [ ] FF-2 Two <!-- milestone: 1:in -->\n  - [ ] 2a first\n")
+        self.assertEqual(file_next.next_unit(self.slug, self.root)["key"], "FF-2/2a")
+
     def test_the_held_flag_is_set_on_the_item_and_only_by_its_own_body_lines(self):
         self.checklist("- [ ] FF-1 One <!-- -->\n  Milestone 1: in\n- [ ] FF-2 Two <!-- -->\n  Milestone 2: later\n- [ ] FF-3 Three <!-- -->\n  notes: Milestone 2: later is mentioned here\n")
         held = {i["id"]: checklist.is_held(i) for i in checklist.items(checklist.parse(store.read_file(self.slug, "checklist.md", self.root)))}
