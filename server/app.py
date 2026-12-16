@@ -21,7 +21,7 @@ import markdown as md
 from flask import Flask, Response, abort, g, jsonify, request, send_from_directory, stream_with_context
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import adopt_cases, checklist, checklist_deps, checklist_guard, checkoff, failure_states, feature_search_runner, filing, grill, grill_rounds, order_sync, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, rank_push, refile, repo_create, search_utils, stall, startup_sync, status, store, views  # noqa: E402
+from server.core import adopt_cases, checklist, checklist_deps, checklist_guard, checkoff, courtesy_star, failure_states, feature_search_runner, filing, grill, grill_rounds, order_sync, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, rank_push, refile, repo_create, search_utils, stall, startup_sync, status, store, views  # noqa: E402
 from server.core.grill_rounds import GrillRoundError
 from server.merge_trigger import MergeSweepTrigger  # noqa: E402
 
@@ -354,7 +354,8 @@ def create_app(root: Path | None = None) -> Flask:
 
     @app.post("/api/features/<slug>/prior-art/answer")
     def answer_prior_art(slug):
-        """Record the owner's adopt-or-build answer for one use/adapt result as a labelled case (adopt-cases.jsonl)."""
+        """Record the owner's adopt-or-build answer for one use/adapt result as a labelled case (adopt-cases.jsonl).
+        Also stars the repo if the answer is 'adopt' on a use/adapt result (FF-5 courtesy star)."""
         body = request.get_json(silent=True) or {}
         key, answer = body.get("key"), body.get("answer")
         if not isinstance(key, str) or not key or not isinstance(answer, str):
@@ -364,6 +365,13 @@ def create_app(root: Path | None = None) -> Flask:
             out = adopt_cases.record_answer(store.feature_dir(slug, froot()), key, answer, reason)
         except adopt_cases.AdoptAnswerError as e:
             return jsonify({"error": str(e)}), 400
+        # FF-5: courtesy star the repo if appropriate
+        star_result = {}
+        try:
+            star_result = courtesy_star.courtesy_star(store.feature_dir(slug, froot()), out["case"], courtesy_star.default_runner)
+        except Exception:  # noqa: BLE001 - star failure is recorded, not raised
+            app.logger.exception("courtesy star failed for %s", slug)
+        out["star"] = star_result
         return jsonify(out), (201 if out["created"] else 200)
 
     @app.get("/api/repos/plan")

@@ -17,7 +17,12 @@
   }
   function answerHtml(r) {
     const a = r.answer;
-    if (a) return `<span class="tag" data-answered="${esc(a.answer)}">answered: ${esc(a.answer)}${a.ownerReason ? ' · ' + esc(a.ownerReason) : ''}</span>`;
+    if (a) {
+      let extra = '';
+      if (a.starredAt) extra += ` <span class="tag starred" data-starred="1" title="starred ${esc(a.starredAt)}">★ starred</span>`;
+      if (a.starError) extra += ` <span class="tag warn" data-star-error="1" title="${esc(a.starError)}">star failed</span>`;
+      return `<span class="tag" data-answered="${esc(a.answer)}">answered: ${esc(a.answer)}${a.ownerReason ? ' · ' + esc(a.ownerReason) : ''}${extra}</span>`;
+    }
     // data-pa-slug: set on the Proposals page, where no feature is open; the feature page leaves it out and uses the open feature
     return `<span class="pa-answer" data-pa-key="${esc(r.key)}"${r.slug ? ` data-pa-slug="${esc(r.slug)}"` : ''}><input class="pa-reason" placeholder="reason (optional)" aria-label="reason">`
       + `<button data-pa-answer="adopt">Adopt</button><button data-pa-answer="build">Build</button></span>`;
