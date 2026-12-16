@@ -187,7 +187,10 @@ def item_section(slug: str, node: str, root: Path | None = None) -> str:
     deps = checklist._deps(it)
     waiting = [i["id"] for i in all_items if node in checklist._deps(i)]
     body = "\n".join(it["body"]) or "(no task text yet)"
+    ms = checklist.milestone(it)
+    ms_text = f"{ms['n']}:{ms['state']}" if ms else "none set"
     return (f"\n\n## This session is about checklist item {node}: {it['title']}\n\n"
+            f"Milestone: {ms_text}. "
             f"Filed: {'yes (locked: it can only be reworded, never split or removed)' if checklist.is_locked(it) else 'no'}. "
             f"It waits for: {', '.join(deps) or 'nothing'}. Waiting for it: {', '.join(waiting) or 'nothing'}.\n\nTask text:\n{body}\n\n"
             "Your job: make this ONE small, self-contained task that a worker who sees only its own repo can finish. If it is "

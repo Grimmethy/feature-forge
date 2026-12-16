@@ -29,8 +29,8 @@ When the owner has confirmed the plan, end your reply with ONE fenced block tagg
 
 ```checklist-diff
 {"ops": [
-  {"op": "add", "title": "...", "body": "what this step is for, in a few lines\nFailure states: <state> -> <responder> by <deadline>; <state> -> <responder> by <deadline>", "deps": ["FF-2"]},
-  {"op": "change", "id": "FF-3", "title": "...", "body": "...", "pieces": [{"title": "one more task", "body": "..."}]},
+  {"op": "add", "title": "...", "body": "what this step is for, in a few lines\nFailure states: <state> -> <responder> by <deadline>; <state> -> <responder> by <deadline>", "deps": ["FF-2"], "milestone": "2:later"},
+  {"op": "change", "id": "FF-3", "title": "...", "body": "...", "milestone": "1:in", "pieces": [{"title": "one more task", "body": "..."}]},
   {"op": "split", "id": "FF-4", "into": [{"title": "...", "body": "..."}, {"title": "...", "body": "..."}]},
   {"op": "remove", "id": "FF-5"},
   {"op": "remove", "id": "FF-4", "piece": "4c"},
@@ -44,6 +44,7 @@ Rules for the block:
 - Prefer more, smaller tasks. Each task text must stand alone: a worker sees only its own repo, so name the files, the tests and the acceptance check in the body.
 - Filed items (their line has a task or filed key) can only be reworded with `change`; never split or remove them.
 - To close ONE piece nobody will build, use the piece ops, not a step `remove`: `remove` with `piece` drops it, `supersede` (with a one-line `reason`) ticks it as done by hand. A piece with a task, filed or merged tag is never dropped or superseded. When every piece left in the step is ticked, the step is ticked too.
+- The milestone of a step is the `milestone` key on an `add` or `change` op: `"<n>:in"` (wanted in milestone n), `"<n>:later"` or `"<n>:out"` (documented now, not wanted yet: auto-filing skips it until the owner releases it), for example `"2:later"`; `""` on a `change` clears it. Never write a `Milestone <n>: in` line in the body: the key is the field the page and auto-filing read (a body line is still read on older items). A part of a `split` keeps the milestone of the step it came from unless it gives its own.
 - Every dependency must be an existing item; no cycles. A split's parts chain one after another unless you give `deps`.
 - When the steps are meant to run in order (a step's text says "after FF-n", or the owner's answers say to chain the steps), every `add` gives `deps` naming the step it follows. An `add` with `deps: []` is built in parallel with the others. The review screen warns on an `add` that says "after FF-n" but has no `deps`.
 - Every `add` and every part of a `split` needs a `Failure states:` line in its body, one line: `Failure states: <state> -> <what responds and what it does> by <deadline>; <next state> -> ...`, or `Failure states: none (<reason>)`. An item without it is refused and the page shows the question to answer. `change` is not checked.

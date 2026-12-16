@@ -479,7 +479,8 @@ def _do_add(entries, op):
     if "pieces" in op and not op["pieces"]:
         op = {k: v for k, v in op.items() if k != "pieces"}
     entries.append(_new_item(entries, op))
-    return f"add {entries[-1]['id']}: {entries[-1]['title']}"
+    ms = entries[-1]["meta"].get("milestone")
+    return f"add {entries[-1]['id']}: {entries[-1]['title']}" + (f" (milestone {ms})" if ms else "")
 
 
 def _do_change(entries, op):
@@ -542,7 +543,8 @@ def _do_change(entries, op):
     if is_locked(it):
         it["meta"]["changed"] = time.strftime("%Y-%m-%d")
     it["dirty"] = True
-    return f"change {it['id']}" + (" (filed: marked changed since filing)" if is_locked(it) else "")
+    said = ("; milestone cleared" if not it["meta"].get("milestone") else f"; milestone {it['meta']['milestone']}") if "milestone" in op else ""
+    return f"change {it['id']}" + (" (filed: marked changed since filing)" if is_locked(it) else "") + said
 
 
 def _clean_reason(reason) -> str:
