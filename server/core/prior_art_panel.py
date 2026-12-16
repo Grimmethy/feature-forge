@@ -48,6 +48,10 @@ def panel(feature_dir) -> dict:
         row = {k: v for k, v in r.items() if k != "lineno"}
         row["key"] = r.get("url") or r.get("name")
         row["answer"] = answered.get(row["key"])
+        # Carry starredAt / starError from the recorded case onto the panel row (FF-5 courtesy star).
+        if row["answer"]:
+            row["starredAt"] = row["answer"].get("starredAt")
+            row["starError"] = row["answer"].get("starError")
         adopt.append(row)
     others_all = [r for r in results if r.get("label") not in ("use", "adapt")]
     others = [{k: v for k, v in r.items() if k != "lineno"} for r in others_all[:OTHERS_LIMIT]]
