@@ -42,6 +42,7 @@ button.on,button.primary{border-color:var(--accent);color:var(--accent)}
 #edit{flex:1;display:none;border:0;padding:20px 28px;background:var(--bg);color:var(--text);font:14px/1.5 ui-monospace,monospace;resize:none;outline:none}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--line);min-width:0;max-width:100%}
 .row .id{font-family:ui-monospace,monospace;color:var(--muted);min-width:42px}.row.done .ti{text-decoration:line-through;color:var(--muted)}
+.msbar{display:flex;flex-wrap:wrap;gap:6px;padding:6px 0}.msbar button[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:var(--accent)}
 .row small{color:var(--muted)}.tag{font-size:11px;border:1px solid var(--line);border-radius:8px;padding:0 6px;margin-left:4px}.tag.lost{color:#fff;background:#b3402e;border-color:#b3402e;font-weight:600}
 .hit{padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer}.hit small{color:var(--muted);display:block}
 form.nf{display:flex;flex-direction:column;gap:8px;max-width:620px}
@@ -146,6 +147,7 @@ body.detail #main{transform:none;visibility:visible}
 <script src="lost-work.js"></script>
 <script src="stall-view.js"></script>
 <script src="title-filter.js"></script>
+<script src="milestone-filter.js"></script>
 <script src="prior-art-view.js"></script>
 <script src="critical-client.js"></script>
 <!-- The vendored work-queue list module (web/vendor/README.md). index.js throws when a part did not load; window.WorkQueue then stays unset. -->
@@ -239,7 +241,7 @@ function actionsHtml(i){const m=i.meta||{};let h='';
     if(m.refused)h+=`<small class="warn" data-refused="${esc(i.id)}" style="display:block;overflow-wrap:anywhere">Not filed automatically: ${esc(m.refused)}</small>`;
     h+=`<button data-flag="premium" data-id="${esc(i.id)}" data-val="${m.premium==='true'?'false':'true'}" aria-pressed="${m.premium==='true'}" title="Premium puts the task at the front of the queue">${m.premium==='true'?'Premium: on':'Premium: off'}</button>`;
     if(!i.locked)h+=`<button data-flag="cloud" data-id="${esc(i.id)}" data-val="${m.cloud==='true'?'false':'true'}" aria-pressed="${m.cloud==='true'}" title="Cloud sends the task to the Sonnet cloud lane">${m.cloud==='true'?'Cloud: on':'Cloud: off'}</button>`;
-    if(i.held&&!i.locked)h+=`<button class="primary" data-release="${esc(i.id)}" title="Take the item out of its hold: its Milestone line becomes 'in' and auto-filing may file it">Release</button>`;
+    if(i.held&&!i.locked)h+=`<button class="primary" data-release="${esc(i.id)}" title="Take the item out of its hold: its milestone becomes 'in' and auto-filing may file it">Release</button>`;
     if(!i.locked||i.pieceUnfiled>0){const armed=lintArmed.has(i.id);
       h+=`<button class="primary" data-file="${esc(i.id)}" data-n="${i.pieceUnfiled||0}" title="${i.pieceTotal?'Queue each unfiled piece as its own Agent Manager task, in order':'Queue this item as an Agent Manager task'}">${armed?'File anyway':'File'}</button>`;
       if(i.lint&&i.lint.length)h+=`<br><small class="warn">Polling language: ${esc(i.lint.join(', '))}. Reword it to use a trigger${armed?', or press File anyway':''}.</small>`;
@@ -291,11 +293,18 @@ function wireChecklistAdd(){const f=$('checklist-add-form');if(!f)return;
       if(nf&&nf.elements.title.focus)nf.elements.title.focus();
     }catch(e){err.textContent=e.message||'Network error'}
     finally{if(btn)btn.disabled=false}}}
+// The milestone filter (row 2412): the buttons and the rows they narrow; a tap redraws from the items already loaded, nothing is fetched.
+let msKey='all',msSlug='',msItems=[];
+function msParts(){const keep=milestoneFilter.options(msItems).some(o=>o.key===msKey)?msKey:'all';
+  return {bar:milestoneFilter.barHtml(msItems,keep,esc),rows:checklistHtml(milestoneFilter.filter(msItems,keep))}}
+function msDraw(){const p=msParts();$('msbox').innerHTML=p.bar;$('ckrows').innerHTML=p.rows}
+function drawChecklist(items){if(msSlug!==cur){msSlug=cur;msKey='all'}msItems=items;const p=msParts();
+  $('view').innerHTML=`<div id="msbox">${p.bar}</div><div id="ckrows">${p.rows}</div>`}
 function checklistHtml(items){
   if(!items.length)return '<p><small>No checklist items yet.</small></p>';
   return items.map(i=>{const m=i.meta||{};
     return `<div class="row ${i.ticked?'done':''}" data-item="${esc(i.id)}"><input type="checkbox" disabled ${i.ticked?'checked':''}><span class="id">${esc(i.id)}</span>
-    <span class="ti">${esc(i.title)}${m.premium==='true'?'<span class="tag">premium</span>':''}${m.cloud==='true'?'<span class="tag">cloud</span>':''}${i.locked?'<span class="tag lock">filed</span>':''}${i.held&&!i.locked&&!i.ticked?`<span class="tag held" data-held="${esc(i.id)}" title="Auto-filing skips this item until it is released">held: ${esc(i.heldLine||'later')}</span>`:''}${m.took?`<span class="tag">took ${esc(m.took)} min</span>`:''}${m.changed?`<span class="tag">changed since filing ${esc(m.changed)}</span>`:''}${(n=>n?`<span class="tag" data-done-note="${n.kind}" title="${esc(n.title)}">${esc(n.text)}</span>`:'')(checkoffView.doneNote(m))}
+    <span class="ti">${esc(i.title)}${m.premium==='true'?'<span class="tag">premium</span>':''}${m.cloud==='true'?'<span class="tag">cloud</span>':''}${i.locked?'<span class="tag lock">filed</span>':''}${i.milestone&&!(i.held&&!i.locked&&!i.ticked)?`<span class="tag" data-ms="${esc(i.milestone.n)}">Milestone ${esc(i.milestone.n)}</span>`:''}${i.held&&!i.locked&&!i.ticked?`<span class="tag held" data-held="${esc(i.id)}" title="Auto-filing skips this item until it is released">held: ${esc(i.heldLine||'later')}</span>`:''}${m.took?`<span class="tag">took ${esc(m.took)} min</span>`:''}${m.changed?`<span class="tag">changed since filing ${esc(m.changed)}</span>`:''}${(n=>n?`<span class="tag" data-done-note="${n.kind}" title="${esc(n.title)}">${esc(n.text)}</span>`:'')(checkoffView.doneNote(m))}
     ${i.pieceTotal?`<span class="tag" title="Sub-pieces done / total">${i.pieceDone}/${i.pieceTotal} pieces</span>`:''}${(i.deps||[]).length?`<br><small>after ${esc(i.deps.join(', '))}</small>`:''}${i.body?`<br><small>${esc(i.body)}</small>`:''}${piecesHtml(i)}</span>
     <span class="acts">${actionsHtml(i)}</span></div>`}).join('');
 }
@@ -315,7 +324,7 @@ async function openFile(path){
   document.querySelectorAll('#tree .f').forEach(e=>e.classList.toggle('on',e.dataset.p===path));
   if(path==='checklist.md'){
     try{const r=await post(`/api/features/${cur}/sync`,{});taskStates=r.states||{};if(r.ticked&&r.ticked.length){toast('Merged: '+r.ticked.join(', '));loadLibrary().catch(()=>{})}}catch(e){taskStates={}}
-    try{$('view').innerHTML=checklistHtml(await api(`/api/features/${cur}/checklist`));$('view').insertAdjacentHTML('beforeend',checklistAddForm());wireChecklistAdd()}
+    try{drawChecklist(await api(`/api/features/${cur}/checklist`));$('view').insertAdjacentHTML('beforeend',checklistAddForm());wireChecklistAdd()}
     catch(e){$('view').innerHTML=`<p class="warn">The checklist could not be drawn: ${esc(e&&e.message||String(e))}. Press Refresh, or open the file in Edit.</p>`}   // never an empty pane
     const slugNow=cur;api(`/api/features/${slugNow}/prior-art`).then(p=>{if(cur===slugNow&&curPath==='checklist.md')$('view').insertAdjacentHTML('afterbegin',priorArtView.summaryHtml(p))}).catch(()=>{});return}
   if(path==='prior-art.md'){const slug=cur,p=await api(`/api/features/${slug}/prior-art`);if(cur!==slug||curPath!==path)return;
@@ -484,6 +493,7 @@ document.addEventListener('click',async ev=>{
       if(box.dataset.paSlug)await showProposals();else await openFile('prior-art.md')}
     catch(e){toast('Answer failed: '+e.message)}return}
   const gb=ev.target.closest('[data-grill]');if(gb){itemGrill(gb.dataset.grill);return}
+  const mf=ev.target.closest('[data-msfilter]');if(mf){msKey=mf.dataset.msfilter;msDraw();return}
   const rl=ev.target.closest('[data-release]');
   if(rl){rl.disabled=true;try{const r=await post(`/api/features/${cur}/checklist/${encodeURIComponent(rl.dataset.release)}/release`,{});toast(r.id+' released: '+(r.lines||[]).join('; '));await loadLibrary();await openFile('checklist.md')}catch(e){rl.disabled=false;toast('Release failed: '+e.message)}return}
   const rb=ev.target.closest('[data-refile]');

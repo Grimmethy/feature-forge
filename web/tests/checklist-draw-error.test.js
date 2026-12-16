@@ -17,7 +17,7 @@ async function run({ draw, rows = [] }) {
   const sandbox = {
     cur: 'alpha', curPath: '', taskStates: {}, $: (id) => els[id], clearMain() {}, toast() {}, loadLibrary: async () => {}, wireChecklistAdd() {},
     post: async () => ({ states: {} }), api: async (u) => (u.endsWith('/checklist') ? rows : { }),
-    checklistHtml: draw, checklistAddForm: () => '<form id="f"></form>', esc: (x) => String(x),
+    drawChecklist: (items) => { view.innerHTML = draw(items); }, checklistAddForm: () => '<form id="f"></form>', esc: (x) => String(x),
     document: { querySelectorAll: () => [] }, priorArtView: { summaryHtml: () => '' },
   };
   vm.createContext(sandbox);
