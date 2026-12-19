@@ -182,9 +182,31 @@ def create_app(root: Path | None = None) -> Flask:
     @app.post("/api/features")
     def new_feature():
         body = request.get_json(silent=True) or {}
-        slug = store.create_feature(body.get("title", ""), body.get("request", body.get("request_text", "")), froot(),
-                                   checked_for_duplicates=body.get("checked_for_duplicates"))
+        tags = body.get("tags")
+        if tags is not None and not isinstance(tags, list):
+            return jsonify({"error": "tags must be a list"}), 400
+        try:
+            slug = store.create_feature(body.get("title", ""), body.get("request", body.get("request_text", "")), froot(),
+                                       tags=tags, checked_for_duplicates=body.get("checked_for_duplicates"))
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
         return jsonify({"slug": slug}), 201
+
+    @app.get("/api/tags")
+    def get_tags():
+        return jsonify(store.all_tags(froot()))
+
+    @app.put("/api/features/<slug>/tags")
+    def put_tags(slug):
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or "tags" not in body or not isinstance(body["tags"], list):
+            return jsonify({"error": "body must be JSON with a tags list"}), 400
+        try:
+            tags = store.normalise_tags(body["tags"])
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+        store.set_tags(slug, tags, froot())
+        return jsonify(tags)
 
     @app.get("/api/features/<slug>/tree")
     def tree(slug):
