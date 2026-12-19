@@ -411,11 +411,15 @@ def create_app(root: Path | None = None) -> Flask:
 
     @app.get("/api/views/board")
     def view_board():
-        return jsonify(views.board(froot()))
+        return jsonify(views.board(froot(), tags=request.args.get("tags")))
 
     @app.get("/api/views/repos")
     def view_repos():
-        return jsonify(views.by_repo(froot()))
+        return jsonify(views.by_repo(froot(), tags=request.args.get("tags")))
+
+    @app.get("/api/views/tags")
+    def view_tags():
+        return jsonify(views.by_tag(froot(), tags=request.args.get("tags")))
 
     @app.get("/api/features/<slug>/graph.svg")
     def feature_graph(slug):
