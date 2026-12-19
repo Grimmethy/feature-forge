@@ -42,6 +42,82 @@ class ViewRouteTests(unittest.TestCase):
     def test_graph_of_an_unknown_feature_is_404(self):
         self.assertEqual(self.client.get("/api/features/nope/graph.svg").status_code, 404)
 
+    def test_board_tags_filter_and(self):
+        """Only features with ALL selected tags appear when tags is set."""
+        store.write_file(self.slug, "request.md", "repo: alpha\ntags: urgent, high\n", self.root)
+        slug2 = store.create_feature("Two", "x\nrepo: alpha\ntags: urgent\n", self.root)
+        store.write_file(slug2, "checklist.md", "- [ ] item\n", self.root)
+
+        resp = self.client.get("/api/views/board?tags=urgent,high")
+        all_cards = [c for col in resp.get_json()["columns"].values() for c in col]
+        slugs = [c["slug"] for c in all_cards]
+        self.assertIn(self.slug, slugs)
+        self.assertNotIn(slug2, slugs)
+
+    def test_board_tags_parent_matching(self):
+        """tag_matches accepts a prefix of a feature's tag (parent aggregation)."""
+        store.write_file(self.slug, "request.md", "repo: alpha\ntags: effort/medium\n", self.root)
+        resp = self.client.get("/api/views/board?tags=effort")
+        all_cards = [c for col in resp.get_json()["columns"].values() for c in col]
+        slugs = [c["slug"] for c in all_cards]
+        self.assertIn(self.slug, slugs)
+
+    def test_repos_tags_filter(self):
+        """by_repo honours the tags filter the same way as board."""
+        slug2 = store.create_feature("Two", "x\nrepo: beta\ntags: urgent\n", self.root)
+        store.write_file(slug2, "checklist.md", "- [ ] item\n", self.root)
+        resp = self.client.get("/api/views/repos?tags=urgent")
+        groups = resp.get_json()
+        repos = {g["repo"] for g in groups}
+        # Only the feature with "urgent" tag should appear (repo: beta)
+        self.assertNotIn("alpha", repos)
+        self.assertIn("beta", repos)
+        # The untagged feature from setUp should NOT appear
+        all_features = [f for g in groups for f in g["features"]]
+        self.assertNotIn(self.slug, [f["slug"] for f in all_features])
+        self.assertIn(slug2, [f["slug"] for f in all_features])
+
+    def test_by_tag_multi_tag_duplication(self):
+        """A feature with multiple tags appears in each tag's group."""
+        store.write_file(self.slug, "request.md", "repo: alpha\ntags: urgent, high\n", self.root)
+        resp = self.client.get("/api/views/tags")
+        groups = resp.get_json()["groups"]
+        urgent_g = next(g for g in groups if g["tag"] == "urgent")
+        high_g = next(g for g in groups if g["tag"] == "high")
+        self.assertEqual(len(urgent_g["features"]), 1)
+        self.assertEqual(len(high_g["features"]), 1)
+        self.assertEqual(urgent_g["features"][0]["slug"], high_g["features"][0]["slug"])
+
+    def test_by_tag_untagged_last(self):
+        """Untagged features appear in a final group with tag ''."""
+        slug2 = store.create_feature("Two", "x\nrepo: alpha\n", self.root)
+        store.write_file(slug2, "checklist.md", "- [ ] item\n", self.root)
+        resp = self.client.get("/api/views/tags")
+        groups = resp.get_json()["groups"]
+        self.assertTrue(all(g["tag"] != "" for g in groups[:-1]))
+        self.assertEqual(groups[-1]["tag"], "")
+        slugs = [f["slug"] for f in groups[-1]["features"]]
+        self.assertIn(slug2, slugs)
+
+    def test_by_tag_tags_param_filter(self):
+        """by_tag with tags filter returns only the requested tag groups (plus untagged last)."""
+        slug2 = store.create_feature("Two", "x\nrepo: alpha\ntags: urgent\n", self.root)
+        store.write_file(slug2, "checklist.md", "- [ ] item\n", self.root)
+        resp = self.client.get("/api/views/tags?tags=urgent")
+        groups = resp.get_json()["groups"]
+        tagged = [g for g in groups if g["tag"] != ""]
+        self.assertEqual([g["tag"] for g in tagged], ["urgent"])
+        self.assertEqual(groups[-1]["tag"], "")
+
+    def test_board_no_tags_returns_all(self):
+        """board with no tags param returns every feature (baseline)."""
+        cols = self.client.get("/api/views/board").get_json()["columns"]
+        all_cards = [c for col in cols.values() for c in col]
+        # setUp creates one feature with two checklist items (FF-1, FF-2)
+        self.assertEqual(len(all_cards), 2)
+        slugs = {c["slug"] for c in all_cards}
+        self.assertEqual(slugs, {self.slug})
+
 
 if __name__ == "__main__":
     unittest.main()
