@@ -21,7 +21,7 @@ import markdown as md
 from flask import Flask, Response, abort, g, jsonify, request, send_from_directory, stream_with_context
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import adopt_cases, checklist, checklist_deps, checklist_guard, checkoff, courtesy_star, failure_states, feature_search_runner, filing, grill, grill_rounds, order_sync, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, rank_push, refile, repo_create, search_utils, stall, startup_sync, status, store, views  # noqa: E402
+from server.core import adopt_cases, checklist, checklist_deps, checklist_guard, checkoff, courtesy_star, failure_states, feature_search_runner, filing, grill, grill_rounds, order_sync, pins as pins_mod, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, rank_push, refile, repo_create, search_utils, stall, startup_sync, status, store, views  # noqa: E402
 from server.core.grill_rounds import GrillRoundError
 from server.merge_trigger import MergeSweepTrigger  # noqa: E402
 
@@ -522,8 +522,9 @@ def create_app(root: Path | None = None) -> Flask:
     @app.post("/api/features/order")
     def features_order_post():
         """Save the owner's order: {"order": [slug, ...]}, top priority first. It REPLACES the saved order; a feature left out is unplaced (no rank).
-        Refused, with nothing saved: not a list, an entry that is not text, a repeat, or a slug that is not a feature. After a save the ranks are pushed to
-        Agent Manager; a push that fails is only recorded (rankSync), it never undoes or blocks the save."""
+        Refused, with nothing saved: not a list, an entry that is not text, a repeat, or a slug that is not a feature. Pinned entries are held at
+        their pinned position no matter what the caller sent. After a save the ranks are pushed to Agent Manager; a push that fails is only recorded
+        (rankSync), it never undoes or blocks the save."""
         body = request.get_json(silent=True)
         order = body.get("order") if isinstance(body, dict) else None
         if not isinstance(order, list) or not all(isinstance(s, str) and s for s in order):
@@ -535,7 +536,9 @@ def create_app(root: Path | None = None) -> Flask:
         unknown = [s for s in order if s not in known]
         if unknown:
             return jsonify({"error": f"no such feature: {unknown[0]}"}), 400
-        store.write_order(froot(), order)
+        # Apply pins: hold pinned entries at their position, drop missing slugs
+        final_order = pins_mod.apply_pins(order, froot())
+        store.write_order(froot(), final_order)
         sync = rank_push.push(froot())
         return jsonify({"order": store.read_order(froot()), "ranks": store.placed_ranks(froot()), "rankSync": sync, "features": stall.annotate(store.list_features(froot()), froot())})
 
@@ -543,6 +546,52 @@ def create_app(root: Path | None = None) -> Flask:
     def features_order_push():
         """Retry now: send the saved order's ranks to Agent Manager again and answer the recorded result."""
         return jsonify({"rankSync": rank_push.push(froot())})
+
+    @app.get("/api/pins")
+    def pins_get():
+        """Return the current pins (slug -> record) or an empty dict.
+
+        On a permission error (pins.json unreadable) returns {"unreadable": true}
+        so the UI can show 'pins unreadable' on the list header.
+        """
+        try:
+            pins = pins_mod.load_pins(froot())
+        except pins_mod.PinError:
+            return jsonify({"unreadable": True, "pins": {}}), 500
+        return jsonify({"unreadable": False, "pins": pins})
+
+    @app.post("/api/pins")
+    def pins_post():
+        """Add or update a pin. Body: {"slug": ..., "position": <int>, "note": ...}.
+
+        Position is required and is the slot the owner types (0-based). The
+        order route holds pinned entries at this position no matter what the
+        caller sends. Duplicate positions are refused. A slug that no longer
+        exists is dropped silently (the order route reports it).
+        """
+        body = request.get_json(silent=True) or {}
+        slug = body.get("slug")
+        position = body.get("position")
+        note = body.get("note", "")
+        if not isinstance(slug, str) or not slug:
+            return jsonify({"error": "slug is required"}), 400
+        if not isinstance(position, int) or isinstance(position, bool) or position < 0:
+            return jsonify({"error": "position must be a non-negative integer"}), 400
+        known = {row["slug"] for row in store.list_features(froot())}
+        if slug not in known:
+            return jsonify({"error": f"no such feature: {slug}"}), 400
+        try:
+            pin = pins_mod.add_pin(froot(), slug, position, note=note)
+        except pins_mod.PinError as e:
+            return jsonify({"error": str(e)}), 400
+        return jsonify(pin), 201
+
+    @app.post("/api/pins/<slug>/unpin")
+    def pins_unpin(slug):
+        """Remove the pin for `slug`. Returns {"unpinned": true} or 404 if none."""
+        if pins_mod.unpin(froot(), slug):
+            return jsonify({"unpinned": True})
+        return jsonify({"error": f"no pin for {slug}"}), 404
 
     @app.post("/api/features/<slug>/checklist/preview")
     def checklist_preview(slug):
