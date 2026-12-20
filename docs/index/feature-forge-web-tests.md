@@ -1,0 +1,41 @@
+# feature-forge: web/tests/
+
+<!-- wiki-index:start -->
+Back to the [[doc/index/feature-forge|repo map]].
+
+## checklist
+
+- `web/tests/checklist-card-width.test.js` -- Verifies CSS rules for responsive layout of a checklist card in an HTML file.
+- `web/tests/checklist-draw-error.test.js` -- Tests checklist rendering including error handling when drawing fails.
+
+## file
+
+- `web/tests/file-chain-button.test.js` -- Tests the file-first refusal button that chains dependency filing.
+- `web/tests/file-confirm.test.js` -- Tests the file confirmation dialog behavior and HTML generation in the web application.
+
+## grill
+
+- `web/tests/grill-busy-send.test.js` -- Tests the Ctrl+Enter keydown handler in the Grill answer box.
+- `web/tests/grill-error-text.test.js` -- Validates the Grill panel error text formatting and gstream integration.
+- `web/tests/grill-markers.test.js` -- Verifies the gStripMarkers function strips markers from grill panel replies.
+- `web/tests/grill-save.test.js` -- Tests the Grill panel save handler by extracting it from index.html and running it in a sandbox.
+- `web/tests/grill-state.test.js` -- Node test suite verifying HTML attributes and JavaScript functions for a grill panel interface.
+
+## repo
+
+- `web/tests/repo-button-busy.test.js` -- Tests the repo button behavior during repo chooser loading and error states.
+- `web/tests/repo-created-heading.test.js` -- Tests the rcDone function and its invocation order in the create repo flow.
+
+## work
+
+- `web/tests/work-queue-adapter.test.js` -- Tests the work-queue adapter's five functions for fetching, sorting, and reordering features.
+- `web/tests/work-queue-vendor.test.js` -- Tests the pinned work-queue vendor copy for completeness and correct browser and module behavior.
+
+## other
+
+- `web/tests/add-item-focus.test.js` -- Tests the add-item handler's focus and value transfer during page redraw.
+- `web/tests/create-busy.test.js` -- Tests the new feature form create button disabling and duplicate prevention.
+- `web/tests/critical-controls.test.js` -- Tests for critical-state client behavior and HTML wiring.
+- `web/tests/milestone-filter.test.js` -- Tests the milestone filter module and verifies its HTML output and integration with the page.
+- `web/tests/new-feature-form.test.js` -- Tests for the similar-features list and duplicate-feature prompt in the new feature form.
+<!-- wiki-index:end -->
