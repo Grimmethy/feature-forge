@@ -4,7 +4,9 @@ plan(name) lists the steps without doing anything. create(name) does them in ord
  1. git init in <repos root>/<name> (skipped when it is already a repo) with a README and a first commit,
  2. a private GitHub repository <owner>/<name> through the gh CLI, with the first commit pushed (skipped when 'origin' exists),
  3. the Agent Manager registry entry (pool: true) in projects.json, after a dated backup of that file (skipped when listed),
- 4. the repo's pipeline folder with its task-domains.json and queue folders (skipped when it exists).
+ 4. the repo's pipeline folder with its task-domains.json and queue folders (skipped when it exists);
+ 5. the wiki index of the new repo: the Agent Manager checkout writes it a codebase map (src/wiki-index/codebase-map.js). This step
+    never stops the create: a command that is missing or fails is said in the step's result.
 Every external command goes through the replaceable runner, so tests never touch git, GitHub or the real registry.
 """
 from __future__ import annotations
@@ -102,6 +104,7 @@ def plan(name: str, repos: Path | None = None, visibility: str = "private") -> l
         {"id": "github", "text": f"create the {'PUBLIC' if visibility == 'public' else 'private'} GitHub repo {gh_owner()}/{name} and push the first commit" + (" (a public repo is only created after every commit address is a " + NOREPLY + " one)" if visibility == "public" else ""), "done": has_origin},
         {"id": "register", "text": f"add {name} to the Agent Manager project registry (pool: true) after a backup of {filing.projects_path()}", "done": _registered(name)},
         {"id": "pipeline", "text": f"create the pipeline folder {p['pipeline']} with its task-domains.json and queue folders", "done": (p["pipeline"] / "task-domains.json").is_file()},
+        {"id": "index", "text": f"index {name} for the wiki links: a codebase map by the Agent Manager checkout", "done": False},
     ]
 
 
@@ -165,6 +168,30 @@ def _do_pipeline(name: str, p: dict) -> None:
     shutil.copy2(template, p["pipeline"] / "task-domains.json")
 
 
+INDEX_TIMEOUT_S = 600   # one local model call per file of a new repo, behind whatever holds the GPU
+
+
+def _do_index(p: dict) -> str:
+    """Run the Agent Manager map writer for the new repo and say what came of it. It never raises."""
+    command = filing.AM_CORE / "src" / "wiki-index" / "codebase-map.js"
+    if not command.is_file():
+        return f"not indexed: no map writer at {command}"
+    try:
+        r = runner(["node", str(command), str(p["repo"]), "--pipeline-dir", str(p["pipeline"])], capture_output=True, text=True, timeout=INDEX_TIMEOUT_S)
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"not indexed: the map writer did not run: {e}"[:300]
+    try:
+        said = json.loads((r.stdout or "").strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        said = {}
+    said = said if isinstance(said, dict) else {}
+    if r.returncode != 0:
+        return "not indexed: " + str(said.get("reason") or (r.stderr or r.stdout or "no output").strip())[:300]
+    if not said.get("written"):
+        return "skipped: " + str(said.get("reason") or "nothing to write")[:300]
+    return "done" if said.get("mode") == "on" else "done (dry run: nothing was published)"
+
+
 STEPS = {"git": _do_git, "github": _do_github, "register": _do_register, "pipeline": _do_pipeline}
 
 
@@ -173,6 +200,9 @@ def create(name: str, repos: Path | None = None, visibility: str = "private") ->
     steps = plan(name, repos, visibility)
     p = _paths(name, repos)
     for s in steps:
+        if s["id"] == "index":
+            s["result"] = _do_index(p)
+            continue
         if s["done"]:
             s["result"] = "skipped (already done)"
             continue
