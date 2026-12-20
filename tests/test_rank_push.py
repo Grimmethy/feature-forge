@@ -61,22 +61,24 @@ class RankPushTests(unittest.TestCase):
         self.fail = False
         self.assertEqual(rank_push.push(self.root, NOW), {"synced": True, "at": "2026-11-30T12:00:00Z", "count": 3, "error": None})
 
-    def test_with_no_ranked_feature_nothing_is_sent_and_the_state_says_why(self):
+    def test_with_no_open_feature_nothing_is_sent_and_the_state_says_why(self):
         empty = self.root.parent / "none"
         got = rank_push.push(empty, NOW)
         self.assertEqual(self.posts, [])
-        self.assertEqual((got["synced"], got["count"], got["error"]), (False, 0, "nothing to send: no feature has been placed in the order"))
+        self.assertEqual((got["synced"], got["count"], got["error"]), (False, 0, "nothing to send: every feature is Done"))
 
-    def test_only_placed_features_are_sent_a_feature_the_order_does_not_name_has_no_rank(self):
+    def test_unplaced_features_are_sent_after_the_placed_order_with_rank_null(self):
         store.write_order(self.root, ["banana"])
         got = rank_push.push(self.root, NOW)
-        self.assertEqual(self.posts[-1][1], {"banana": 1})
-        self.assertEqual((got["synced"], got["count"]), (True, 1))
+        body = self.posts[-1][1]
+        self.assertEqual(body, {"banana": 1, "cherry": None, "apple": None})
+        self.assertEqual(list(body)[0], "banana")                 # the placed feature leads
+        self.assertEqual((got["synced"], got["count"]), (True, 3))
         (self.root / store.ORDER_FILE).unlink()
         self.posts.clear()
-        got = rank_push.push(self.root, NOW)                      # features exist, none is placed: nothing goes out
-        self.assertEqual(self.posts, [])
-        self.assertEqual((got["synced"], got["error"]), (False, "nothing to send: no feature has been placed in the order"))
+        got = rank_push.push(self.root, NOW)                      # features exist, none is placed: all three go out unranked
+        self.assertEqual(self.posts[0][1], {"cherry": None, "banana": None, "apple": None})
+        self.assertEqual((got["synced"], got["count"], got["error"]), (True, 3, None))
 
 
 if __name__ == "__main__":
