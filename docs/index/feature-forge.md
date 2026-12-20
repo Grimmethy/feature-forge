@@ -1,6 +1,10 @@
 # feature-forge: repo map
 
 <!-- wiki-index:start -->
+## Written about this repo
+
+- [[doc/agents/codebase-map]]
+
 ## Areas
 
 - [[doc/index/feature-forge-root|./]] -- 7 files
@@ -10,6 +14,7 @@
 - [[doc/index/feature-forge-docs-archive-nested-feature-forge-src-ui|Docs/archive/nested-feature-forge/src/ui/]] -- 2 files
 - [[doc/index/feature-forge-docs-archive-nested-feature-forge-tests|Docs/archive/nested-feature-forge/tests/]] -- 4 files
 - [[doc/index/feature-forge-client-data|client/data/]] -- 1 file
+- [[doc/index/feature-forge-docs-agents|docs/agents/]] -- 1 file
 - [[doc/index/feature-forge-scripts|scripts/]] -- 2 files
 - [[doc/index/feature-forge-server|server/]] -- 3 files
 - [[doc/index/feature-forge-server-core|server/core/]] -- 61 files
