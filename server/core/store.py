@@ -555,6 +555,16 @@ def placed_ranks(root: Path | None = None) -> dict[str, int]:
     return ranks
 
 
+def sendable_ranks(root: Path | None = None) -> dict[str, int | None]:
+    """{slug: rank} for every feature that is not Done, as sent to Agent Manager: the placed features first (placed_ranks, 1 = top), then each
+    unplaced not-Done feature with rank None, in list_features order. Every open request is in scope; an unplaced one trails the placed order."""
+    ranks: dict[str, int | None] = dict(placed_ranks(root))
+    for row in list_features(root):
+        if row["status"] != "Done" and row["slug"] not in ranks:
+            ranks[row["slug"]] = None
+    return ranks
+
+
 def feature_ranks(root: Path | None = None) -> dict[str, int]:
     """{slug: rank} for every feature that is not Done, 1 = top, in list_features order, numbered from 1. A Done feature has no rank, so the ranks
     of the features after it close up. (Since 2026-12-13 a Done feature also leaves order.json when it turns Done, see order_sync.py; a Done slug
