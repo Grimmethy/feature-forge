@@ -84,7 +84,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `server/core/principles.py` -- Loads owner principles from a shared index or skill file for a seed.
 - `server/core/proposals.py` -- Helpers for recording proposal dismissals in a JSONL log to prevent re-reading dismissed proposals.
 - `server/core/readiness_checks.py` -- Readiness checks that return warnings for pieces before filing.
-- `server/core/refile.py` -- Creates new tasks for lost work items and points their checklist lines at them.
+- `server/core/refile.py` -- It defines refile_lost and helpers to create new tasks for lost work items and pieces.
 - `server/core/repo_create.py` -- Creates new feature repos with git init, GitHub push, registry entry, pipeline setup, and wiki indexing.
 - `server/core/resolve_task.py` -- Resolves partial task IDs to full IDs by searching pipeline queues and archives.
 - `server/core/reuse.py` -- Reuses existing entries and tasks to avoid duplicating work before filing new ones.
@@ -92,6 +92,6 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `server/core/stall.py` -- Computes stall colours for features based on queue state and activity age.
 - `server/core/startup_sync.py` -- Runs a one-time sync in a background thread after the server starts listening.
 - `server/core/status.py` -- A Python module defining status sync logic with task lookup, project search, and stamp parsing functions.
-- `server/core/store.py` -- Manages feature files and metadata for a Markdown-based feature store.
+- `server/core/store.py` -- It defines a Python module managing Markdown feature files with statuses, ordering, and completion tracking.
 - `server/core/views.py` -- Read-only views for a library board, repo roll-up, and dependency graph.
 <!-- wiki-index:end -->

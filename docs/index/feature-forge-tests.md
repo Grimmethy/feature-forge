@@ -98,7 +98,8 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/test_proposals.py` -- Unit tests for proposal dismissal logic and checklist module integration.
 - `tests/test_rank_changes.py` -- Tests for server/core/rank_changes.py functions today_moves and undo_move.
 - `tests/test_rank_push.py` -- Tests for pushing owner feature order to Agent Manager without network.
-- `tests/test_refile.py` -- Tests the refile module for recovering lost work items from a checklist.
+- `tests/test_rank_push_on_create.py` -- Tests that create_feature pushes the order to Agent Manager and that a failed push never fails the create.
+- `tests/test_refile.py` -- The file contains Python unittests for the refile_lost function with a checklist fixture and a fake queue.
 - `tests/test_repo_create.py` -- Tests for the repo creation module using a fake command runner and temp folders.
 - `tests/test_repo_create_routes.py` -- Tests for Flask repo creation routes with mocked dependencies.
 - `tests/test_repo_line_routing.py` -- It contains Python unittests for piece_repo.named_repo and filing.file_item routing by a Repo line.
