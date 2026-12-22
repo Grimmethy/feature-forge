@@ -682,7 +682,7 @@ class HardLimitTests(unittest.TestCase):
         import re
         calls = set(re.findall(r"\b(status\.\w+|filing\.\w+|store\.\w+|manager_ledger\.\w+|checklist\.\w+|grill\.\w+|_note)\(", self.act_source()))
         reads = {"store.read_file", "checklist.parse", "checklist.items", "checklist.pieces", "checklist.render", "checklist.update_piece", "grill.target_repo",
-                 "filing.project_for", "manager_ledger.friction_state", "manager_ledger.premium_due"}
+                 "filing.project_for", "filing.filed_repo", "manager_ledger.friction_state", "manager_ledger.premium_due"}
         writes = calls - reads
         self.assertEqual(writes, {"status.sync", "filing.set_flag", "filing._post", "filing.file_item", "store.write_file", "manager_ledger.append", "manager_ledger.add_hit", "_note"})
         self.assertEqual(len(manager.ACTIONS), len(writes))
