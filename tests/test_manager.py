@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import checklist, filing, manager, store
+from server.core import checklist, filing, manager, manager_ledger, store
 
 NOW = datetime(2026, 11, 14, 12, 0, 0, tzinfo=timezone.utc)
 # No test reads the real stalled-task ledger: the default points at a file that does not exist; OutcomeTests points it at its own file.
@@ -574,6 +574,36 @@ class NewDecideTests(unittest.TestCase):
         self.assertEqual(seen, set(manager.OUTCOMES) - {"file-next"})      # file-next comes from file_next.decide (a feature to feed), not from a filed task's state
         self.assertIn("file-next", manager.OUTCOMES)
         self.assertNotIn("file-fix", manager.OUTCOMES)
+
+
+class FingerprintTests(Base):
+    def test_volatile_facts_do_not_change_the_fingerprint(self):
+        a = manager_ledger.fingerprint("flag", "thing", {"label": "blocked", "fix": "t-1", "age": 61, "elapsedMinutes": 5, "at": "2026-11-14T00:00:00Z"})
+        b = manager_ledger.fingerprint("flag", "thing", {"label": "blocked", "fix": "t-1", "age": 999, "elapsedMinutes": 400, "at": "2026-12-01T00:00:00Z"})
+        self.assertEqual(a, b)
+
+    def test_different_facts_give_a_different_fingerprint(self):
+        a = manager_ledger.fingerprint("flag", "thing", {"label": "blocked"})
+        self.assertNotEqual(a, manager_ledger.fingerprint("flag", "thing", {"label": "review"}))
+        self.assertNotEqual(a, manager_ledger.fingerprint("bump", "thing", {"label": "blocked"}))
+        self.assertNotEqual(a, manager_ledger.fingerprint("flag", "other", {"label": "blocked"}))
+
+    def test_a_flag_row_carries_fp(self):
+        self.put("blocked", "t-pend", {"title": "x"})
+        self.assertEqual(self.tick("dry-run")["outcome"], "flag")
+        row = [x for x in self.ledger() if x.get("kind") == "intent" and x.get("outcome") == "flag"][-1]
+        self.assertIsInstance(row.get("fp"), str)
+        self.assertIn(row["fp"], manager_ledger.load_fingerprints(self.root / ".manager-ledger.jsonl"))
+
+    def test_a_bump_row_carries_fp(self):
+        self.put("pending", "t-pend", {"title": "x"})
+        self.assertEqual(self.tick("dry-run", env_overrides={"FEATUREFORGE_MANAGER_BUMP": "on"})["outcome"], "bump")
+        row = [x for x in self.ledger() if x.get("kind") == "intent" and x.get("outcome") == "bump"][-1]
+        self.assertIsInstance(row.get("fp"), str)
+
+    def test_load_fingerprints_raises_when_the_ledger_cannot_be_read(self):
+        with self.assertRaises(OSError):
+            manager_ledger.load_fingerprints(self.tmp / "missing" / ".manager-ledger.jsonl")
 
 
 class OutcomeTests(Base):
