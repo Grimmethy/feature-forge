@@ -25,7 +25,7 @@
 - [[doc/index/feature-forge-src|src/]] -- 2 files
 - [[doc/index/feature-forge-src-pipeline|src/pipeline/]] -- 1 file
 - [[doc/index/feature-forge-task-logs|task-logs/]] -- 1 file
-- [[doc/index/feature-forge-tests|tests/]] -- 120 files
+- [[doc/index/feature-forge-tests|tests/]] -- 121 files
 - [[doc/index/feature-forge-tests-browser|tests/browser/]] -- 1 file
 - [[doc/index/feature-forge-tests-fixtures|tests/fixtures/]] -- 4 files
 - [[doc/index/feature-forge-tools|tools/]] -- 1 file
