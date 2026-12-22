@@ -24,13 +24,13 @@ Back to the [[doc/index/feature-forge|repo map]].
 
 ## manager
 
-- `server/core/manager.py` -- It manages filed feature tasks by watching their status and taking one of eight closed outcomes.
+- `server/core/manager.py` -- It is a Python module defining a feature task watcher with eight outcomes, mode resolution, and a closed action list.
 - `server/core/manager_friction.py` -- Generates, drafts, validates and deduplicates friction task records for the feature manager.
 - `server/core/manager_ledger.py` -- Append-only JSONL ledger tracking feature state, friction, hits, gates, and decisions.
 
 ## piece
 
-- `server/core/piece_repo.py` -- Parses and strips per-piece repo overrides from feature checklist text.
+- `server/core/piece_repo.py` -- It defines pure functions to parse and strip per-piece repo overrides from feature checklist piece text.
 - `server/core/piece_repo_lint.py` -- Validates piece-declared repos against their actual file targets and flags inline repo markers in titles.
 - `server/core/piece_routing.py` -- Routes feature pieces to repos and summarizes the routing results.
 - `server/core/piece_size_lint.py` -- Advisory lint that warns when a piece spans multiple files or names large files or long functions.
@@ -74,8 +74,8 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `server/core/courtesy_star.py` -- Stars GitHub repos used or adapted by the FF-5 system.
 - `server/core/failure_states.py` -- Parses and validates a failure states line for a checklist item.
 - `server/core/feature_search_runner.py` -- Manages prior-art feature search runs via file-based state and a process queue.
-- `server/core/file_next.py` -- Decides which unfiled checklist unit to file next for a managed feature.
-- `server/core/filing.py` -- Filing checklist items as Agent Manager tasks with linting and dependency tracking.
+- `server/core/file_next.py` -- It is a Python module that decides which unfiled checklist unit to file next for a managed feature.
+- `server/core/filing.py` -- The file defines a FilingError class, an AdoptConflict exception, and a NotRegisteredError exception for filing checklist items.
 - `server/core/foreign_deps.py` -- Filters out cross-repo task dependencies to prevent infinite waits in pipeline execution.
 - `server/core/license_overrides.py` -- It defines functions to read, write, and remove license override records stored in JSON files.
 - `server/core/order_sync.py` -- Manages feature priority order by removing completed items and re-adding reopened ones.
@@ -91,7 +91,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `server/core/search_utils.py` -- Extracts and deduplicates search tokens from text, handling backtick-quoted phrases and stripping punctuation.
 - `server/core/stall.py` -- Computes stall colours for features based on queue state and activity age.
 - `server/core/startup_sync.py` -- Runs a one-time sync in a background thread after the server starts listening.
-- `server/core/status.py` -- Syncs filed items with their Agent Manager task states and records merge timing.
+- `server/core/status.py` -- A Python module defining status sync logic with task lookup, project search, and stamp parsing functions.
 - `server/core/store.py` -- Manages feature files and metadata for a Markdown-based feature store.
 - `server/core/views.py` -- Read-only views for a library board, repo roll-up, and dependency graph.
 <!-- wiki-index:end -->
