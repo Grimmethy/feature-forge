@@ -53,6 +53,28 @@ class Base(unittest.TestCase):
         return {i["id"]: i for i in checklist.items(checklist.parse(store.read_file(self.slug, "checklist.md", self.root)))}
 
 
+class ProjectWithoutPipelineTests(Base):
+    """A fork is registered with a repoRoot and a label only. Looking for a task must pass over it, not crash (KeyError 'pipelineDir',
+    2026-12-21: the manager drain died on every start)."""
+
+    def setUp(self):
+        super().setUp()
+        reg = Path(os.environ["FEATUREFORGE_PROJECTS"])
+        projects = json.loads(reg.read_text())
+        reg.write_text(json.dumps([{"repoRoot": "/r/fork", "label": "fork", "fork": True}] + projects
+                                  + [{"repoRoot": "/r/empty", "label": "empty", "pipelineDir": None}]))
+
+    def test_a_task_in_no_queue_is_reported_missing(self):
+        r = status.sync(self.slug, self.root)
+        self.assertEqual(r["states"]["FF-4"]["reason"], "not_in_any_pipeline")
+        self.assertEqual(r["ticked"], ["FF-2", "FF-7"])
+
+    def test_the_search_passes_over_it_even_when_it_is_the_preferred_project(self):
+        projects = json.loads(Path(os.environ["FEATUREFORGE_PROJECTS"]).read_text())
+        state, _rec, project = status._find_in_projects(projects, "fork", "t-review", stamp="empty", exact=True)
+        self.assertEqual((state, project["label"]), ("review", "alpha"))
+
+
 class SyncTests(Base):
     def test_a_merged_task_ticks_its_item_with_the_time_and_minutes(self):
         r = status.sync(self.slug, self.root)
