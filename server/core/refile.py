@@ -74,26 +74,33 @@ def refile_lost(slug: str, item_id: str, root: Path | None = None, piece: str | 
         raise FilingError(f"{key}: task {old} is not lost work (state {state}); only work that was retired or archived unmerged is refiled")
     raised = f"feature-forge:{slug}/{key} refile of lost work {old}"
     note = f"REFILED from Feature Forge (lost work): the earlier task {old} was retired or archived without a merge ({lost['reason']})."
+    # The new task goes to the repo the item's or piece's own text names; the lost one may sit in the wrong pipeline (filed there before
+    # 2026-12-21). With no name in the text it stays where the lost one was. The old records are still read from where they are.
+    own = (entry.get("repo") or filing.named_repo(entry.get("body") or "")) if piece is not None else None
+    named = own or filing._item_repo_line(it)
+    dest = filing.project_for(named) if named else project
     created: list[str] = []
     if lost["unbuilt"]:
         prev: list[str] = []
         for title, text in _piece_tasks(project, rec, lost["unbuilt"]):
-            task = filing._queue_task(project, f"Refile: {title}"[:200], note + "\n\n" + text, raised, prev, feature_slug=slug)
+            task = filing._queue_task(dest, f"Refile: {title}"[:200], note + "\n\n" + text, raised, prev, feature_slug=slug)
             created.append(task)
             prev = [task]
     else:
         text = filing.record_text(slug, item_id, root, piece)
-        created.append(filing._queue_task(project, f"Refile: {key} {entry['title']}"[:200], note + "\n\n" + text, raised, [], feature_slug=slug))
+        created.append(filing._queue_task(dest, f"Refile: {key} {entry['title']}"[:200], note + "\n\n" + text, raised, [], feature_slug=slug))
     meta = {
         "task": created[-1],                              # the line follows the last new task: the remainder is done when it merges
         "refiled": ",".join(created),
         "refiled-from": ",".join([x for x in (entry["meta"].get("refiled-from") or "").split(",") if x] + [old]),
         "filed": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "pipeline": filing.format_pipeline_stamp(project["label"]),
+        "pipeline": filing.format_pipeline_stamp(dest["label"]),
     }
     if piece is None:
         it["meta"].update(meta)
     else:
+        if named:
+            meta["repo"] = named                          # the piece's recorded repo is where its task is looked for
         checklist.update_piece(it, piece, meta)
     it["dirty"] = True
     filing._write_entries(slug, entries, root)
