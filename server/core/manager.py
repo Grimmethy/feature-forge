@@ -282,8 +282,9 @@ def _act(outcome: str, slug: str, key: str, reason: str, root: Path | None, now:
         entries = checklist.parse(store.read_file(slug, "checklist.md", root))
         it = next(i for i in checklist.items(entries) if i["id"] == item_id)
         if piece_id:                                           # one piece: only its own task is raised, and only its line is stamped
-            task = next(p["meta"]["task"] for p in checklist.pieces(it) if p["id"] == piece_id)
-            project = filing.project_for(grill.target_repo(slug, root)["name"])
+            meta = next(p["meta"] for p in checklist.pieces(it) if p["id"] == piece_id)
+            task = meta["task"]
+            project = filing.project_for(filing.filed_repo(slug, meta, root))
             filing._post(f"/api/task-anywhere/{task}/premium-priority?project={project['repoRoot']}", {"enabled": True, "by": "operator-ui"})
             checklist.update_piece(it, piece_id, {"bumped": stamp})
         else:
@@ -356,15 +357,18 @@ def candidates(root: Path | None = None, _mtime_cache: dict[str, float] | None =
             if it["ticked"]:
                 continue
             pieces = checklist.pieces(it)
-            # Each unit is looked up where filing.file_item put it (2026-12-02, carried by hand): an item without pieces honours its own Repo line,
-            # a piece its own repo, everything else the feature's repo. Looking every unit up in the feature's pipeline read a task routed to another
-            # repo as 'in no queue folder' and re-filed it ('Critical state' FF-10: a second task 3 minutes after the first was claimed).
-            item_repo = (filing._item_repo_line(it) if not pieces else None) or repo
-            units = [(it["id"], it["meta"], item_repo)] if it["meta"].get("task") else []
-            units += [(f"{it['id']}/{p['id']}", dict(p["meta"], premium=it["meta"].get("premium", "")), p.get("repo") or repo) for p in pieces
-                      if not p["ticked"] and p["meta"].get("task")]
-            for key, meta, unit_repo in units:
-                label, rec = status.find_task(_pipeline_for(unit_repo, repo, pipeline), meta["task"], _mtime_cache=_mtime_cache)
+            # Each unit is looked up where its task was filed (2026-12-02, carried by hand): the repo filing recorded on it, then the repo its
+            # text names, then the feature's (a task filed before 2026-12-21 can sit there although its text names another). Looking in the
+            # wrong pipeline reads a task as 'in no queue folder' and files it again ('Critical state' FF-10: a second task 3 minutes later).
+            units = [(it["id"], it["meta"], filing.unit_repo(slug, it, None, root))] if it["meta"].get("task") else []
+            units += [(f"{it['id']}/{p['id']}", dict(p["meta"], premium=it["meta"].get("premium", "")), filing.unit_repo(slug, it, p, root))
+                      for p in pieces if not p["ticked"] and p["meta"].get("task")]
+            for key, meta, named in units:
+                label = rec = None
+                for where in dict.fromkeys((filing.filed_repo(slug, meta, root), named)):
+                    label, rec = status.find_task(_pipeline_for(where, repo, pipeline), meta["task"], _mtime_cache=_mtime_cache)
+                    if label is not None:
+                        break
                 out.append({"slug": slug, "item": key, "task": meta["task"], "label": label, "record": rec, "meta": meta,
                             "filed": status._filed_at(meta, rec or {})})
     return sorted(out, key=lambda c: (c["filed"] is None, c["filed"] or datetime.max.replace(tzinfo=timezone.utc)))

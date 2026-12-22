@@ -655,8 +655,8 @@ class ItemRepoLineTests(Base):
     The item-level Repo line is read BEFORE piece routing, so an unknown repo
     here raises NotRegisteredError (not FilingError) with the exact message
     produced by project_for. Items with pieces keep routing per-piece and the
-    item-level Repo line is ignored in that case. The File button result names
-    the repo it filed to.
+    item-level Repo line is the default for a piece that names none. The File
+    button result names the repo it filed to.
     """
 
     def _item_no_pieces(self, body_lines: list[str]) -> str:
@@ -704,10 +704,8 @@ class ItemRepoLineTests(Base):
         _cmd, kw = self.calls[0]
         self.assertEqual(kw["env"]["AGENT_MANAGER_PIPELINE_DIR"], "/p/alpha-pipeline")
 
-    def test_item_with_pieces_ignores_item_repo_line(self):
-        # The item has pieces; its Repo line must be ignored.
-        # Add "beta" to the registry so the item-level Repo line doesn't fail
-        # the project_for check (it should be ignored anyway).
+    def test_a_piece_with_no_repo_line_takes_the_items_repo(self):
+        # Until 2026-12-21 the item's Repo line was ignored for pieces, so they were filed into the feature repo and the lane got the wrong checkout.
         reg = Path(os.environ["FEATUREFORGE_PROJECTS"])
         reg.write_text(json.dumps([
             {"repoRoot": "/r/alpha", "pipelineDir": "/p/alpha-pipeline", "domainsPath": "/p/alpha-pipeline/d.json", "label": "alpha"},
@@ -725,10 +723,9 @@ class ItemRepoLineTests(Base):
             checklist_raw += "\n"
         store.write_file(self.slug, "checklist.md", checklist_raw + checklist_md, self.root)
         r = self.file(item_id)
-        # Both pieces go to the feature repo "alpha", not "beta".
         self.assertIn("pieces", r)
-        for entry in r["pieces"]:
-            self.assertEqual(entry["repo"], "alpha")
+        self.assertEqual([entry["repo"] for entry in r["pieces"]], ["beta", "beta"])
+        self.assertEqual([kw["env"]["AGENT_MANAGER_PIPELINE_DIR"] for _cmd, kw in self.calls], ["/p/beta-pipeline"] * 2)
 
     def test_unknown_repo_raises_not_registered_error(self):
         # Only "alpha" is registered; "ghost" is not. The item has no pieces,
