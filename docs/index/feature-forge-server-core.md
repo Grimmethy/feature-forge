@@ -77,6 +77,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `server/core/file_next.py` -- Decides which unfiled checklist unit to file next for a managed feature.
 - `server/core/filing.py` -- Filing checklist items as Agent Manager tasks with linting and dependency tracking.
 - `server/core/foreign_deps.py` -- Filters out cross-repo task dependencies to prevent infinite waits in pipeline execution.
+- `server/core/license_overrides.py` -- It defines functions to read, write, and remove license override records stored in JSON files.
 - `server/core/order_sync.py` -- Manages feature priority order by removing completed items and re-adding reopened ones.
 - `server/core/parallel_files.py` -- Pure helpers for parsing file lists and checking transitive dependencies between pieces.
 - `server/core/pins.py` -- Manages pinned feature positions in a JSON file to keep them at fixed order slots.
