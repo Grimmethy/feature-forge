@@ -19,6 +19,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from . import rank_push
+
 FILES = ("request.md", "interview.md", "checklist.md")
 STATUSES = ("Grilling", "Planned", "Filed", "Building", "Done")
 DEFAULT_ROOT = Path(__file__).resolve().parents[2] / "features"
@@ -280,6 +282,11 @@ def create_feature(title: str, request_text: str, root: Path | None = None, tags
     order = read_order(root)
     if order and slug not in order:
         write_order(root, order + [slug])
+        # Send the new order to Agent Manager. A failed push must never fail the create: rank_push records the result in .rank-sync.json.
+        try:
+            rank_push.push(root)
+        except Exception:
+            pass
     return slug
 
 
