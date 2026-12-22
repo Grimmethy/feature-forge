@@ -129,5 +129,47 @@ class RefileTests(Base):
         self.assertEqual(self.queued, [])
 
 
+class RefileRepoTests(Base):
+    """A lost task that was filed into the wrong pipeline is filed again into the repo its text names (2026-12-21)."""
+
+    def setUp(self):
+        super().setUp()
+        reg = Path(os.environ["FEATUREFORGE_PROJECTS"])
+        reg.write_text(json.dumps([
+            {"repoRoot": "/r/alpha", "pipelineDir": str(self.pipe), "domainsPath": "x", "label": "alpha"},
+            {"repoRoot": "/r/beta", "pipelineDir": str(self.tmp / "beta-pipe"), "domainsPath": "y", "label": "beta"},
+        ]))
+
+    def rewrite(self, old, new):
+        text = store.read_file(self.slug, "checklist.md", self.root)
+        self.assertIn(old, text)
+        store.write_file(self.slug, "checklist.md", text.replace(old, new), self.root)
+
+    def test_an_item_goes_to_the_repo_its_sentence_names(self):
+        self.rewrite("Build the thing in alpha.", "Build the thing. Repo: beta.")
+        refile.refile_lost(self.slug, "FF-2", self.root)
+        self.assertEqual([q["label"] for q in self.queued], ["beta"])
+        self.assertIn("Repo: beta.", self.queued[0]["text"])
+        self.assertEqual(self.items()["FF-2"]["meta"]["pipeline"], "beta")
+
+    def test_a_piece_goes_to_the_repo_its_line_names_and_records_it(self):
+        self.rewrite("Piece text for 5a.", "Piece text for 5a.\n    Repo: beta")
+        refile.refile_lost(self.slug, "FF-5", self.root, "5a")
+        self.assertEqual([q["label"] for q in self.queued], ["beta"])
+        self.assertEqual(checklist.pieces(self.items()["FF-5"])[0]["meta"]["repo"], "beta")
+
+    def test_hub_pieces_go_to_the_named_repo_with_their_text_read_from_the_old_one(self):
+        self.rewrite("deps: -->\n- [ ] FF-2", "deps: -->\n  Repo: beta.\n- [ ] FF-2")
+        refile.refile_lost(self.slug, "FF-1", self.root)
+        self.assertEqual([q["label"] for q in self.queued], ["beta", "beta"])
+        self.assertIn("text of piece two", self.queued[0]["text"])
+
+    def test_an_unknown_name_is_refused_and_nothing_is_queued(self):
+        self.rewrite("Build the thing in alpha.", "Repo: ghost.")
+        with self.assertRaisesRegex(filing.FilingError, "ghost is not a registered"):
+            refile.refile_lost(self.slug, "FF-2", self.root)
+        self.assertEqual(self.queued, [])
+
+
 if __name__ == "__main__":
     unittest.main()
