@@ -45,10 +45,11 @@ try {
       ok((await small()).length === 0, 'list and menu: tap targets at least 40 px ' + (await small()).join());
       ok(JSON.stringify(await wide()) === '[375]', 'list: no sideways scroll ' + JSON.stringify(await wide()));
       await page.click('#bMenu');
-      await page.click('#q'); await page.keyboard.type('phone words');
-      ok((await page.inputValue('#q')) === 'phone words', 'typing in the search box works');
+      await page.click('#q'); await page.keyboard.type('phone screen');
+      ok((await page.inputValue('#q')) === 'phone screen', 'typing in the search box works');
       await page.click(card);
       await page.waitForSelector('#view .row[data-item="FF-1"]');
+      ok((await box('#view .row[data-item="FF-1"]')).seen, '#view .row[data-item="FF-1"] is drawn');
       await page.waitForTimeout(400);
       const main = await box('#main');
       ok(main.seen && main.x === 0 && main.w === 375, 'a tap on the card slides the detail pane over the list');
@@ -57,10 +58,19 @@ try {
       await page.click('#bBack');
       await page.waitForTimeout(400);
       ok(!(await box('#main')).seen, 'the back button returns to the list');
+      ok((await page.inputValue('#q')) === 'phone screen', '#q still holds the filter text after Back');
       await page.click('#bNew'); await page.waitForTimeout(400);
       ok((await box('#nt')).seen, '+ New opens its form in the detail pane');
       await page.click('#nt'); await page.keyboard.type('A title');
       ok((await page.inputValue('#nt')) === 'A title', 'typing in the form works');
+      await page.unroute('**/api/features/a/**');
+      await page.route('**/api/features/a/tree', r => r.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ message: 'no tree here' }) }));
+      await page.click('#bBack'); await page.waitForTimeout(400);
+      await page.click(card);
+      await page.waitForSelector('#view', { timeout: 3000 });
+      const warnText = await page.evaluate(() => { const v = document.querySelector('#view'); return v ? v.textContent : ''; });
+      ok(warnText.includes('could not be opened'), '#view shows "could not be opened" for a 404 tree ' + warnText.slice(0, 80));
+      await page.unroute('**/api/features/a/tree');
     } else {
       const side = await box('#side'), main = await box('#main');
       ok(side.w === 340 && main.seen && main.x === 340, 'desktop: list and detail side by side as before');
