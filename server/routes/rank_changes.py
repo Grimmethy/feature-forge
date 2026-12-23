@@ -1,22 +1,19 @@
 """Route handlers for rank changes.
 
-Registers two endpoints on a Flask Blueprint::
+    GET  /api/rank-changes       -> today's moves
+    POST /api/rank-changes/undo  -> put an entry back where it was
 
-    bp = Blueprint('rank_changes', __name__)
-    # GET  /api/rank-changes       -> today's moves
-    # POST /api/rank-changes/undo  -> undo a move
-
-Register on the app with ``app.register_blueprint(bp)``.
+Registered on the app in server.app.create_app.
 """
 from __future__ import annotations
 
 import os
 import re
-from pathlib import Path
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 
-from server.core.rank_changes import today_moves, undo_move
+from server.core.pins import PinError
+from server.core.rank_changes import UnknownEntry, today_moves, undo_move
 
 bp = Blueprint("rank_changes", __name__)
 
@@ -30,43 +27,56 @@ def _moves_path() -> str:
     return os.path.expanduser(os.environ.get(MOVES_ENV, MOVES_DEFAULT))
 
 
-def _parse_undo_body(body):
-    """Validate the undo request body.
+def _whole(value):
+    """int for a whole number (or numeric string), else None."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and _WHOLE_NUMBER.fullmatch(value):
+        return int(value)
+    return None
 
-    Returns (entry_id, old_rank, None) on success, or (None, None, message)
-    with a plain sentence describing the first problem found.
-    """
+
+def _parse_undo_body(body):
+    """Returns (slug, old_rank, old_index, None) or (None, None, None, message)."""
+    bad = (None, None, None)
     if not isinstance(body, dict):
-        return None, None, "request body must be a JSON object"
-    entry_id = body.get("entry_id")
-    old_rank = body.get("old_rank")
-    if entry_id is None or old_rank is None:
-        return None, None, "entry_id and old_rank are required"
-    if not isinstance(entry_id, str) or not entry_id.strip():
-        return None, None, "entry_id must be a non-empty string"
-    if isinstance(old_rank, bool):
-        return None, None, "old_rank must be a whole number"
-    if isinstance(old_rank, int):
-        return entry_id, old_rank, None
-    if isinstance(old_rank, str) and _WHOLE_NUMBER.fullmatch(old_rank):
-        return entry_id, int(old_rank), None
-    return None, None, "old_rank must be a whole number"
+        return (*bad, "request body must be a JSON object")
+    slug = body.get("entry_id", body.get("slug"))
+    if not isinstance(slug, str) or not slug.strip():
+        return (*bad, "entry_id must be a non-empty string")
+    old_rank = old_index = None
+    if body.get("old_rank") is not None:
+        old_rank = _whole(body["old_rank"])
+        if old_rank is None:
+            return (*bad, "old_rank must be a whole number")
+    if body.get("old_index") is not None:
+        old_index = _whole(body["old_index"])
+        if old_index is None or old_index < 0:
+            return (*bad, "old_index must be a whole number, zero or more")
+    if old_rank is None and old_index is None:
+        return (*bad, "old_rank or old_index is required")
+    return slug, old_rank, old_index, None
 
 
 @bp.route("/api/rank-changes", methods=["GET"])
 def get_rank_changes():
     """Return today's rank moves (newest first)."""
-    moves = today_moves(_moves_path())
-    return jsonify(moves)
+    return jsonify(today_moves(_moves_path()))
 
 
 @bp.route("/api/rank-changes/undo", methods=["POST"])
 def undo_rank_change():
-    """Undo a rank change: post old position and create a pin."""
-    body = request.get_json(silent=True)
-    entry_id, old_rank, error = _parse_undo_body(body)
+    """Put the entry back where it was and pin it there."""
+    slug, old_rank, old_index, error = _parse_undo_body(request.get_json(silent=True))
     if error is not None:
         return jsonify({"status": "error", "error": error}), 400
-    result = undo_move(entry_id, old_rank)
-    status_code = 200 if result.get("status") == "success" else 500
-    return jsonify(result), status_code
+    root = current_app.config["FEATURE_ROOT"]
+    try:
+        result = undo_move(root, slug, old_rank, old_index)
+    except UnknownEntry as exc:
+        return jsonify({"status": "error", "error": str(exc)}), 400
+    except PinError as exc:
+        return jsonify({"status": "error", "error": str(exc)}), 409
+    return jsonify(result), 200
