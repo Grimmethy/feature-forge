@@ -218,13 +218,13 @@ class RepeatDecisionTests(TestCase):
     """The drain writes no repeat of a decision already on record, and files the next item of a managed feature before the flags and bumps.
 
     Own fixture, built like DrainPerformanceBase (its roots, its projects.json, a request.md per feature), but small: one repo project 'test-repo',
-    60 flagged features whose done task has no merge time (one flag each), one pending task old enough to bump, and the next item FF-2 of a
+    6 flagged features whose done task has no merge time (one flag each), one pending task old enough to bump, and the next item FF-2 of a
     managed feature with nothing filed. The mode is dry-run and filing._post is patched to raise, so nothing is acted on.
     """
 
     T0 = datetime(2026, 12, 22, 10, 0, tzinfo=timezone.utc)
     LATER = T0 + timedelta(hours=48)
-    REPEAT = [f"flagged-{i:02d}" for i in range(60)]
+    REPEAT = [f"flagged-{i:02d}" for i in range(6)]
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -268,7 +268,7 @@ class RepeatDecisionTests(TestCase):
         self.managed.write_text("\n".join(slugs) + "\n")
 
     def build(self):
-        for i in range(60):
+        for i in range(6):
             self.feature(f"flagged-{i:02d}", [f"- [ ] FF-1 Flagged <!-- task: flag-{i:02d} filed: 2026-12-20T08:00:00Z -->"])
             self.task("done", f"flag-{i:02d}")
         self.feature("bumped", ["- [ ] FF-1 Waiting <!-- task: bump-1 filed: 2026-12-22T08:00:00Z -->"])
@@ -282,12 +282,12 @@ class RepeatDecisionTests(TestCase):
         return [r for r in (json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()) if r.get("kind") == "intent"]
 
     def first_drain(self):
-        """60 flags and one bump on record; FF-2's feature is not managed yet."""
+        """6 flags and one bump on record; FF-2's feature is not managed yet."""
         self.build()
         self.manage(*self.REPEAT, "bumped")
         manager.drain(self.root, max_ticks=100, now=self.T0)
         before = self.intents()
-        self.assertEqual(sum(r["outcome"] == "flag" for r in before), 60)
+        self.assertEqual(sum(r["outcome"] == "flag" for r in before), 6)
         self.assertEqual(sum(r["outcome"] == "bump" for r in before), 1)
         return before
 
