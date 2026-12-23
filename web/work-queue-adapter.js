@@ -115,7 +115,46 @@
     return { fetchPage: fetchPage, fetchCounts: fetchCounts, reorderFeatures: reorderFeatures, rowActions: rowActions, openRow: openRow };
   }
 
-  var api = { createAdapter: createAdapter, nextOrder: nextOrder, LINE: LINE };
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; });
+  }
+
+  // One feature as a sidebar row. The vendored ListView cannot draw this row: its rowHtml has no slot for the pin button, the done count and bar,
+  // the repo name or the stall line, and it draws its own second Sort button. So the adapter draws the page's card markup, and the page's own
+  // pin ([data-pin]), open (.card[data-s]), stall ([data-stall]) and drag (.card[data-drag], #sortLine) handlers act on it unchanged.
+  // opts: { rank: the #n shown, drag: Sort mode, placed: above the Sort line, pinned: bool, current: the open feature }
+  function cardHtml(f, opts) {
+    var o = opts || {};
+    var pct = f.total ? Math.round(100 * f.ticked / f.total) : 0;
+    var rank = o.rank || 0;
+    var done = featureOrder.completedLabel(f);
+    return '<div class="card' + (o.current ? ' on' : '') + '" data-s="' + esc(f.slug) + '"' +
+      (o.drag ? ' draggable="true" data-drag="' + (o.placed ? 'placed' : 'unplaced') + '"' : '') + '><div class="t"><span>' +
+      (o.drag ? '<span class="grip" title="Drag to rank">\u283f</span>' : '') +
+      (rank ? '<span class="rk" data-rank="' + rank + '">#' + rank + '</span>' : '') + esc(f.title) +
+      '<button class="pinBtn' + (o.pinned ? ' on' : '') + '" data-pin="' + esc(f.slug) + '" title="' + (o.pinned ? 'Unpin' : 'Pin') +
+      ' this feature">' + (o.pinned ? '\ud83d\udccc' : '\ud83d\udccd') + '</button></span>' +
+      '<span class="chip ' + esc(f.status) + '">' + esc(f.status) + '</span></div>' +
+      '<small>' + f.ticked + '/' + f.total + ' done' + (f.repo ? ' \u00b7 ' + esc(f.repo) : '') + (done ? ' \u00b7 ' + esc(done) : '') + '</small>' +
+      '<div class="' + stallView.barClass(f) + '"><i style="width:' + pct + '%"></i></div>' + stallView.lineHtml(f) + '</div>';
+  }
+
+  // The rows of fetchPage as the sidebar list. opts: { sorting, current: open slug, pinned(slug) -> bool }.
+  function listHtml(rows, opts) {
+    var o = opts || {};
+    if (!rows || !rows.length) return '<div class="card"><small>No features in this view.</small></div>';
+    var placed = !!o.sorting && rows.some(function (r) { return r.id === LINE; });
+    return rows.map(function (row) {
+      if (row.id === LINE) {
+        placed = false;
+        return '<div class="sortline" id="sortLine" data-drop="end">' + esc(row.name) + '</div>';
+      }
+      return cardHtml(row.feature, { rank: parseInt(String(row.number || '').slice(1), 10) || 0, drag: !!o.sorting, placed: placed,
+                                     pinned: typeof o.pinned === 'function' ? !!o.pinned(row.id) : false, current: o.current === row.id });
+    }).join('');
+  }
+
+  var api = { createAdapter: createAdapter, nextOrder: nextOrder, LINE: LINE, cardHtml: cardHtml, listHtml: listHtml };
   if (inNode) module.exports = api;
   else globalThis.featureAdapter = api;
 })();

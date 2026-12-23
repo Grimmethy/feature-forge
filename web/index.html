@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Feature Forge</title>
+<!-- The work-queue module's phone stylesheet; linked before the page style so the page's own .row/.chip rules win where both name a class. -->
+<link rel="stylesheet" href="vendor/work-queue/list-view.css">
 <style>
 :root{--bg:#14151a;--panel:#1c1e25;--line:#2c2f3a;--text:#e6e6ea;--muted:#9a9aa6;--accent:#d9a441;--ok:#5fb37a}
 @media (prefers-color-scheme:light){:root{--bg:#f6f4ef;--panel:#fff;--line:#d9d5ca;--text:#1d1d22;--muted:#6c6c78;--accent:#9a6a00;--ok:#2e7d4f}}
@@ -25,6 +27,7 @@
 .card:hover{background:rgba(127,127,127,.12)}.card.on{background:rgba(217,164,65,.18)}
 .card .t{display:flex;justify-content:space-between;gap:8px}.card .t span:first-child{font-weight:600}
 .card small{color:var(--muted);overflow-wrap:anywhere}
+.card .t{flex-wrap:wrap;min-width:0}.card .t span:first-child{min-width:0;overflow-wrap:anywhere}.row{min-height:0}.row .chip{background-color:transparent;color:var(--muted)}
 .chip{font-size:11px;padding:1px 7px;border-radius:10px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
 .chip.Done{color:var(--ok);border-color:var(--ok)}.chip.Building,.chip.Filed{color:var(--accent);border-color:var(--accent)}
 .bar{height:5px;background:var(--line);border-radius:3px;margin-top:5px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}.bar.red{background:rgba(229,83,75,.35)}.bar.red i{background:#e5534b}.bar.yellow{background:rgba(212,167,44,.35)}.bar.yellow i{background:#d4a72c}.stall{font-size:12px;margin-top:4px;cursor:pointer;text-decoration:underline dotted}.stall.red{color:#e5534b}.stall.green{color:var(--ok);cursor:default;text-decoration:none;display:flex;white-space:nowrap}.stall.green .t{overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1 1 auto}.stall.green .a{flex:none}.stall.yellow{color:#d4a72c}.stallnote{border-left:4px solid #d4a72c;padding:6px 10px;margin:0 0 10px}.stallnote.red{border-color:#e5534b}.stallnote pre{white-space:pre-wrap;font-size:12px;max-height:240px;overflow:auto}
@@ -158,6 +161,7 @@ body.detail #main{transform:none;visibility:visible}
 <script src="vendor/work-queue/list-paging.js"></script>
 <script src="vendor/work-queue/list-view.js"></script>
 <script src="vendor/work-queue/index.js"></script>
+<script src="work-queue-adapter.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const STATUSES=['Grilling','Planned','Filed','Building','Done'];
@@ -172,6 +176,16 @@ const post=(url,body,method)=>api(url,{method:method||'POST',headers:{'Content-T
 // KEEP until work-queue module is stable
 const workQueue=window.WorkQueue||null;
 if(!workQueue){console.error('work-queue module not loaded (web/vendor/work-queue): using the legacy list'+((window.__wqErrors||[]).length?' - '+window.__wqErrors.join('; '):''));$('wqNote').hidden=false}
+// The normal path: the list is drawn through the work-queue host adapter (web/work-queue-adapter.js). The vendored ListView does not draw it: its
+// rowHtml has no slot for the pin button, the done count and bar, the repo name or the stall line, and it adds a second Sort button. So the adapter
+// draws each row as the card (featureAdapter.listHtml), and the page's one Sort button, pin, click and drag handlers drive it.
+let libraryLoaded=false,listSeq=0;
+const listAdapter=workQueue&&window.featureAdapter?window.featureAdapter.createAdapter({
+  get:()=>({features,order,rankSync,sorting}),
+  set:p=>{if(p.features)features=p.features;if(p.order)order=p.order;if('rankSync' in p)rankSync=p.rankSync},
+  loaded:()=>libraryLoaded,filtered:()=>filteredRows(),api,post,toast,
+  changed:()=>{renderFilters();renderList();renderRankSync()},
+  openFeature:s=>openFeature(s),openStall:s=>openFeature(s)}):null;
 function renderFilters(){
   const counts=featureCounts(features,STATUSES);
   const pills=['All',...STATUSES].concat(counts.Other>0?['Other']:[]).concat(stallView.filterNames());Object.assign(counts,stallView.counts(features));
@@ -200,6 +214,7 @@ async function loadPins(){try{const r=await api('/api/pins');if(r.unreadable){pi
 document.addEventListener('click',e=>{const b=e.target.closest('[data-pin]');if(!b)return;e.preventDefault();const slug=b.dataset.pin;if(pinnedSlugs.has(slug)){fetch(`/api/pins/${slug}/unpin`,{method:'POST'});pinnedSlugs.delete(slug);b.classList.remove('on');b.textContent='📍';b.title='Pin this feature';}else{const pos=prompt('Pin position (0-based):','0');if(pos===null)return;fetch('/api/pins',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug,position:parseInt(pos,10)||0})}).then(r=>{if(!r.ok)return r.json().then(d=>{throw new Error(d.error||'Pin failed');});pinnedSlugs.add(slug);b.classList.add('on');b.textContent='📌';b.title='Unpin this feature';}).catch(err=>{toast('Pin failed: '+err.message);});}});
 function renderList(){
   disarmSearchAll();
+  if(listAdapter&&libraryLoaded)return drawAdapterList();
   if(sorting)return renderSortList();
   const rankOf=new Map(Object.entries(featureOrder.rankMap(features,order)));
   const rows=filteredRows();
@@ -207,11 +222,16 @@ function renderList(){
   $('list').innerHTML=shown.length?shown.map(f=>cardHtml(f,rankOf.get(f.slug)||0,false)).join('')
     :'<div class="card"><small>No features in this view.</small></div>';
 }
+// The normal path's draw: rows, rank numbers, the Done order and the Sort line come from the adapter's fetchPage; listHtml draws them as cards.
+function drawAdapterList(){const mine=++listSeq;
+  return listAdapter.fetchPage(null,0,features.length+1).then(page=>{if(mine!==listSeq)return;
+    $('list').innerHTML=window.featureAdapter.listHtml(page.rows,{sorting,current:cur,pinned:s=>pinnedSlugs.has(s)})},
+    e=>{if(mine===listSeq)toast('List not drawn: '+e.message)})}
 async function loadLibrary(){let r;try{r=await api('/api/features')}catch(e){
   if($('feature-list-status')||!features.length){$('list').innerHTML=`<div id="feature-list-status" class="card" role="status"><small>Could not load features. ${esc(e.message)}</small> <button id="bListRetry">Retry</button></div>`;
     $('bListRetry').onclick=()=>{$('list').innerHTML='<div id="feature-list-status" class="card" role="status" aria-live="polite"><small>Loading features...</small></div>';loadLibrary().catch(()=>{})}}
   throw e}
-  features=r;
+  features=r;libraryLoaded=true;
   try{const o=await api('/api/features/order');order=o.order||[];rankSync=o.rankSync||null}catch(e){/* the list still shows; ranks are just not marked */}
   renderFilters();renderList();renderRankSync()}
 
@@ -586,6 +606,7 @@ document.addEventListener('submit',async ev=>{const f=ev.target.closest('[data-m
 $('bSort').onclick=()=>{closeMenu();sorting=!sorting;$('bSort').classList.toggle('on',sorting);$('bSort').setAttribute('aria-pressed',String(sorting));renderList()};
 $('rankSync').onclick=async ev=>{if(ev.target.id!=='bRankRetry')return;ev.stopPropagation();
   try{rankSync=(await post('/api/features/order/push',{})).rankSync}catch(e){toast(e.message)}renderRankSync()};
+// KEEP until work-queue module is stable: these drag handlers serve the adapter's rows and the legacy cards alike (both are .card[data-drag]).
 // Drag and drop in Sort mode. Each drop saves at once (POST /api/features/order); a failed save puts the list back.
 const dropTarget=ev=>{const line=ev.target.closest('#sortLine');if(line)return {el:line,target:{end:true}};
   const card=ev.target.closest('.card[data-drag]');if(!card)return null;
