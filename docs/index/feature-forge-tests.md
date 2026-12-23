@@ -138,4 +138,5 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/prior-art-view.test.js` -- Tests the prior-art-view module's HTML rendering functions.
 - `tests/stall-view.test.js` -- Tests for the stall-view module's rendering, filtering, and HTML output.
 - `tests/title-filter.test.js` -- Tests for the title-filter module's case-insensitive filtering and edge case handling.
+- `tests/work-queue-fallback.test.js` -- A test file that verifies a work-queue loader behavior and checks HTML for a fallback note.
 <!-- wiki-index:end -->
