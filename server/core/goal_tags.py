@@ -12,6 +12,7 @@ get_goals and set_goals.
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
 from pathlib import Path
@@ -23,6 +24,9 @@ GOAL_HEADING = re.compile(r"^\*\*(G-\d+) ")
 GOALS_LINE = re.compile(r"^goals:[ \t]*(.*?)[ \t]*$", re.I)
 PROPOSED = "(proposed)"
 BY_VALUES = ("owner", "proposed")
+TAG_RE = re.compile(r"^G-\d+$")
+log = logging.getLogger(__name__)
+_logged: set = set()            # (slug, line) already reported: one bad line is one finding, not one per read
 
 
 class GoalPageError(ValueError):
@@ -61,6 +65,16 @@ def allowed_goal_ids(path: Path | None = None) -> list[str]:
     return ids
 
 
+def seed_instruction(path: Path | None = None) -> str:
+    """The Grill seed line: propose goal tags with a one-line reason citing the ceo skill, or say in one line why not."""
+    try:
+        ids = allowed_goal_ids(path)
+    except GoalPageError:
+        return "No goal tags proposed: the ceo skill page was not found or lists no goals."
+    return ("Goal tags: propose goal tags for this entry from the ceo skill (" + ", ".join(ids) + "): name each as `G-n` with a one-line "
+            "reason citing the ceo skill; the owner accepts or changes them as chips.")
+
+
 def _header_end(lines: list[str]) -> int:
     """Index of the first second-level (or deeper) heading: a goals line is only looked for above it, never in the body sections."""
     return next((i for i, l in enumerate(lines) if l.startswith("##")), len(lines))
@@ -79,6 +93,8 @@ def parse_goals(text: str) -> tuple[list[str], str | None, int | None]:
             by = "proposed"
             value = value[: -len(PROPOSED)]
         tags = [t.strip() for t in value.split(",") if t.strip()]
+        if not all(TAG_RE.match(t) for t in tags):
+            return [], None, i          # invalid line: no tags, by None, but its index so a write replaces it
         return tags, by, i
     return [], None, None
 
@@ -106,7 +122,10 @@ def get_goals(slug: str, root: Path | None = None) -> dict:
     path = store.feature_dir(slug, root) / "request.md"
     if not path.is_file():
         return {"tags": [], "by": None}
-    tags, by, _ = parse_goals(_read_raw(slug, root))
+    tags, by, at = parse_goals(_read_raw(slug, root))
+    if at is not None and by is None and (slug, at) not in _logged:
+        _logged.add((slug, at))
+        log.warning("finding: %s request.md has an invalid goals: line (line %d); treated as no tags", slug, at + 1)
     return {"tags": tags, "by": by}
 
 

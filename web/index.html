@@ -25,6 +25,7 @@
 .card:hover{background:rgba(127,127,127,.12)}.card.on{background:rgba(217,164,65,.18)}
 .card .t{display:flex;justify-content:space-between;gap:8px}.card .t span:first-child{font-weight:600}
 .card small{color:var(--muted);overflow-wrap:anywhere}
+.goals{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.gchip{font-size:11px;padding:2px 8px;border-radius:10px;border:1px solid var(--accent);color:var(--accent);background:transparent}.gchip.proposed{border-style:dashed;color:var(--muted);border-color:var(--muted)}.gchip.on{background:var(--accent);color:var(--bg)}
 .chip{font-size:11px;padding:1px 7px;border-radius:10px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
 .chip.Done{color:var(--ok);border-color:var(--ok)}.chip.Building,.chip.Filed{color:var(--accent);border-color:var(--accent)}
 .bar{height:5px;background:var(--line);border-radius:3px;margin-top:5px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}.bar.red{background:rgba(229,83,75,.35)}.bar.red i{background:#e5534b}.bar.yellow{background:rgba(212,167,44,.35)}.bar.yellow i{background:#d4a72c}.stall{font-size:12px;margin-top:4px;cursor:pointer;text-decoration:underline dotted}.stall.red{color:#e5534b}.stall.green{color:var(--ok);cursor:default;text-decoration:none;display:flex;white-space:nowrap}.stall.green .t{overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1 1 auto}.stall.green .a{flex:none}.stall.yellow{color:#d4a72c}.stallnote{border-left:4px solid #d4a72c;padding:6px 10px;margin:0 0 10px}.stallnote.red{border-color:#e5534b}.stallnote pre{white-space:pre-wrap;font-size:12px;max-height:240px;overflow:auto}
@@ -177,9 +178,10 @@ function renderFilters(){
   const pills=['All',...STATUSES].concat(counts.Other>0?['Other']:[]).concat(stallView.filterNames());Object.assign(counts,stallView.counts(features));
   $('filters').innerHTML=pills.map(s=>`<button data-f="${s}" class="${s===filter?'on':''}">${s} ${counts[s]}</button>`).join('');
 }
+function goalChips(f){if(!f.goals||!f.goals.length)return '';const p=f.goalsBy==='proposed';return `<div class="goals">${f.goals.map(g=>`<span class="gchip ${p?'proposed':'owner'}">${esc(g)}${p?' (proposed)':''}</span>`).join('')}</div>`}
 function cardHtml(f,rank,drag){const pct=f.total?Math.round(100*f.ticked/f.total):0;
   const pinned=pinnedSlugs.has(f.slug);
-  return `<div class="card ${f.slug===cur?'on':''}" data-s="${esc(f.slug)}"${drag?` draggable="true" data-drag="${rank?'placed':'unplaced'}"`:''}><div class="t"><span>${drag?'<span class="grip" title="Drag to rank">⠿</span>':''}${rank?`<span class="rk" data-rank="${rank}">#${rank}</span>`:''}${esc(f.title)}<button class="pinBtn ${pinned?'on':''}" data-pin="${esc(f.slug)}" title="${pinned?'Unpin':'Pin'} this feature">${pinned?'📌':'📍'}</button></span><span class="chip ${f.status}">${f.status}</span></div>
+  return `<div class="card ${f.slug===cur?'on':''}" data-s="${esc(f.slug)}"${drag?` draggable="true" data-drag="${rank?'placed':'unplaced'}"`:''}><div class="t"><span>${drag?'<span class="grip" title="Drag to rank">⠿</span>':''}${rank?`<span class="rk" data-rank="${rank}">#${rank}</span>`:''}${esc(f.title)}<button class="pinBtn ${pinned?'on':''}" data-pin="${esc(f.slug)}" title="${pinned?'Unpin':'Pin'} this feature">${pinned?'📌':'📍'}</button></span><span class="chip ${f.status}">${f.status}</span></div>${goalChips(f)}
     <small>${f.ticked}/${f.total} done${f.repo?' · '+esc(f.repo):''}${featureOrder.completedLabel(f)?' · '+esc(featureOrder.completedLabel(f)):''}</small><div class="${stallView.barClass(f)}"><i style="width:${pct}%"></i></div>${stallView.lineHtml(f)}</div>`}
 function renderRankSync(){const note=featureOrder.syncNote(order,rankSync),el=$('rankSync');
   el.style.display=note?'':'none';el.innerHTML=note?`<span id="rankSyncNote">${esc(note)}</span><button id="bRankRetry">Retry now</button>`:''}
@@ -399,19 +401,28 @@ function newForm(){
     <textarea id="nr" placeholder="What do you want built? Name the repo if you know it (a line 'repo: name' is picked up)."></textarea>
     <div id="similar" hidden></div>
     <div id="dupq" hidden></div>
+    <div id="goalpick" class="goals"></div>
     <div><button class="primary" type="submit" id="nfgo">Create</button></div></form>`;
-  wireSimilar();
+  wireSimilar();loadGoalPick();
   $('nf').onsubmit=async ev=>{ev.preventDefault();
     if(simTimer){clearTimeout(simTimer);await fetchSimilar()}
     if(simFeats.length){dupAsk(simFeats,doCreate);return}
     doCreate()};
 }
+// + New offers the goal tags (ceo skill) as chips to tap on or off; the chosen ones are saved as owner-set after Create.
+const pickedGoals=new Set();
+async function loadGoalPick(){pickedGoals.clear();const box=$('goalpick');if(!box)return;
+  try{const r=await api('/api/goal-tags');
+    if(!r.ids.length){box.innerHTML='<small>No goal tags offered: the ceo skill page was not found.</small>';return}
+    box.replaceChildren(...r.ids.map(id=>{const b=document.createElement('button');b.type='button';b.className='gchip';b.textContent=id;
+      b.onclick=()=>{if(pickedGoals.has(id)){pickedGoals.delete(id);b.classList.remove('on')}else{pickedGoals.add(id);b.classList.add('on')}};return b}))}
+  catch(e){box.innerHTML=''}}
 let creating=false;
 async function doCreate(){
   if(creating)return;creating=true;   // a slow host (30 s under IO pressure) invited a second press and a duplicate entry
   const go=$('nfgo');if(go){go.disabled=true;go.textContent='Creating...'}
   try{const payload={title:$('nt').value,request:$('nr').value};if(dupInfo)payload.checked_for_duplicates=dupInfo;
-    const r=await post('/api/features',payload);dupInfo=null;await loadLibrary();await openFeature(r.slug)}
+    const r=await post('/api/features',payload);dupInfo=null;if(pickedGoals.size){try{await post('/api/features/'+r.slug+'/goals',{tags:[...pickedGoals],by:'owner'})}catch(e){toast('Goal tags not saved: '+e.message)}}await loadLibrary();await openFeature(r.slug)}
   catch(e){toast(e.message);if(go){go.disabled=false;go.textContent='Create'}}
   finally{creating=false}
 }

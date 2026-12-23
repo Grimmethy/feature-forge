@@ -17,6 +17,7 @@ from pathlib import Path
 
 from . import adopt_cases, checklist, grill_model, prior_art, store
 from . import adopt_pending as adopt_pending_mod
+from . import goal_tags
 from . import grill_seed
 from . import principles as principles_mod
 from . import reuse
@@ -320,6 +321,7 @@ def build_seed(slug: str, root: Path | None = None, repos: Path | None = None, p
         "- Only read files explicitly mentioned in the request. Do not browse the repo.\n"
         "- Only ask questions whose answers would change the checklist. Skip cosmetic questions (chart type, color scheme, formatting preferences).\n"
         f"- {FAILURE_STATES_RULE}\n"
+        f"- {goal_tags.seed_instruction()}\n"
     )
     seed_text = (
         f"You are running a Feature Forge grill session for the feature `{slug}`.\n\n"

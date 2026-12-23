@@ -179,7 +179,23 @@ def create_app(root: Path | None = None) -> Flask:
             projects = []
         merge_trigger.check_and_sweep(projects, merge_sweep)
         rows = store.done_features(froot()) if request.args.get("status") == "Done" else store.list_features(froot())
-        return jsonify(stall.annotate(rows, froot()))
+        rows = stall.annotate(rows, froot())
+        for row in rows:                      # goal tags for the list chips, only when the entry has some
+            try:
+                g = goal_tags.get_goals(row["slug"], froot())
+            except store.StoreError:
+                continue
+            if g["tags"]:
+                row["goals"], row["goalsBy"] = g["tags"], g["by"]
+        return jsonify(rows)
+
+    @app.get("/api/goal-tags")
+    def goal_tag_ids():
+        """The goal ids + New offers as chips; {ids: [], error} when the ceo skill page cannot be read."""
+        try:
+            return jsonify({"ids": goal_tags.allowed_goal_ids(goal_tags.skill_page_path())})
+        except goal_tags.GoalPageError as e:
+            return jsonify({"ids": [], "error": str(e)})
 
     @app.post("/api/features")
     def new_feature():

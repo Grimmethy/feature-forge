@@ -114,6 +114,44 @@ class GoalTagRouteTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/features/no-such/goals").status_code, 404)
         self.assertEqual(self.post(["G-2"], "owner", slug="no-such").status_code, 404)
 
+    def test_seed_instruction(self):
+        self.assertIn("ceo skill", goal_tags.seed_instruction())
+        self.assertIn("G-2", goal_tags.seed_instruction())
+        self.skill.unlink()
+        self.assertIn("No goal tags proposed", goal_tags.seed_instruction())
+
+    def test_grill_seed_has_instruction(self):
+        from server.core import grill
+        empty = {"source": "t", "principles": [], "file": "", "text": "", "error": "none"}
+        repos = self.root.parent / "repos"
+        repos.mkdir()
+        text, _ = grill.build_seed(self.slug, self.root, repos, principles=empty)
+        self.assertIn("Goal tags: propose goal tags", text)
+        self.skill.unlink()
+        text, _ = grill.build_seed(self.slug, self.root, repos, principles=empty)
+        self.assertIn("No goal tags proposed", text)
+
+    def test_invalid_line_is_no_tags_one_finding(self):
+        self.req.write_text("# Alpha\ngoals: banana, G-2\n\nBody.\n", encoding="utf-8")
+        goal_tags._logged.clear()
+        with self.assertLogs(goal_tags.log, level="WARNING") as cm:
+            for _ in range(3):
+                r = self.client.get(f"/api/features/{self.slug}/goals")
+                self.assertEqual(r.get_json(), {"tags": [], "by": None})
+        self.assertEqual(len(cm.records), 1)
+
+    def test_list_rows_carry_tags_and_page_chips_wrap(self):
+        self.post(["G-2"], "proposed")
+        rows = self.client.get("/api/features").get_json()
+        row = next(r for r in rows if r["slug"] == self.slug)
+        self.assertEqual((row["goals"], row["goalsBy"]), (["G-2"], "proposed"))
+        page = (repo_root / "web" / "index.html").read_text(encoding="utf-8")
+        self.assertRegex(page, r"\.goals\{[^}]*flex-wrap:wrap")
+        self.assertIn("gchip ${p?'proposed':'owner'}", page)
+
+    def test_goal_tag_ids_route(self):
+        self.assertEqual(self.client.get("/api/goal-tags").get_json(), {"ids": ["G-1", "G-2", "G-4"]})
+
 
 if __name__ == "__main__":
     unittest.main()
