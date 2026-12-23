@@ -18,6 +18,7 @@ interleave and a reader never sees half a line from this writer. A line that is 
 It is a library: no timer, no sleep loop, no poll. manager.tick calls it when an event wakes the manager. It does not touch .manager-ledger.jsonl
 (manager.py's own write-ahead ledger).
 """
+import hashlib
 import json
 import os
 from datetime import datetime, timezone
@@ -124,3 +125,29 @@ def premium_due(slug: str, friction_id: str, root: Path | None = None) -> bool:
     """True when the friction has PREMIUM_HITS hits or more and is not fixed yet (state open or in-flight). It only reports: the caller sets premium."""
     f = next((x for x in friction_state(slug, root) if x["id"] == friction_id), None)
     return bool(f) and f["hits"] >= PREMIUM_HITS and f["state"] in ("open", "in-flight")
+
+
+VOLATILE_FACT_KEYS = frozenset({"age", "ageMinutes", "elapsed", "elapsedMinutes", "minutes", "at", "since", "updated", "filed", "timestamp", "now", "bumped"})
+
+
+def fingerprint(kind: str, slug: str, facts: dict) -> str:
+    """A stable hash of the decision's kind, slug and facts. Volatile facts (elapsed minutes, age, timestamps) are left out."""
+    stable = {k: v for k, v in (facts or {}).items() if k not in VOLATILE_FACT_KEYS}
+    payload = json.dumps({"kind": kind, "slug": slug, "facts": stable}, sort_keys=True, default=str, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def load_fingerprints(ledger_path) -> set[str]:
+    """The set of `fp` values in the ledger file, read once. A read failure is raised, not turned into an empty set."""
+    text = Path(ledger_path).read_text(encoding="utf-8", errors="replace")
+    out: set[str] = set()
+    for line in text.split("\n"):
+        if not line.strip():
+            continue
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(r, dict) and isinstance(r.get("fp"), str) and r["fp"]:
+            out.add(r["fp"])
+    return out

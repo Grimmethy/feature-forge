@@ -421,6 +421,8 @@ def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | 
         if eff == "off":
             continue
         row = {"slug": c["slug"], "item": c["item"], "task": c["task"], "outcome": d["outcome"], "reason": d["reason"], "mode": eff}
+        if d["outcome"] in ("flag", "bump"):                                  # the fingerprint of the decision; step 2 reads these to skip repeats
+            row["fp"] = manager_ledger.fingerprint(d["outcome"], c["slug"], dict(facts, item=c["item"], task=c["task"], label=c["label"]))
         _append(root, dict(row, kind="intent", at=now.isoformat()))                 # write-ahead: the decision is on record before it is acted on
         if d["outcome"] not in OUTCOMES:
             done = "error: unknown outcome, held (nothing done)"                  # the list is closed; on record, and not retried for DEDUP_HOURS
