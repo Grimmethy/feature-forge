@@ -9,6 +9,7 @@ import logging
 import os
 import tempfile
 import unittest
+import unittest.mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -68,10 +69,14 @@ class TestTodayMoves(unittest.TestCase):
 
     def test_filters_to_today_and_orders_newest_first(self):
         """Only today's entries returned, sorted newest-first by timestamp."""
-        now = _now_utc()
-        today_morning = (now - timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        today_noon = (now - timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        today_evening = (now - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        today = _now_utc().date()
+
+        def _at(hour):
+            return datetime(today.year, today.month, today.day, hour, 0, 0, tzinfo=timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+        today_morning = _at(1)
+        today_noon = _at(2)
+        today_evening = _at(3)
         yesterday = _yesterday_str()
         two_days_ago = _two_days_ago_str()
         records = [
@@ -183,6 +188,87 @@ class TestLoggingOnMissingFile(unittest.TestCase):
         with self.assertLogs("server.core.rank_changes", level="WARNING") as cm:
             rank_changes.today_moves("/nonexistent/path/to/moves.jsonl")
         self.assertTrue(any("moves file not found" in msg for msg in cm.output))
+
+
+class TestUndoRoute(unittest.TestCase):
+    # POST /api/rank-changes/undo: input is validated before undo_move runs.
+
+    def setUp(self):
+        from flask import Flask
+        from server.routes import rank_changes as route_mod
+        self.app = Flask(__name__)
+        self.app.register_blueprint(route_mod.bp)
+        self.client = self.app.test_client()
+        patcher = unittest.mock.patch(
+            'server.routes.rank_changes.undo_move',
+            return_value={'status': 'success', 'entry_id': 'entry-X', 'note': 'owner undo'},
+        )
+        self.undo_mock = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _post(self, payload):
+        return self.client.post('/api/rank-changes/undo', json=payload)
+
+    def test_good_undo_returns_status_entry_id_and_note(self):
+        resp = self._post({'entry_id': 'entry-X', 'old_rank': 3})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.get_json(), {'status': 'success', 'entry_id': 'entry-X', 'note': 'owner undo'})
+        self.undo_mock.assert_called_once_with('entry-X', 3)
+
+    def test_missing_entry_id_is_refused(self):
+        resp = self._post({'old_rank': 3})
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.get_json()['status'], 'error')
+        self.undo_mock.assert_not_called()
+
+    def test_missing_old_rank_is_refused(self):
+        resp = self._post({'entry_id': 'entry-X'})
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.get_json()['status'], 'error')
+        self.undo_mock.assert_not_called()
+
+    def test_non_string_entry_id_is_refused(self):
+        resp = self._post({'entry_id': 123, 'old_rank': 2})
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.get_json()['status'], 'error')
+        self.undo_mock.assert_not_called()
+
+    def test_non_whole_number_old_rank_is_refused(self):
+        resp = self._post({'entry_id': 'entry-X', 'old_rank': 'abc'})
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.get_json()['status'], 'error')
+        self.undo_mock.assert_not_called()
+
+    def test_numeric_string_old_rank_is_accepted_as_int(self):
+        resp = self._post({'entry_id': 'entry-X', 'old_rank': '3'})
+        self.assertEqual(resp.status_code, 200)
+        self.undo_mock.assert_called_once_with('entry-X', 3)
+
+    def test_boolean_old_rank_is_refused(self):
+        for value in (True, False):
+            with self.subTest(value=value):
+                resp = self._post({'entry_id': 'entry-X', 'old_rank': value})
+                self.assertEqual(resp.status_code, 400)
+                self.assertEqual(resp.get_json()['status'], 'error')
+        self.undo_mock.assert_not_called()
+
+    def test_non_object_body_is_refused(self):
+        resp = self._post([])
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.get_json()['status'], 'error')
+        self.undo_mock.assert_not_called()
+
+    def test_undo_failure_reaches_caller_as_error(self):
+        failure = {'status': 'error', 'entry_id': 'entry-X', 'error': 'order not found'}
+        self.undo_mock.return_value = failure
+        resp = self._post({'entry_id': 'entry-X', 'old_rank': 3})
+        self.assertEqual(resp.status_code, 500)
+        self.assertEqual(resp.get_json(), failure)
+
+    def test_route_is_registered_on_app(self):
+        rules = [r for r in self.app.url_map.iter_rules() if r.rule == '/api/rank-changes/undo']
+        self.assertEqual(len(rules), 1)
+        self.assertIn('POST', rules[0].methods)
 
 
 if __name__ == "__main__":
