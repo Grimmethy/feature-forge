@@ -21,7 +21,7 @@ import markdown as md
 from flask import Flask, Response, abort, g, jsonify, request, send_from_directory, stream_with_context
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import adopt_cases, checklist, checklist_deps, checklist_guard, checkoff, courtesy_star, failure_states, feature_search_runner, filing, grill, grill_rounds, order_sync, pins as pins_mod, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, rank_push, refile, repo_create, search_utils, stall, startup_sync, status, store, views  # noqa: E402
+from server.core import adopt_cases, checklist, checklist_deps, checklist_guard, checkoff, courtesy_star, failure_states, feature_search_runner, filing, goal_tags, grill, grill_rounds, order_sync, pins as pins_mod, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, rank_push, refile, repo_create, search_utils, stall, startup_sync, status, store, views  # noqa: E402
 from server.core.grill_rounds import GrillRoundError
 from server.merge_trigger import MergeSweepTrigger  # noqa: E402
 
@@ -207,6 +207,24 @@ def create_app(root: Path | None = None) -> Flask:
             return jsonify({"error": str(e)}), 400
         store.set_tags(slug, tags, froot())
         return jsonify(tags)
+
+    @app.get("/api/features/<slug>/goals")
+    def get_goals(slug):
+        """{tags, by} from the goals: line of request.md (server/core/goal_tags.py); an unknown slug is 404 via the store handler."""
+        return jsonify(goal_tags.get_goals(slug, froot()))
+
+    @app.post("/api/features/<slug>/goals")
+    def post_goals(slug):
+        """Body {tags: ['G-2'], by: 'owner'|'proposed'}: 400 bad body/unknown id/unreadable goals page, 409 proposed over owner tags."""
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify({"error": "body must be JSON with tags and by"}), 400
+        try:
+            return jsonify(goal_tags.set_goals(slug, body.get("tags"), body.get("by"), froot()))
+        except goal_tags.OwnerSetError as e:
+            return jsonify({"error": str(e)}), 409
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
 
     @app.get("/api/features/<slug>/tree")
     def tree(slug):
