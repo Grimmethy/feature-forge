@@ -71,7 +71,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/test_grillbot_rules.py` -- Tests for grillbot rules loading, validation, and prompt rendering.
 - `tests/test_inline_scripts_parse.py` -- Validates inline JavaScript syntax in HTML using node --check.
 - `tests/test_license_overrides.py` -- A Python unittest file testing read, write, and validation behavior of license override functions.
-- `tests/test_manager.py` -- The file contains Python unittest tests for the manager module covering decision outcomes, queue processing, and ledger writes.
+- `tests/test_manager.py` -- It contains Python unittest code testing server/core/manager.py with a decision table and queue tick logic.
 - `tests/test_manager_drain.py` -- Tests for manager drain performance and unfiled task isolation.
 - `tests/test_manager_effective_mode.py` -- Tests for the manager's effective_mode function and its integration with tick.
 - `tests/test_manager_friction.py` -- Tests for the friction template, validator, draft, and duplicate check.
