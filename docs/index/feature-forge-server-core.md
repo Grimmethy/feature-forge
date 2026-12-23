@@ -24,7 +24,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 
 ## manager
 
-- `server/core/manager.py` -- A Python module defining a feature manager that watches tasks and decides outcomes like tick, bump, refile, flag, link, track-fix, ask-owner, and file-next.
+- `server/core/manager.py` -- A Python module defining a feature task watcher with eight outcomes, mode resolution, and a closed action list.
 - `server/core/manager_friction.py` -- Generates, drafts, validates and deduplicates friction task records for the feature manager.
 - `server/core/manager_ledger.py` -- It defines a Python module for appending and reading JSONL feature ledger rows with validation and atomic writes.
 
@@ -74,9 +74,10 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `server/core/courtesy_star.py` -- Stars GitHub repos used or adapted by the FF-5 system.
 - `server/core/failure_states.py` -- Parses and validates a failure states line for a checklist item.
 - `server/core/feature_search_runner.py` -- Manages prior-art feature search runs via file-based state and a process queue.
-- `server/core/file_next.py` -- It is a Python module that decides which unfiled checklist unit to file next for a managed feature.
-- `server/core/filing.py` -- The file defines a FilingError class, an AdoptConflict exception, and a NotRegisteredError exception for filing checklist items.
+- `server/core/file_next.py` -- A Python module that decides which unfiled checklist unit to file next for a managed feature.
+- `server/core/filing.py` -- A Python module that lints checklist items for polling language and files them as adhoc tasks in an Agent Manager pipeline.
 - `server/core/foreign_deps.py` -- Filters out cross-repo task dependencies to prevent infinite waits in pipeline execution.
+- `server/core/goal_tags.py` -- The file defines functions and classes for reading and writing goal tags in feature request files.
 - `server/core/license_overrides.py` -- It defines functions to read, write, and remove license override records stored in JSON files.
 - `server/core/order_sync.py` -- Manages feature priority order by removing completed items and re-adding reopened ones.
 - `server/core/parallel_files.py` -- Pure helpers for parsing file lists and checking transitive dependencies between pieces.

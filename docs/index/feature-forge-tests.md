@@ -50,11 +50,12 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/test_failure_states.py` -- Tests for failure states parsing and checklist gate enforcement.
 - `tests/test_feature_search_route.py` -- Tests the feature search route, run lifecycle, and event stream using a fake search script.
 - `tests/test_features_route.py` -- Tests for the features reorder API endpoint in the Flask server.
-- `tests/test_file_next.py` -- Tests for the file-next module that decides which unit to feed next per managed feature.
+- `tests/test_file_next.py` -- A Python unittest module testing file_next.py and the manager's file-next outcome.
 - `tests/test_file_with_deps.py` -- Tests for filing checklist items with dependency chains.
-- `tests/test_filing.py` -- It contains Python unit tests for a filing module's lint, task text, queue submission, dashboard posting, dependency order, and premium and cloud flags.
+- `tests/test_filing.py` -- A Python test file containing unittest cases for a filing module's lint, task text, queue, dashboard, dependency order, and flag behavior.
 - `tests/test_filing_routes.py` -- Tests for the server's filing API routes using Flask's test client.
 - `tests/test_foreign_dependson.py` -- Tests for filtering foreign dependencies and linting inline repository titles.
+- `tests/test_goal_tags.py` -- Tests for GET/POST /api/features/<slug>/goals endpoints with temp folders and mocked dependencies.
 - `tests/test_grill.py` -- Tests for the grill module covering repo indexing, seeding, and chat sessions.
 - `tests/test_grill_events.py` -- Tests for grill stream events with stubbed model calls.
 - `tests/test_grill_interviewer_kill.py` -- Tests for interviewer kill event handling, retry routing, and failed session responses.
@@ -72,7 +73,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/test_inline_scripts_parse.py` -- Validates inline JavaScript syntax in HTML using node --check.
 - `tests/test_license_overrides.py` -- A Python unittest file testing read, write, and validation behavior of license override functions.
 - `tests/test_manager.py` -- It contains Python unittest code testing server/core/manager.py with a decision table and queue tick logic.
-- `tests/test_manager_drain.py` -- Tests for manager drain performance and unfiled task isolation.
+- `tests/test_manager_drain.py` -- A Python test file containing unit tests for manager drain performance with bounded reads and unfiled task isolation.
 - `tests/test_manager_effective_mode.py` -- Tests for the manager's effective_mode function and its integration with tick.
 - `tests/test_manager_friction.py` -- Tests for the friction template, validator, draft, and duplicate check.
 - `tests/test_manager_ledger.py` -- Tests for the per-feature manager ledger module.

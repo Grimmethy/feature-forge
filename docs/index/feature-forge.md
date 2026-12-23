@@ -17,7 +17,7 @@
 - [[doc/index/feature-forge-docs-agents|docs/agents/]] -- 1 file
 - [[doc/index/feature-forge-scripts|scripts/]] -- 2 files
 - [[doc/index/feature-forge-server|server/]] -- 3 files
-- [[doc/index/feature-forge-server-core|server/core/]] -- 62 files
+- [[doc/index/feature-forge-server-core|server/core/]] -- 63 files
 - [[doc/index/feature-forge-server-grill|server/grill/]] -- 1 file
 - [[doc/index/feature-forge-server-routes|server/routes/]] -- 1 file
 - [[doc/index/feature-forge-server-templates|server/templates/]] -- 1 file
@@ -25,7 +25,7 @@
 - [[doc/index/feature-forge-src|src/]] -- 2 files
 - [[doc/index/feature-forge-src-pipeline|src/pipeline/]] -- 1 file
 - [[doc/index/feature-forge-task-logs|task-logs/]] -- 1 file
-- [[doc/index/feature-forge-tests|tests/]] -- 122 files
+- [[doc/index/feature-forge-tests|tests/]] -- 123 files
 - [[doc/index/feature-forge-tests-browser|tests/browser/]] -- 1 file
 - [[doc/index/feature-forge-tests-fixtures|tests/fixtures/]] -- 4 files
 - [[doc/index/feature-forge-tools|tools/]] -- 1 file
