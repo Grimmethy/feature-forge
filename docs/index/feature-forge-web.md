@@ -17,7 +17,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 
 - `web/checkoff-view.js` -- Generates HTML and text for check-off features in a task management interface.
 - `web/critical-client.js` -- Provides a browser and Node client for dashboard critical-state API endpoints.
-- `web/index.html` -- A feature tracking and management web interface with drag-and-drop, search, and status visualization.
+- `web/index.html` -- An HTML file defining styles and structure for a feature management interface with pins, cards, and file viewing.
 - `web/lost-work.js` -- Generates UI tags and buttons for tasks whose work was lost during sync.
 - `web/milestone-filter.js` -- Filters a checklist by milestone number, held status, or no milestone.
 - `web/prior-art-view.js` -- Renders the prior art panel and proposals list for feature adoption decisions.

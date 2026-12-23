@@ -494,6 +494,39 @@ def filed_repo(slug: str, meta: dict, root: Path | None = None) -> str:
     return meta.get("repo") or parse_pipeline_stamp(stamp) or stamp or grill.target_repo(slug, root)["name"]
 
 
+def open_foreign_prereqs(slug: str, by_id: dict, it: dict, piece: dict | None = None, root: Path | None = None) -> list[dict]:
+    """The dependencies of a unit that live in ANOTHER repo and are not merged yet: [{item, repo, state}]. A same-repo dependency, a dependency whose repo is
+    unknown, a ticked one and one that carries merged: never appear. Read-only; never raises (a lookup that fails holds nothing, as before)."""
+    out: list[dict] = []
+    try:
+        own = (unit_repo(slug, it, piece, root) or "").strip().lower()
+        if not own:
+            return out
+        for d in [d for d in re.split(r"[,\s]+", it["meta"].get("deps", "")) if d]:
+            dep = by_id.get(d)
+            if dep is None or dep["ticked"] or dep["meta"].get("merged"):
+                continue
+            ps = checklist.pieces(dep)
+            if ps:
+                units = [(p, unit_repo(slug, dep, p, root)) for p in ps if not p["ticked"] and not p["meta"].get("merged")]
+            else:
+                units = [(dep, unit_repo(slug, dep, None, root))]
+            for u, repo in units:
+                repo = (repo or "").strip().lower()
+                if not repo or repo == own:
+                    continue
+                state = "filed, not merged" if u["meta"].get("task") else "not filed"
+                out.append({"item": d if u is dep else f"{d}/{u['id']}", "repo": repo, "state": state})
+    except Exception:
+        return []
+    return out
+
+
+def waits_line(holds: list[dict]) -> str:
+    """One short wrapping line for an item's row: what it waits for (item, repo, state)."""
+    return "; ".join(f"waits for {h['item']} in {h['repo']}: {h['state']}" for h in holds)
+
+
 _FILE_LOCKS: dict = {}
 _FILE_LOCKS_GUARD = threading.Lock()
 
@@ -588,6 +621,8 @@ def _file_item_locked(slug: str, item_id: str, accept_lint: bool = False, root: 
     from .foreign_deps import filter_foreign_deps
     _kept, _dep_warnings = filter_foreign_deps([(t, dep_repos.get(t)) for t in dep_tasks], item_repo or feature_repo, item_id)
     warnings.extend(_dep_warnings)
+    for _h in open_foreign_prereqs(slug, by_id, it, None, root):
+        warnings.append(f"the prerequisite {_h['item']} in {_h['repo']} is not merged and the task will not wait for it")
     warnings.extend(size_warnings(slug, [{"title": it["title"], "body": "\n".join(it["body"])}], root)[0])
     task = _queue_task(project, f"{item_id} {it['title']}", record_text(slug, item_id, root), f"feature-forge:{slug}/{item_id}", _kept, feature_slug=slug)
     premium = it["meta"].get("premium") == "true"

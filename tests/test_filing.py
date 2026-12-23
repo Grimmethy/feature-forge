@@ -212,6 +212,17 @@ class FileItemTests(Base):
         cmd = self.calls[1][0]
         self.assertEqual(cmd[cmd.index("--depends-on") + 1], "adhoc-task-1")
 
+    def test_filing_by_hand_warns_about_an_unmerged_prerequisite_in_another_repo_and_files(self):
+        store.write_file(self.slug, "checklist.md", "# Checklist: Thing\n\n- [ ] FF-1 One <!-- task: t-x filed: 2026-12-01T00:00:00Z -->\n  Repo: beta\n- [ ] FF-2 Two <!-- deps: FF-1 -->\n", self.root)
+        r = self.file("FF-2")
+        self.assertTrue(any("FF-1" in w and "beta" in w and "not merged" in w and "will not wait" in w for w in r["warnings"]), r["warnings"])
+        self.assertTrue(self.items()["FF-2"]["meta"]["task"])
+
+    def test_a_same_repo_prerequisite_gives_no_such_warning(self):
+        store.write_file(self.slug, "checklist.md", "# Checklist: Thing\n\n- [ ] FF-1 One <!-- task: t-x filed: 2026-12-01T00:00:00Z -->\n- [ ] FF-2 Two <!-- deps: FF-1 -->\n", self.root)
+        r = self.file("FF-2")
+        self.assertFalse(any("not merged" in w for w in r["warnings"]), r["warnings"])
+
     def test_polling_language_needs_an_explicit_accept(self):
         with self.assertRaisesRegex(filing.FilingError, "polling language"):
             self.file("FF-4")
