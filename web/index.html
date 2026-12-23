@@ -319,7 +319,7 @@ async function openFeature(slug,path){
 showDetail();
 refreshCrit(slug);
   cur=slug;renderList();clearMain();showButtons(true);$('tree').style.display='block';refreshRepo().catch(()=>{});
-  const tree=await api(`/api/features/${slug}/tree`);
+  let tree;try{tree=await api(`/api/features/${slug}/tree`)}catch(e){if(cur===slug)$('view').innerHTML=`<p class="warn">This feature could not be opened: ${esc(e&&e.message||String(e))}. Press Refresh to try again.</p>`;throw e}
   $('tree').innerHTML=tree.map(t=>`<div class="f" data-p="${esc(t.path)}"><span>${esc(t.path)}</span><small>${t.words}</small></div>`).join('')
     // the panel (and its "Search now") must be reachable before any search has written prior-art.md
     +(tree.some(t=>t.path==='prior-art.md')?'':'<div class="f" data-p="prior-art.md"><span>prior-art.md</span><small>not searched</small></div>');
