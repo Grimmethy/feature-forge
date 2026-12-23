@@ -24,9 +24,9 @@ Back to the [[doc/index/feature-forge|repo map]].
 
 ## manager
 
-- `server/core/manager.py` -- It is a Python module defining a feature task watcher with eight outcomes, mode resolution, and a closed action list.
+- `server/core/manager.py` -- A Python module defining a feature manager that watches tasks and decides outcomes like tick, bump, refile, flag, link, track-fix, ask-owner, and file-next.
 - `server/core/manager_friction.py` -- Generates, drafts, validates and deduplicates friction task records for the feature manager.
-- `server/core/manager_ledger.py` -- Append-only JSONL ledger tracking feature state, friction, hits, gates, and decisions.
+- `server/core/manager_ledger.py` -- It defines a Python module for appending and reading JSONL feature ledger rows with validation and atomic writes.
 
 ## piece
 
