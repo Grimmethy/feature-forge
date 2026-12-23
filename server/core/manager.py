@@ -167,6 +167,20 @@ def _ledger(root: Path | None) -> Path:
     return _root(root) / ".manager-ledger.jsonl"
 
 
+def _fingerprints(root: Path | None) -> set[str]:
+    """The fp of every flag and bump row on record, read once per drain. A ledger file that does not exist yet is an empty set; an unreadable one raises."""
+    p = _ledger(root)
+    return manager_ledger.load_fingerprints(p) if p.exists() else set()
+
+
+ROUND_STAGES = ("draft-attempt", "requeued", "blocked", "needs-clarification")
+
+
+def _rounds(record: dict | None) -> int:
+    """How often the task record was sent back or stopped: its history entries in ROUND_STAGES (0 without a record)."""
+    return sum(1 for h in ((record or {}).get("history") or []) if isinstance(h, dict) and h.get("stage") in ROUND_STAGES)
+
+
 def _recent(root: Path | None, now: datetime) -> set:
     seen = set()
     try:
@@ -381,7 +395,7 @@ def _modes_map(env: dict | os._Environ | None = None) -> dict[str, str]:
     return {outcome: effective_mode(outcome, env) for outcome in OUTCOMES}
 
 
-def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | None = None, decider=None, _mtime_cache: dict[str, float] | None = None) -> dict:
+def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | None = None, decider=None, _mtime_cache: dict[str, float] | None = None, fps: set[str] | None = None) -> dict:
     """One decision for one item. Returns {'result': 'idle'|'off'|'handled', ...}.
 
     The global mode (FEATUREFORGE_MANAGER_MODE) gates the whole manager: if it is
@@ -400,6 +414,8 @@ def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | 
         return {"result": "off", "modes": _modes_map(env)}
     decider = decider or decide
     seen = _recent(root, now)
+    if fps is None:
+        fps = _fingerprints(root)
     index = {}
 
     def replaced():                      # built at most once per tick, and only when an archived item needs it
@@ -409,32 +425,6 @@ def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | 
 
     deadline = deadline_minutes(root)
     cands = candidates(root, _mtime_cache=_mtime_cache)
-    for c in cands:
-        age = (now - c["filed"]).total_seconds() / 60 if c["filed"] else None
-        archived = c["label"] == "archived"
-        facts = gather_facts(c["slug"], c["item"], c["task"], c["label"], root, replaced() if archived else None)
-        facts["carried"] = checklist.is_carried(c["meta"], now.timestamp())
-        d = decider(c["label"], c["record"], age, c["meta"], deadline, facts)
-        if d["outcome"] == "ok" or (c["slug"], c["item"], c["task"], d["outcome"]) in seen:
-            continue
-        eff = effective_mode(d["outcome"], env)
-        if eff == "off":
-            continue
-        row = {"slug": c["slug"], "item": c["item"], "task": c["task"], "outcome": d["outcome"], "reason": d["reason"], "mode": eff}
-        if d["outcome"] in ("flag", "bump"):                                  # the fingerprint of the decision; step 2 reads these to skip repeats
-            row["fp"] = manager_ledger.fingerprint(d["outcome"], c["slug"], dict(facts, item=c["item"], task=c["task"], label=c["label"]))
-        _append(root, dict(row, kind="intent", at=now.isoformat()))                 # write-ahead: the decision is on record before it is acted on
-        if d["outcome"] not in OUTCOMES:
-            done = "error: unknown outcome, held (nothing done)"                  # the list is closed; on record, and not retried for DEDUP_HOURS
-        elif eff == "dry-run":
-            done = "dry-run: nothing done"
-        else:
-            try:
-                done = _act(d["outcome"], c["slug"], c["item"], d["reason"], root, now, d, replaced() if archived else None)
-            except (store.StoreError, filing.FilingError, checklist.ChecklistError, manager_ledger.LedgerError, KeyError) as e:
-                done = f"error: {e}"                                              # on record, and not retried for DEDUP_HOURS
-        _append(root, dict(row, kind="result", at=now.isoformat(), done=done))
-        return dict(row, result="handled", done=done, modes=_modes_map(env))
     fd = file_next.decide(cands, root, seen=seen)                                        # nothing to judge: keep a managed feature fed (file-next)
     if fd is not None:
         eff = effective_mode(fd["outcome"], env)
@@ -450,6 +440,36 @@ def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | 
                     done = f"error: {e}"
             _append(root, dict(row, kind="result", at=now.isoformat(), done=done))
             return dict(row, result="handled", done=done, modes=_modes_map(env))
+    for c in cands:
+        age = (now - c["filed"]).total_seconds() / 60 if c["filed"] else None
+        archived = c["label"] == "archived"
+        facts = gather_facts(c["slug"], c["item"], c["task"], c["label"], root, replaced() if archived else None)
+        facts["carried"] = checklist.is_carried(c["meta"], now.timestamp())
+        d = decider(c["label"], c["record"], age, c["meta"], deadline, facts)
+        if d["outcome"] == "ok" or (c["slug"], c["item"], c["task"], d["outcome"]) in seen:
+            continue
+        eff = effective_mode(d["outcome"], env)
+        if eff == "off":
+            continue
+        row = {"slug": c["slug"], "item": c["item"], "task": c["task"], "outcome": d["outcome"], "reason": d["reason"], "mode": eff}
+        if d["outcome"] in ("flag", "bump"):                                  # a decision already on record (same fingerprint) is skipped and costs no tick
+            fp = manager_ledger.fingerprint(d["outcome"], c["slug"], dict(facts, item=c["item"], task=c["task"], label=c["label"], rounds=_rounds(c["record"])))
+            if fp in fps:
+                continue
+            row["fp"] = fp
+            fps.add(fp)
+        _append(root, dict(row, kind="intent", at=now.isoformat()))                 # write-ahead: the decision is on record before it is acted on
+        if d["outcome"] not in OUTCOMES:
+            done = "error: unknown outcome, held (nothing done)"                  # the list is closed; on record, and not retried for DEDUP_HOURS
+        elif eff == "dry-run":
+            done = "dry-run: nothing done"
+        else:
+            try:
+                done = _act(d["outcome"], c["slug"], c["item"], d["reason"], root, now, d, replaced() if archived else None)
+            except (store.StoreError, filing.FilingError, checklist.ChecklistError, manager_ledger.LedgerError, KeyError) as e:
+                done = f"error: {e}"                                              # on record, and not retried for DEDUP_HOURS
+        _append(root, dict(row, kind="result", at=now.isoformat(), done=done))
+        return dict(row, result="handled", done=done, modes=_modes_map(env))
     if fd is None and effective_mode("file-next", env) != "off":
         why = file_next.order_problem(root, env)                                     # an order file that cannot be read feeds nothing: say so, once per dedup window
         if why and ("", "order.json", "", "file-next") not in seen:
@@ -475,6 +495,7 @@ def drain(root: Path | None = None, max_ticks: int = DRAIN_MAX, now: datetime | 
     stopped = "max"
     ticks = 0
     _mtime_cache: dict[str, float] = {}
+    fps = _fingerprints(root)
     watched = watch_paths(root)
     # Initialize cache with current mtimes
     for p in watched:
@@ -484,7 +505,7 @@ def drain(root: Path | None = None, max_ticks: int = DRAIN_MAX, now: datetime | 
             pass
     for _ in range(limit):
         ticks += 1
-        r = tick(root, now, run_mode, _mtime_cache=_mtime_cache)
+        r = tick(root, now, run_mode, _mtime_cache=_mtime_cache, fps=fps)
         if r.get("result") != "handled":
             stopped = "off" if r.get("result") == "off" else "idle"
             break
