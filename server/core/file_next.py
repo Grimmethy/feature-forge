@@ -126,6 +126,8 @@ def next_unit(slug: str, root: Path | None = None) -> dict | None:
             filing._item_dep_tasks(by_id, it["id"], it)   # raises while a dependency is not filed yet
         except filing.FilingError:
             continue
+        if filing.open_foreign_prereqs(slug, by_id, it, unfiled[0] if ps else None, root):
+            continue                                      # a prerequisite in another repo is not merged: the task would not wait for it, so hold the item
         ready.append((_milestone_rank(it), pos, it, unit))
     ready.sort(key=lambda r: (r[0], r[1]))                # earliest open milestone first inside this feature; file order breaks ties
     for _rank, _pos, it, unit in ready:

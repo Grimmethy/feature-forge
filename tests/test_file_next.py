@@ -214,6 +214,31 @@ class BuiltByCarryTests(FeedBase):
         self.assertIsNone(file_next.decide([], self.root, env={"FEATUREFORGE_MANAGED_FEATURES": str(self.managed)}))
 
 
+class ForeignPrereqTests(FeedBase):
+    def two_repos(self, merged="", dep_repo="beta"):
+        m = f" merged: abc1234" if merged else ""
+        self.checklist(f"- [ ] FF-1 One <!-- task: t-a filed: {FILED}{m} -->\n  Repo: {dep_repo}\n- [ ] FF-2 Two <!-- deps: FF-1 -->\n- [ ] FF-3 Three <!-- -->\n")
+
+    def test_an_item_with_an_open_prerequisite_in_another_repo_is_skipped_and_a_later_free_item_is_picked(self):
+        self.two_repos()
+        self.assertEqual(file_next.next_unit(self.slug, self.root)["key"], "FF-3")
+
+    def test_the_item_is_picked_once_the_prerequisite_carries_merged(self):
+        self.two_repos(merged="x")
+        self.assertEqual(file_next.next_unit(self.slug, self.root)["key"], "FF-2")
+
+    def test_a_same_repo_dependency_does_not_hold_the_item(self):
+        self.two_repos(dep_repo="alpha")
+        self.assertEqual(file_next.next_unit(self.slug, self.root)["key"], "FF-2")
+
+    def test_the_row_says_what_it_waits_for(self):
+        self.two_repos()
+        entries = checklist.parse(store.read_file(self.slug, "checklist.md", self.root))
+        by_id = {i["id"]: i for i in checklist.items(entries)}
+        holds = filing.open_foreign_prereqs(self.slug, by_id, by_id["FF-2"], None, self.root)
+        self.assertEqual(filing.waits_line(holds), "waits for FF-1 in beta: filed, not merged")
+
+
 class DecideTests(FeedBase):
     def cand(self, label, slug=None):
         return {"slug": slug or self.slug, "item": "FF-1", "task": "t", "label": label}
