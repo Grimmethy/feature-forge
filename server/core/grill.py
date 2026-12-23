@@ -156,6 +156,44 @@ def repo_index(root: Path | None = None) -> list[dict]:
     return out
 
 
+def master_repo_candidates(root: Path | None = None) -> list[dict]:
+    """Repos that can be a Research entry's master repo: folders directly under the repos root with a repos.yaml file at their root,
+    scratch copies (SKIP_REPO) left out, sorted by name. [{name, path}]. Read on request only; [] when the root is missing or unreadable."""
+    base = Path(root) if root is not None else repos_root()
+    try:
+        dirs = [p for p in base.iterdir() if p.is_dir() and not p.name.startswith(".") and not SKIP_REPO.search(p.name)]
+    except OSError:
+        return []
+    out = []
+    for d in sorted(dirs, key=lambda p: p.name):
+        try:
+            if (d / "repos.yaml").is_file():
+                out.append({"name": d.name, "path": str(d)})
+        except OSError:
+            continue
+    return out
+
+
+def master_repo_section(slug: str, root: Path | None = None, repos: Path | None = None) -> str:
+    """For a Research entry: the master repo named in request.md, or the required dropdown question listing the candidates with paths."""
+    try:
+        text = store.read_file(slug, "request.md", root)
+    except store.StoreError:
+        return ""
+    if not re.search(r"^kind:\s*research\s*$", text, re.M | re.I):
+        return ""
+    m = re.search(r"^master_repo:\s*(\S+)\s*$", text, re.M | re.I)
+    if m:
+        return f"The master repo of this Research entry is `{m.group(1)}` (it has repos.yaml)."
+    base = Path(repos) if repos is not None else repos_root()
+    cands = master_repo_candidates(base)
+    if not cands:
+        return f"REQUIRED: master_repo. No repo under {base} has a repos.yaml; add one, then reopen the Grill."
+    options = "\n".join(f"- `{c['name']}` \u2014 {c['path']}" for c in cands)
+    return ("REQUIRED question (a dropdown, pick exactly one): which master repo (the one with repos.yaml) does this research serve?\n"
+            + options)
+
+
 def target_repo(slug: str, root: Path | None = None, repos: Path | None = None) -> dict:
     """The repo named by a 'repo: <name>' line in request.md: {name, path, exists}; name is '' when none is chosen yet."""
     text = store.read_file(slug, "request.md", root)
@@ -253,6 +291,7 @@ def build_seed(slug: str, root: Path | None = None, repos: Path | None = None, p
     principles_text, principles_stats = principles_section(loaded)
     add("principles", principles_text)      # first, so it is always inside CONTEXT_CAP
     if node == "feature":
+        add("master repo (Research entry)", master_repo_section(slug, root, repos))
         add("reuse before building (P-14)", reuse_section(slug, root, repos))
 
     # Read prior-art.md and add adopt-or-build questions (before other seed content)

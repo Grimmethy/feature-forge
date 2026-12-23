@@ -225,12 +225,44 @@ def duplicates_section(checked) -> str:
     return f"## Checked for duplicates\n\nChecked for duplicates: {listed}, created new because: {reason}"
 
 
-def create_feature(title: str, request_text: str, root: Path | None = None, tags=None, checked_for_duplicates=None, kind: str = "feature") -> str:
+def validate_master_repo(value, repos: Path | None = None) -> str:
+    """Check the master repo named by a Research entry and return its canonical name. The master repo is a folder directly under
+    the repos root (grill.repos_root(), or `repos` when given) with a repos.yaml file at its root. The NAME is stored, never the
+    absolute path, so the entry still works on a machine with a different repos root. Raises ValueError saying which check failed."""
+    name = value.strip() if isinstance(value, str) else ""
+    if not name:
+        raise ValueError("master_repo is required for research entries")
+    if "/" in name or "\\" in name or name.startswith("."):
+        raise ValueError("master_repo must be a repo under the repos root")
+    if repos is None:
+        from .grill import repos_root  # lazy: grill imports store
+        repos = repos_root()
+    base = Path(repos)
+    path = base / name
+    try:
+        resolved_base = base.resolve()
+        if path.resolve().parent != resolved_base:
+            raise ValueError("master_repo must be a repo under the repos root")
+    except OSError as e:
+        raise ValueError(f"master_repo '{name}' not found ({e})") from e
+    if not path.is_dir():
+        raise ValueError(f"master_repo '{name}' not found under {base}")
+    if not (path / "repos.yaml").is_file():
+        raise ValueError(f"master_repo '{name}' has no repos.yaml")
+    return name
+
+
+def create_feature(title: str, request_text: str, root: Path | None = None, tags=None, checked_for_duplicates=None, kind: str = "feature",
+                   master_repo: str | None = None, repos: Path | None = None) -> str:
     title = (title or "").strip()
     if not title:
         raise StoreError("title is required")
     if kind not in KINDS:
         raise ValueError(f"unknown kind: {kind!r}")
+    # A Research entry must name its master repo (the one with repos.yaml); checked before anything is created.
+    master_line = ""
+    if kind == "research":
+        master_line = f"master_repo: {validate_master_repo(master_repo, repos)}\n"
     dup_section = duplicates_section(checked_for_duplicates)  # validated before anything is created
     base = _root(root)
     slug = slugify(title)
@@ -274,7 +306,7 @@ def create_feature(title: str, request_text: str, root: Path | None = None, tags
             if clean:
                 tags_line = "tags: " + ", ".join(clean) + "\n"
         kind_line = f"kind: {kind}\n"
-        d.joinpath("request.md").write_text(f"# {title}\n{kind_line}{tags_line}\n{body}\n", encoding="utf-8")
+        d.joinpath("request.md").write_text(f"# {title}\n{kind_line}{master_line}{tags_line}\n{body}\n", encoding="utf-8")
         d.joinpath("interview.md").write_text(f"# Interview: {title}\n\n_Not started._\n", encoding="utf-8")
         d.joinpath("checklist.md").write_text(f"# Checklist: {title}\n\n", encoding="utf-8")
     except BaseException:

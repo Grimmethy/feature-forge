@@ -11,12 +11,18 @@ from server.core import store
 
 
 def test_research_kind_is_written(tmp_path):
-    """A research entry is created and its request.md carries kind: research and the Research: heading."""
+    """A research entry is created and its request.md carries kind: research and the Research: heading.
+    A research entry must name a master repo with repos.yaml (FF-1/1b), so a temp one is made outside the features root."""
+    repos = tmp_path.parent / (tmp_path.name + "-repos")
+    (repos / "hub").mkdir(parents=True)
+    (repos / "hub" / "repos.yaml").write_text("repos: []\n", encoding="utf-8")
     slug = store.create_feature(
         "Research: Monocle Phone",
         "We are looking for a replacement phone.",
         root=tmp_path,
         kind="research",
+        master_repo="hub",
+        repos=repos,
     )
     assert slug == "research-monocle-phone"
     req = tmp_path / slug / "request.md"

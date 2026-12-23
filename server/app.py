@@ -189,7 +189,8 @@ def create_app(root: Path | None = None) -> Flask:
             return jsonify({"error": "tags must be a list"}), 400
         try:
             slug = store.create_feature(body.get("title", ""), body.get("request", body.get("request_text", "")), froot(),
-                                       tags=tags, checked_for_duplicates=body.get("checked_for_duplicates"))
+                                       tags=tags, checked_for_duplicates=body.get("checked_for_duplicates"),
+                                       kind=body.get("kind") or "feature", master_repo=body.get("master_repo"))
         except ValueError as e:
             return jsonify({"error": str(e)}), 400
         return jsonify({"slug": slug}), 201
@@ -690,6 +691,13 @@ def create_app(root: Path | None = None) -> Flask:
     def repos():
         registered = repo_create._registered_names()
         return jsonify([{**r, "registered": r.get("name") in registered} for r in grill.repo_index()])
+
+    @app.get("/api/research/master-repos")
+    def research_master_repos():
+        """The dropdown for a Research entry's master repo: repos with repos.yaml at their root, each with its path. The root is
+        returned too, so an empty list can say where it looked."""
+        root = grill.repos_root()
+        return jsonify({"repos": grill.master_repo_candidates(root), "root": str(root)})
 
     @app.get("/api/repos/unregistered")
     def repos_unregistered():
