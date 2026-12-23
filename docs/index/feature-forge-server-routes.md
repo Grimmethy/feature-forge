@@ -5,5 +5,6 @@ Back to the [[doc/index/feature-forge|repo map]].
 
 ## files
 
-- `server/routes/rank_changes.py` -- Serves API endpoints to list and undo feature rank changes.
+- `server/routes/__init__.py` -- an empty file
+- `server/routes/rank_changes.py` -- Flask route handlers for GET /api/rank-changes and POST /api/rank-changes/undo endpoints.
 <!-- wiki-index:end -->

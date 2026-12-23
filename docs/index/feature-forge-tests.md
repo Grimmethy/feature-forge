@@ -12,7 +12,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/browser_grill_panel.mjs` -- Real-browser test of the repo chooser and grill panel against a fake chat plugin.
 - `tests/browser_grill_reopen.mjs` -- End-to-end test verifying the Grill panel session reopen behavior at 375px viewport width.
 - `tests/browser_milestone_filter.mjs` -- Playwright test verifying the milestone filter UI on mobile and desktop viewports.
-- `tests/browser_phone_layout.mjs` -- Playwright test verifying phone and desktop layout behavior with mocked server data.
+- `tests/browser_phone_layout.mjs` -- A Playwright script testing phone and desktop layouts with faked server data.
 - `tests/browser_pieces_panel.mjs` -- Real-browser test verifying the sub-pieces panel rendering under checklist rows.
 - `tests/browser_proposals_panel.mjs` -- Real-browser test of the Proposals panel's ranking, dismissal, and outward request flows.
 - `tests/browser_proposals_server.py` -- A throwaway server for testing the browser proposals panel.
@@ -34,6 +34,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 
 ## test
 
+- `tests/test_adopt_decide.py` -- Tests record_decision appending a system case and held keys removing open_questions.
 - `tests/test_adopt_task.py` -- Tests the adopt endpoint that links an unfiled checklist item to an existing task.
 - `tests/test_app.py` -- Tests the Flask app routes using a temporary features folder and a mocked URL opener.
 - `tests/test_checklist.py` -- Tests for the checklist module's parsing, rendering, and operations.
@@ -97,7 +98,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/test_progress_compute_return_shape.py` -- Tests the return shape and values of the computeProgress function.
 - `tests/test_progress_merge_first.py` -- Tests for progress computation with merge-first logic and state precedence rules.
 - `tests/test_proposals.py` -- Unit tests for proposal dismissal logic and checklist module integration.
-- `tests/test_rank_changes.py` -- Tests for server/core/rank_changes.py functions today_moves and undo_move.
+- `tests/test_rank_changes.py` -- Pytest tests for rank changes routes using a temp features folder and mocked rank push.
 - `tests/test_rank_push.py` -- Tests for pushing owner feature order to Agent Manager without network.
 - `tests/test_rank_push_on_create.py` -- Tests that create_feature pushes the order to Agent Manager and that a failed push never fails the create.
 - `tests/test_refile.py` -- The file contains Python unittests for the refile_lost function with a checklist fixture and a fake queue.
@@ -105,6 +106,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/test_repo_create_routes.py` -- Tests for Flask repo creation routes with mocked dependencies.
 - `tests/test_repo_line_routing.py` -- It contains Python unittests for piece_repo.named_repo and filing.file_item routing by a Repo line.
 - `tests/test_repo_picker_skip.py` -- Tests that the repo picker lists agent-manager-pipeline-ops but skips scratch folders.
+- `tests/test_research_kind.py` -- Tests verify create_feature accepts kind research, defaults to feature, and rejects unknown kinds before folder creation.
 - `tests/test_resolve_scan_session.py` -- Tests the scan session optimization that caches queue folder listings across multiple task resolution lookups.
 - `tests/test_resolve_task.py` -- Tests for task ID resolution with exact, prefix, and title matching.
 - `tests/test_reuse.py` -- Tests the reuse module for recommending existing entries over new ones.
