@@ -26,7 +26,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 # Paths
 # ---------------------------------------------------------------------------
 
-_REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+# server/core/decisions.py -> server/core -> server -> repo (same root as store.DEFAULT_ROOT and grill.PROTOCOL_PATH).
+_REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 _DECISIONS_DIR = os.path.join(_REPO_ROOT, "decisions")
 _VALID_MODES = ("shadow", "live")
 _VALID_CLASSES = ("normal", "hard-stop")
