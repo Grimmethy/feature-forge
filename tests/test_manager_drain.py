@@ -3,11 +3,14 @@
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
 from pathlib import Path
+from datetime import datetime, timedelta, timezone
 from unittest import TestCase
+from unittest.mock import patch
 
 # Add parent to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -209,6 +212,125 @@ class TestWatchPathsLimited(DrainPerformanceBase):
         checklist_paths = [p for p in paths if p.endswith("checklist.md")]
         self.assertGreaterEqual(len(checklist_paths), 200,
                                f"Should have at least 200 checklists, got {len(checklist_paths)}")
+
+
+class RepeatDecisionTests(TestCase):
+    """The drain writes no repeat of a decision already on record, and files the next item of a managed feature before the flags and bumps.
+
+    Own fixture, built like DrainPerformanceBase (its roots, its projects.json, a request.md per feature), but small: one repo project 'test-repo',
+    60 flagged features whose done task has no merge time (one flag each), one pending task old enough to bump, and the next item FF-2 of a
+    managed feature with nothing filed. The mode is dry-run and filing._post is patched to raise, so nothing is acted on.
+    """
+
+    T0 = datetime(2026, 12, 22, 10, 0, tzinfo=timezone.utc)
+    LATER = T0 + timedelta(hours=48)
+    REPEAT = [f"flagged-{i:02d}" for i in range(60)]
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.root = Path(self.tmp)
+        self.managed_dir = Path(tempfile.mkdtemp())
+        self.managed = self.managed_dir / "managed.txt"
+        pipe = self.root / "pipeline"
+        for state in ("done", "pending", "adhoc"):
+            (pipe / "queue" / state).mkdir(parents=True)
+        (self.root / ".projects").mkdir()
+        (self.root / ".projects" / "projects.json").write_text(json.dumps([{
+            "label": "test-repo", "repoRoot": str(pipe), "pipelineDir": str(pipe), "domainsPath": str(pipe / "domains")}]))
+        env = patch.dict(os.environ, {"FEATUREFORGE_MANAGER_MODE": "dry-run", "FEATUREFORGE_MANAGED_FEATURES": str(self.managed)})
+        env.start()
+        self.addCleanup(env.stop)
+        project = {"label": "test-repo", "repoRoot": str(pipe), "pipelineDir": str(pipe), "domainsPath": str(pipe / "domains")}
+        def known_project(label):
+            if label != "test-repo":
+                raise filing.FilingError(f"no project {label}")
+            return dict(project)
+        proj = patch.object(filing, "project_for", side_effect=known_project)
+        proj.start()
+        self.addCleanup(proj.stop)
+        post = patch.object(filing, "_post", side_effect=AssertionError("tests make no network calls"))
+        post.start()
+        self.addCleanup(post.stop)
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.addCleanup(shutil.rmtree, str(self.managed_dir), True)
+
+    def feature(self, slug, items):
+        d = self.root / slug
+        d.mkdir()
+        (d / "request.md").write_text("repo: test-repo\n")
+        (d / "checklist.md").write_text(f"# Checklist: {slug}\n\n" + "\n".join(items) + "\n")
+
+    def task(self, state, task_id, **fields):
+        rec = {"id": task_id, "title": task_id, "status": state, **fields}
+        (self.root / "pipeline" / "queue" / state / f"{task_id}.json").write_text(json.dumps(rec))
+
+    def manage(self, *slugs):
+        self.managed.write_text("\n".join(slugs) + "\n")
+
+    def build(self):
+        for i in range(60):
+            self.feature(f"flagged-{i:02d}", [f"- [ ] FF-1 Flagged <!-- task: flag-{i:02d} filed: 2026-12-20T08:00:00Z -->"])
+            self.task("done", f"flag-{i:02d}")
+        self.feature("bumped", ["- [ ] FF-1 Waiting <!-- task: bump-1 filed: 2026-12-22T08:00:00Z -->"])
+        self.task("pending", "bump-1")
+        self.feature("next-feature", ["- [ ] FF-2 Next item"])
+
+    def intents(self):
+        p = self.root / ".manager-ledger.jsonl"
+        if not p.exists():
+            return []
+        return [r for r in (json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()) if r.get("kind") == "intent"]
+
+    def first_drain(self):
+        """60 flags and one bump on record; FF-2's feature is not managed yet."""
+        self.build()
+        self.manage(*self.REPEAT, "bumped")
+        manager.drain(self.root, max_ticks=100, now=self.T0)
+        before = self.intents()
+        self.assertEqual(sum(r["outcome"] == "flag" for r in before), 60)
+        self.assertEqual(sum(r["outcome"] == "bump" for r in before), 1)
+        return before
+
+    def test_a_next_item_is_filed_and_no_repeat_is_written(self):
+        before = self.first_drain()
+        self.manage("next-feature", *self.REPEAT, "bumped")
+        for i in range(12):
+            self.feature(f"new-{i:02d}", [f"- [ ] FF-1 New <!-- task: new-task-{i:02d} filed: 2026-12-22T09:00:00Z -->"])
+            self.task("done", f"new-task-{i:02d}")
+        result = manager.drain(self.root, max_ticks=10, now=self.LATER)
+        new = self.intents()[len(before):]
+        self.assertEqual(sum(r["outcome"] == "file-next" and r["item"] == "FF-2" for r in new), 1, "FF-2 must be filed")
+        self.assertEqual([r for r in new if r["outcome"] in ("flag", "bump") and not r["slug"].startswith("new-")], [], "no repeat row")
+        self.assertEqual(sum(r["outcome"] == "flag" for r in new), 9, "the other ticks go to the new flags")
+        self.assertEqual(result["handled"], 10)
+
+    def test_a_bump_differing_only_in_minutes_is_not_written_again(self):
+        before = self.first_drain()
+        self.assertEqual([r["reason"] for r in before if r["outcome"] == "bump"], ["unclaimed for 120 minutes"])
+        self.manage("bumped")
+        manager.drain(self.root, max_ticks=10, now=self.LATER)
+        new = self.intents()[len(before):]
+        self.assertEqual([r for r in new if r["outcome"] == "bump"], [])
+
+    def test_one_more_blocked_entry_in_the_history_gives_a_new_flag(self):
+        before = self.first_drain()
+        self.manage("bumped")
+        path = self.root / "pipeline" / "queue" / "done" / "flag-00.json"
+        rec = json.loads(path.read_text(encoding="utf-8"))
+        rec["history"] = [{"stage": "blocked", "at": "2026-12-22T11:00:00Z"}]
+        path.write_text(json.dumps(rec), encoding="utf-8")
+        manager.drain(self.root, max_ticks=10, now=self.LATER)
+        new = self.intents()[len(before):]
+        self.assertEqual([(r["outcome"], r["task"]) for r in new], [("flag", "flag-00")])
+
+    def test_no_ledger_file_yet_the_drain_runs(self):
+        self.feature("flagged-00", ["- [ ] FF-1 Flagged <!-- task: flag-00 filed: 2026-12-20T08:00:00Z -->"])
+        self.task("done", "flag-00")
+        self.manage()
+        self.assertFalse((self.root / ".manager-ledger.jsonl").exists())
+        result = manager.drain(self.root, max_ticks=5, now=self.T0)
+        self.assertEqual(result["result"], "drained")
+        self.assertEqual([r["outcome"] for r in self.intents()], ["flag"])
 
 
 if __name__ == "__main__":
