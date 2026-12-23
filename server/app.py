@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from server.core import adopt_cases, checklist, checklist_deps, checklist_guard, checkoff, courtesy_star, failure_states, feature_search_runner, filing, goal_tags, grill, grill_rounds, order_sync, pins as pins_mod, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, rank_push, refile, repo_create, search_utils, stall, startup_sync, status, store, views  # noqa: E402
 from server.core.grill_rounds import GrillRoundError
 from server.merge_trigger import MergeSweepTrigger  # noqa: E402
+from server.routes.rank_changes import bp as rank_changes_bp  # noqa: E402
 
 HREF_RE = re.compile(r'href="(?![a-z][a-z0-9+.-]*:|/|#)([^"#]+\.md)"', re.I)
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
@@ -64,6 +65,7 @@ def _sse(gen) -> Response:
 def create_app(root: Path | None = None) -> Flask:
     app = Flask(__name__)
     app.config["FEATURE_ROOT"] = root
+    app.register_blueprint(rank_changes_bp)
 
     def froot() -> Path | None:
         return app.config["FEATURE_ROOT"]

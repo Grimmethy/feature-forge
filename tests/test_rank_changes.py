@@ -1,275 +1,120 @@
-"""Tests for server/core/rank_changes.py: today_moves and undo_move.
+"""Tests for the rank-changes routes (GET /api/rank-changes, POST /api/rank-changes/undo) through create_app().
 
-Uses unittest (matching existing test style in this repo). Each test has its
-own temp directory via tempfile.TemporaryDirectory; no test touches live
-systems or the network.
+Each test has its own temp features folder and moves file; rank_push.push is replaced by a fake, so nothing
+reaches the network.
 """
 import json
-import logging
-import os
-import tempfile
-import unittest
-import unittest.mock
-from datetime import datetime, timedelta, timezone
+import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 
-# Ensure the repo root is on sys.path so ``server.core.rank_changes`` imports.
-import sys
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-from server.core import rank_changes  # noqa: E402
-
-
-def _now_utc() -> datetime:
-    return datetime.now(timezone.utc)
+from server.app import create_app  # noqa: E402
+from server.core import pins, rank_push, store  # noqa: E402
 
 
-def _today_str() -> str:
-    return _now_utc().strftime("%Y-%m-%dT%H:%M:%SZ")
+def _now() -> datetime:
+    return datetime.now().astimezone()
 
 
-def _yesterday_str() -> str:
-    return (_now_utc() - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    root = tmp_path / "features"
+    for title in ("Cherry", "Apple", "Banana"):
+        store.create_feature(title, "x", root)
+    store.write_order(root, ["cherry", "apple", "banana"])
+    moves = tmp_path / "moves.jsonl"
+    monkeypatch.setenv("PIPELINE_OPS_MOVES_PATH", str(moves))
+    pushes = []
+    monkeypatch.setattr(rank_push, "push", lambda r=None, now=None: pushes.append(r) or {"synced": True})
+    client = create_app(root).test_client()
+    return type("Env", (), {"root": root, "moves": moves, "pushes": pushes, "client": client})
 
 
-def _two_days_ago_str() -> str:
-    return (_now_utc() - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+def _write_rows(path, rows):
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
 
 
-def _write_jsonl(path: Path, records: list[dict]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        for rec in records:
-            f.write(json.dumps(rec) + "\n")
+def test_real_shape_row_is_returned(env):
+    at = _now().isoformat()
+    _write_rows(env.moves, [{"slug": "banana", "from": 3, "to": 1, "reason": "owner", "event": "reorder", "at": at}])
+    resp = env.client.get("/api/rank-changes")
+    assert resp.status_code == 200
+    assert resp.get_json() == [{"entry_id": "banana", "old_rank": 3, "new_rank": 1, "old_index": None,
+                                "reason": "owner", "event": "reorder", "at": at}]
 
 
-class TestTodayMoves(unittest.TestCase):
-    """Verify today_moves filters by date and orders newest-first."""
-
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.tmp = Path(tmp.name)
-        self.moves_file = self.tmp / "feature-rank-moves.jsonl"
-
-    def test_returns_empty_list_when_file_missing(self):
-        """Missing file -> [] (no crash, logged warning)."""
-        result = rank_changes.today_moves("/nonexistent/path/to/moves.jsonl")
-        self.assertEqual(result, [])
-
-    def test_returns_empty_list_when_file_unreadable(self):
-        """Unreadable file -> [] (logged warning with filename)."""
-        _write_jsonl(self.moves_file, [{"timestamp": _today_str(), "entry_id": "x"}])
-        os.chmod(self.moves_file, 0o000)
-        # Reading as the current user should fail.
-        result = rank_changes.today_moves(str(self.moves_file))
-        self.assertEqual(result, [])
-        # Restore perms so Cleanup can remove the file.
-        os.chmod(self.moves_file, 0o644)
-
-    def test_filters_to_today_and_orders_newest_first(self):
-        """Only today's entries returned, sorted newest-first by timestamp."""
-        today = _now_utc().date()
-
-        def _at(hour):
-            return datetime(today.year, today.month, today.day, hour, 0, 0, tzinfo=timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-
-        today_morning = _at(1)
-        today_noon = _at(2)
-        today_evening = _at(3)
-        yesterday = _yesterday_str()
-        two_days_ago = _two_days_ago_str()
-        records = [
-            {"timestamp": today_morning, "entry_id": "entry-A"},
-            {"timestamp": today_noon, "entry_id": "entry-B"},
-            {"timestamp": today_evening, "entry_id": "entry-C"},
-            {"timestamp": yesterday, "entry_id": "entry-D"},
-            {"timestamp": yesterday, "entry_id": "entry-E"},
-            {"timestamp": two_days_ago, "entry_id": "entry-F"},
-        ]
-        _write_jsonl(self.moves_file, records)
-
-        result = rank_changes.today_moves(str(self.moves_file))
-        self.assertEqual(len(result), 3)
-        ids = [r["entry_id"] for r in result]
-        self.assertEqual(ids, ["entry-C", "entry-B", "entry-A"])
-        for r in result:
-            self.assertIn("entry_id", r)
-            self.assertIn("timestamp", r)
-
-    def test_skips_malformed_lines(self):
-        """Malformed JSONL lines are silently skipped."""
-        now = _now_utc()
-        ts_good = (now - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        ts_also_good = (now - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        lines = [
-            json.dumps({"timestamp": ts_good, "entry_id": "good"}),
-            "not valid json\n",
-            json.dumps({"timestamp": ts_also_good, "entry_id": "also-good"}),
-            "{missing_brace",
-        ]
-        with open(self.moves_file, "w", encoding="utf-8") as f:
-            f.write("\n".join(lines) + "\n")
-
-        result = rank_changes.today_moves(str(self.moves_file))
-        self.assertEqual(len(result), 2)
-        ids = [r["entry_id"] for r in result]
-        self.assertEqual(ids, ["also-good", "good"])
-
-    def test_empty_file_returns_empty_list(self):
-        """An empty JSONL file yields []."""
-        self.moves_file.write_text("")
-        result = rank_changes.today_moves(str(self.moves_file))
-        self.assertEqual(result, [])
+def test_from_index_is_returned_as_old_index(env):
+    _write_rows(env.moves, [{"slug": "banana", "from": 3, "to": 1, "fromIndex": 2, "at": _now().isoformat()}])
+    assert env.client.get("/api/rank-changes").get_json()[0]["old_index"] == 2
 
 
-class TestUndoMove(unittest.TestCase):
-    """Verify undo_move success and failure paths with stub callables."""
-
-    def test_success_posts_order_and_creates_pin(self):
-        """On success: returns status dict, fetch_fn and create_pin_fn called."""
-        calls: list[tuple] = []
-
-        def fetch_fn(entry_id, old_rank):
-            calls.append(("fetch", entry_id, old_rank))
-            return {"status": "ok"}
-
-        def create_pin_fn(note, entry_id, body, assignee):
-            calls.append(("pin", note, entry_id, body, assignee))
-            return {"status": "ok"}
-
-        result = rank_changes.undo_move(
-            "entry-X", 3,
-            fetch_fn=fetch_fn, create_pin_fn=create_pin_fn
-        )
-        self.assertEqual(result, {
-            "status": "success",
-            "entry_id": "entry-X",
-            "note": "owner undo",
-        })
-        self.assertEqual(calls, [
-            ("fetch", "entry-X", 3),
-            ("pin", "owner undo", "entry-X", "", ""),
-        ])
-
-    def test_failure_on_fetch_returns_error_status(self):
-        """If fetch_fn raises, undo_move returns {status: error, ...}."""
-        def fetch_fn(entry_id, old_rank):
-            raise RuntimeError("order not found")
-
-        def create_pin_fn(note, entry_id, body, assignee):
-            raise AssertionError("create_pin_fn should not be called after fetch failure")
-
-        result = rank_changes.undo_move(
-            "entry-X", 3,
-            fetch_fn=fetch_fn, create_pin_fn=create_pin_fn
-        )
-        self.assertEqual(result["status"], "error")
-        self.assertEqual(result["entry_id"], "entry-X")
-        self.assertIn("order not found", result["error"])
+def test_newest_first_and_only_local_today(env):
+    now = _now()
+    older = now - timedelta(seconds=30)
+    yesterday = now - timedelta(days=1, minutes=5)
+    _write_rows(env.moves, [
+        {"slug": "apple", "from": 1, "to": 2, "at": older.isoformat()},
+        {"slug": "cherry", "from": 2, "to": 1, "at": now.isoformat()},
+        {"slug": "banana", "from": 3, "to": 1, "at": yesterday.isoformat()},
+    ])
+    got = env.client.get("/api/rank-changes").get_json()
+    assert [m["entry_id"] for m in got] == ["cherry", "apple"]
 
 
-class TestUndoMoveDefaultFns(unittest.TestCase):
-    """Verify that undo_move without wired callables returns error status."""
-
-    def test_without_wired_fns_returns_error_status(self):
-        """Default fetch_fn raises RuntimeError, caught and returned as status dict."""
-        result = rank_changes.undo_move("entry-X", 3)
-        self.assertEqual(result["status"], "error")
-        self.assertEqual(result["entry_id"], "entry-X")
-        self.assertIn("fetch_fn not configured", result["error"])
+def test_no_moves_file_answers_empty_list(env):
+    resp = env.client.get("/api/rank-changes")
+    assert resp.status_code == 200
+    assert resp.get_json() == []
 
 
-class TestLoggingOnMissingFile(unittest.TestCase):
-    """Verify that missing-file path logs a warning (not just returns [])."""
-
-    def test_missing_file_logs_warning(self):
-        """Missing file -> warning logged with the path."""
-        with self.assertLogs("server.core.rank_changes", level="WARNING") as cm:
-            rank_changes.today_moves("/nonexistent/path/to/moves.jsonl")
-        self.assertTrue(any("moves file not found" in msg for msg in cm.output))
-
-
-class TestUndoRoute(unittest.TestCase):
-    # POST /api/rank-changes/undo: input is validated before undo_move runs.
-
-    def setUp(self):
-        from flask import Flask
-        from server.routes import rank_changes as route_mod
-        self.app = Flask(__name__)
-        self.app.register_blueprint(route_mod.bp)
-        self.client = self.app.test_client()
-        patcher = unittest.mock.patch(
-            'server.routes.rank_changes.undo_move',
-            return_value={'status': 'success', 'entry_id': 'entry-X', 'note': 'owner undo'},
-        )
-        self.undo_mock = patcher.start()
-        self.addCleanup(patcher.stop)
-
-    def _post(self, payload):
-        return self.client.post('/api/rank-changes/undo', json=payload)
-
-    def test_good_undo_returns_status_entry_id_and_note(self):
-        resp = self._post({'entry_id': 'entry-X', 'old_rank': 3})
-        self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.get_json(), {'status': 'success', 'entry_id': 'entry-X', 'note': 'owner undo'})
-        self.undo_mock.assert_called_once_with('entry-X', 3)
-
-    def test_missing_entry_id_is_refused(self):
-        resp = self._post({'old_rank': 3})
-        self.assertEqual(resp.status_code, 400)
-        self.assertEqual(resp.get_json()['status'], 'error')
-        self.undo_mock.assert_not_called()
-
-    def test_missing_old_rank_is_refused(self):
-        resp = self._post({'entry_id': 'entry-X'})
-        self.assertEqual(resp.status_code, 400)
-        self.assertEqual(resp.get_json()['status'], 'error')
-        self.undo_mock.assert_not_called()
-
-    def test_non_string_entry_id_is_refused(self):
-        resp = self._post({'entry_id': 123, 'old_rank': 2})
-        self.assertEqual(resp.status_code, 400)
-        self.assertEqual(resp.get_json()['status'], 'error')
-        self.undo_mock.assert_not_called()
-
-    def test_non_whole_number_old_rank_is_refused(self):
-        resp = self._post({'entry_id': 'entry-X', 'old_rank': 'abc'})
-        self.assertEqual(resp.status_code, 400)
-        self.assertEqual(resp.get_json()['status'], 'error')
-        self.undo_mock.assert_not_called()
-
-    def test_numeric_string_old_rank_is_accepted_as_int(self):
-        resp = self._post({'entry_id': 'entry-X', 'old_rank': '3'})
-        self.assertEqual(resp.status_code, 200)
-        self.undo_mock.assert_called_once_with('entry-X', 3)
-
-    def test_boolean_old_rank_is_refused(self):
-        for value in (True, False):
-            with self.subTest(value=value):
-                resp = self._post({'entry_id': 'entry-X', 'old_rank': value})
-                self.assertEqual(resp.status_code, 400)
-                self.assertEqual(resp.get_json()['status'], 'error')
-        self.undo_mock.assert_not_called()
-
-    def test_non_object_body_is_refused(self):
-        resp = self._post([])
-        self.assertEqual(resp.status_code, 400)
-        self.assertEqual(resp.get_json()['status'], 'error')
-        self.undo_mock.assert_not_called()
-
-    def test_undo_failure_reaches_caller_as_error(self):
-        failure = {'status': 'error', 'entry_id': 'entry-X', 'error': 'order not found'}
-        self.undo_mock.return_value = failure
-        resp = self._post({'entry_id': 'entry-X', 'old_rank': 3})
-        self.assertEqual(resp.status_code, 500)
-        self.assertEqual(resp.get_json(), failure)
-
-    def test_route_is_registered_on_app(self):
-        rules = [r for r in self.app.url_map.iter_rules() if r.rule == '/api/rank-changes/undo']
-        self.assertEqual(len(rules), 1)
-        self.assertIn('POST', rules[0].methods)
+def test_undo_moves_entry_back_and_pins_it(env):
+    resp = env.client.post("/api/rank-changes/undo", json={"entry_id": "banana", "old_rank": 1})
+    assert resp.status_code == 200
+    assert store.read_order(env.root) == ["banana", "cherry", "apple"]
+    pin = pins.load_pins(env.root)["banana"]
+    assert pin["position"] == 0 and pin["note"] == "owner undo"
+    assert len(env.pushes) == 1
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_undo_uses_old_index_when_sent(env):
+    resp = env.client.post("/api/rank-changes/undo", json={"entry_id": "banana", "old_rank": 1, "old_index": 1})
+    assert resp.status_code == 200
+    assert store.read_order(env.root) == ["cherry", "banana", "apple"]
+    assert pins.load_pins(env.root)["banana"]["position"] == 1
+
+
+def test_refused_pin_answers_409_and_leaves_order(env):
+    pins.add_pin(env.root, "cherry", position=0)
+    before = store.read_order(env.root)
+    resp = env.client.post("/api/rank-changes/undo", json={"entry_id": "banana", "old_rank": 1})
+    assert resp.status_code == 409
+    assert "already held by cherry" in resp.get_json()["error"]
+    assert store.read_order(env.root) == before
+    assert env.pushes == []
+
+
+def test_unknown_slug_answers_400_and_writes_nothing(env):
+    before = store.read_order(env.root)
+    resp = env.client.post("/api/rank-changes/undo", json={"entry_id": "nope", "old_rank": 1})
+    assert resp.status_code == 400
+    assert store.read_order(env.root) == before
+    assert pins.load_pins(env.root) == {}
+    assert env.pushes == []
+
+
+@pytest.mark.parametrize("body", [
+    [],
+    {"old_rank": 3},
+    {"entry_id": "banana"},
+    {"entry_id": 123, "old_rank": 2},
+    {"entry_id": "banana", "old_rank": "abc"},
+    {"entry_id": "banana", "old_rank": True},
+])
+def test_bad_bodies_are_refused(env, body):
+    resp = env.client.post("/api/rank-changes/undo", json=body)
+    assert resp.status_code == 400
+    assert resp.get_json()["status"] == "error"
+    assert env.pushes == []
