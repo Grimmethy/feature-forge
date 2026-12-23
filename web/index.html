@@ -4,6 +4,7 @@
 <style>
 :root{--bg:#14151a;--panel:#1c1e25;--line:#2c2f3a;--text:#e6e6ea;--muted:#9a9aa6;--accent:#d9a441;--ok:#5fb37a}
 @media (prefers-color-scheme:light){:root{--bg:#f6f4ef;--panel:#fff;--line:#d9d5ca;--text:#1d1d22;--muted:#6c6c78;--accent:#9a6a00;--ok:#2e7d4f}}
+.pinBtn{min-width:40px;min-height:40px;padding:0 8px;margin-left:6px;font-size:16px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}\n.pinBtn.on{border-color:var(--accent);color:var(--accent);background:rgba(217,164,65,.12)}\n#pinsStatus{padding:6px 12px;font-size:12px;color:var(--accent);border-bottom:1px solid var(--line)}\n#pinsStatus.unreadable{color:#e5534b}
 #similar a{color:var(--text);text-decoration:underline}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif;display:flex;height:100vh}
 #side{width:340px;min-width:260px;border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column}
@@ -116,9 +117,9 @@ body.detail #main{transform:none;visibility:visible}
 }
 </style></head><body>
 <div id="side">
-  <header><button id="bMenu" aria-label="Menu" aria-expanded="false">&#9776;</button><b>Feature Forge</b><button id="bNew" class="primary" title="Describe a new feature">+ New</button><button id="bSort" title="Put features in priority order: drag a feature above the line to rank it" aria-pressed="false">Sort</button><button id="bRefresh" title="Reload the library">Refresh</button></header>
-  <div id="wqNote" class="warn" role="status" hidden>Work queue module not loaded — using legacy list.</div>
+  <header><button id="bMenu" aria-label="Menu" aria-expanded="false">&#9776;</button><b>Feature Forge</b><button id="bNew" class="primary" title="Describe a new feature">+ New</button><button id="bSort" title="Put features in priority order: drag a feature above the line to rank it" aria-pressed="false">Sort</button><button id="bRefresh" title="Reload the library">Refresh</button><div id="wqNote" class="warn" role="status" style="flex:1 1 100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" hidden>Work queue module not loaded — using legacy list.</div></header>
   <div id="rankSync" role="status" style="display:none"></div>
+<div id="pinsStatus" role="status" style="display:none"></div>
   <div id="viewsRow" style="display:flex;gap:6px;padding:6px 12px 0"><button id="bBoard" title="Every item of every feature in three columns">Board</button><button id="bRepos" title="Features grouped by the repo they are built in">By repo</button><button id="bProposals" title="Scouted proposals ranked by value">Proposals</button><button id="bSweep" title="Check off items that are done but were never ticked. Shows a dry run first; nothing changes until you press the tick button.">Check off</button></div>
   <input id="q" placeholder="Filter features (Enter searches contents)">
   <div id="filters"></div>
@@ -151,6 +152,7 @@ body.detail #main{transform:none;visibility:visible}
 <script src="prior-art-view.js"></script>
 <script src="critical-client.js"></script>
 <!-- The vendored work-queue list module (web/vendor/README.md). index.js throws when a part did not load; window.WorkQueue then stays unset. -->
+<script>window.__wqErrors=[];window.addEventListener('error',function(e){if(e&&e.filename&&e.filename.indexOf('vendor/work-queue')>=0)window.__wqErrors.push(e.message||String(e.error))})</script>
 <script src="vendor/work-queue/row-model.js"></script>
 <script src="vendor/work-queue/list-renderer.js"></script>
 <script src="vendor/work-queue/list-paging.js"></script>
@@ -169,14 +171,15 @@ const post=(url,body,method)=>api(url,{method:method||'POST',headers:{'Content-T
 // Without the work-queue module the page runs on its own list code below, and says so in the sidebar.
 // KEEP until work-queue module is stable
 const workQueue=window.WorkQueue||null;
-if(!workQueue){console.error('work-queue module not loaded (web/vendor/work-queue): using the legacy list');$('wqNote').hidden=false}
+if(!workQueue){console.error('work-queue module not loaded (web/vendor/work-queue): using the legacy list'+((window.__wqErrors||[]).length?' - '+window.__wqErrors.join('; '):''));$('wqNote').hidden=false}
 function renderFilters(){
   const counts=featureCounts(features,STATUSES);
   const pills=['All',...STATUSES].concat(counts.Other>0?['Other']:[]).concat(stallView.filterNames());Object.assign(counts,stallView.counts(features));
   $('filters').innerHTML=pills.map(s=>`<button data-f="${s}" class="${s===filter?'on':''}">${s} ${counts[s]}</button>`).join('');
 }
 function cardHtml(f,rank,drag){const pct=f.total?Math.round(100*f.ticked/f.total):0;
-  return `<div class="card ${f.slug===cur?'on':''}" data-s="${esc(f.slug)}"${drag?` draggable="true" data-drag="${rank?'placed':'unplaced'}"`:''}><div class="t"><span>${drag?'<span class="grip" title="Drag to rank">⠿</span>':''}${rank?`<span class="rk" data-rank="${rank}">#${rank}</span>`:''}${esc(f.title)}</span><span class="chip ${f.status}">${f.status}</span></div>
+  const pinned=pinnedSlugs.has(f.slug);
+  return `<div class="card ${f.slug===cur?'on':''}" data-s="${esc(f.slug)}"${drag?` draggable="true" data-drag="${rank?'placed':'unplaced'}"`:''}><div class="t"><span>${drag?'<span class="grip" title="Drag to rank">⠿</span>':''}${rank?`<span class="rk" data-rank="${rank}">#${rank}</span>`:''}${esc(f.title)}<button class="pinBtn ${pinned?'on':''}" data-pin="${esc(f.slug)}" title="${pinned?'Unpin':'Pin'} this feature">${pinned?'📌':'📍'}</button></span><span class="chip ${f.status}">${f.status}</span></div>
     <small>${f.ticked}/${f.total} done${f.repo?' · '+esc(f.repo):''}${featureOrder.completedLabel(f)?' · '+esc(featureOrder.completedLabel(f)):''}</small><div class="${stallView.barClass(f)}"><i style="width:${pct}%"></i></div>${stallView.lineHtml(f)}</div>`}
 function renderRankSync(){const note=featureOrder.syncNote(order,rankSync),el=$('rankSync');
   el.style.display=note?'':'none';el.innerHTML=note?`<span id="rankSyncNote">${esc(note)}</span><button id="bRankRetry">Retry now</button>`:''}
@@ -191,6 +194,10 @@ async function saveOrder(next){const before=order;order=next;renderSortList();
   catch(e){order=before;toast('Order not saved: '+e.message)}
   renderList();renderRankSync()}
 const filteredRows=()=>features.filter(f=>titleFilter.matches(f,$('q').value)&&(filter==='All'||(stallView.filterNames().includes(filter)?stallView.matches(filter,f):filter==='Other'?!STATUSES.includes(f.status):f.status===filter)));
+// Pins: a Set of slugs currently pinned, populated from GET /api/pins.
+let pinnedSlugs=new Set(),pinsUnreadable=false;
+async function loadPins(){try{const r=await api('/api/pins');if(r.unreadable){pinsUnreadable=true;$('pinsStatus').className='unreadable';$('pinsStatus').textContent='⚠ Pins unreadable';return;}pinsUnreadable=false;$('pinsStatus').className='';$('pinsStatus').textContent='';pinnedSlugs=new Set(Object.keys(r.pins||{}));}catch(e){pinsUnreadable=false;pinnedSlugs=new Set();}}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-pin]');if(!b)return;e.preventDefault();const slug=b.dataset.pin;if(pinnedSlugs.has(slug)){fetch(`/api/pins/${slug}/unpin`,{method:'POST'});pinnedSlugs.delete(slug);b.classList.remove('on');b.textContent='📍';b.title='Pin this feature';}else{const pos=prompt('Pin position (0-based):','0');if(pos===null)return;fetch('/api/pins',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug,position:parseInt(pos,10)||0})}).then(r=>{if(!r.ok)return r.json().then(d=>{throw new Error(d.error||'Pin failed');});pinnedSlugs.add(slug);b.classList.add('on');b.textContent='📌';b.title='Unpin this feature';}).catch(err=>{toast('Pin failed: '+err.message);});}});
 function renderList(){
   disarmSearchAll();
   if(sorting)return renderSortList();
@@ -304,7 +311,7 @@ function checklistHtml(items){
   if(!items.length)return '<p><small>No checklist items yet.</small></p>';
   return items.map(i=>{const m=i.meta||{};
     return `<div class="row ${i.ticked?'done':''}" data-item="${esc(i.id)}"><input type="checkbox" disabled ${i.ticked?'checked':''}><span class="id">${esc(i.id)}</span>
-    <span class="ti">${esc(i.title)}${m.premium==='true'?'<span class="tag">premium</span>':''}${m.cloud==='true'?'<span class="tag">cloud</span>':''}${i.locked?'<span class="tag lock">filed</span>':''}${i.milestone&&!(i.held&&!i.locked&&!i.ticked)?`<span class="tag" data-ms="${esc(i.milestone.n)}">Milestone ${esc(i.milestone.n)}</span>`:''}${i.held&&!i.locked&&!i.ticked?`<span class="tag held" data-held="${esc(i.id)}" title="Auto-filing skips this item until it is released">held: ${esc(i.heldLine||'later')}</span>`:''}${m.took?`<span class="tag">took ${esc(m.took)} min</span>`:''}${m.changed?`<span class="tag">changed since filing ${esc(m.changed)}</span>`:''}${(n=>n?`<span class="tag" data-done-note="${n.kind}" title="${esc(n.title)}">${esc(n.text)}</span>`:'')(checkoffView.doneNote(m))}
+    <span class="ti">${esc(i.title)}${m.premium==='true'?'<span class="tag">premium</span>':''}${m.cloud==='true'?'<span class="tag">cloud</span>':''}${i.locked?'<span class="tag lock">filed</span>':''}${i.milestone&&!(i.held&&!i.locked&&!i.ticked)?`<span class="tag" data-ms="${esc(i.milestone.n)}">Milestone ${esc(i.milestone.n)}</span>`:''}${i.held&&!i.locked&&!i.ticked?`<span class="tag held" data-held="${esc(i.id)}" title="Auto-filing skips this item until it is released">held: ${esc(i.heldLine||'later')}</span>`:''}${i.waitsFor?`<br><small class="waits" data-waits="${esc(i.id)}" style="display:block;white-space:normal;overflow-wrap:anywhere">${esc(i.waitsFor)}</small>`:''}${m.took?`<span class="tag">took ${esc(m.took)} min</span>`:''}${m.changed?`<span class="tag">changed since filing ${esc(m.changed)}</span>`:''}${(n=>n?`<span class="tag" data-done-note="${n.kind}" title="${esc(n.title)}">${esc(n.text)}</span>`:'')(checkoffView.doneNote(m))}
     ${i.pieceTotal?`<span class="tag" title="Sub-pieces done / total">${i.pieceDone}/${i.pieceTotal} pieces</span>`:''}${(i.deps||[]).length?`<br><small>after ${esc(i.deps.join(', '))}</small>`:''}${i.body?`<br><small>${esc(i.body)}</small>`:''}${piecesHtml(i)}</span>
     <span class="acts">${actionsHtml(i)}</span></div>`}).join('');
 }

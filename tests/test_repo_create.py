@@ -56,9 +56,9 @@ class Base(unittest.TestCase):
 
 
 class PlanTests(Base):
-    def test_plan_lists_four_steps_and_does_nothing(self):
+    def test_plan_lists_the_steps_and_does_nothing(self):
         steps = repo_create.plan("brand-new", self.repos)
-        self.assertEqual([s["id"] for s in steps], ["git", "github", "register", "pipeline"])
+        self.assertEqual([s["id"] for s in steps], ["git", "github", "register", "pipeline", "index"])
         self.assertFalse(any(s["done"] for s in steps))
         self.assertIn("Grimmethy/brand-new", steps[1]["text"])
         self.assertEqual(self.calls, [])
@@ -72,10 +72,62 @@ class PlanTests(Base):
                     repo_create.plan(bad, self.repos)
 
 
+class IndexStepTests(Base):
+    """The wiki index of a new repo (the Agent Manager map writer, stood in for by the fake runner)."""
+
+    def writer(self):
+        command = self.core / "src" / "wiki-index" / "codebase-map.js"
+        command.parent.mkdir(parents=True)
+        command.write_text("// fake")
+        return command
+
+    def answering(self, code, stdout="", stderr="", error=None):
+        inner = repo_create.runner
+
+        def run(cmd, **kw):
+            if cmd[:1] == ["node"]:
+                self.calls.append(cmd)
+                if error:
+                    raise error
+                return SimpleNamespace(returncode=code, stdout=stdout, stderr=stderr)
+            return inner(cmd, **kw)
+        repo_create.runner = run
+
+    def index_result(self):
+        return repo_create.create("brand-new", self.repos)[-1]["result"]
+
+    def test_the_writer_runs_for_the_new_repo_after_it_is_registered(self):
+        command = self.writer()
+        self.answering(0, 'noise\n{"mode": "on", "ok": true, "written": true}\n')
+        self.assertEqual(self.index_result(), "done")
+        self.assertEqual(self.calls[-1], ["node", str(command), str(self.repos / "brand-new"), "--pipeline-dir", str(self.repos / "brand-new-pipeline")])
+        self.assertEqual(self.registry()[-1]["label"], "brand-new")
+
+    def test_a_missing_writer_is_said_and_the_repo_is_still_created(self):
+        self.assertIn("not indexed: no map writer at", self.index_result())
+        self.assertEqual(self.registry()[-1]["label"], "brand-new")
+
+    def test_a_failing_writer_is_said_with_its_reason(self):
+        self.writer()
+        self.answering(1, '{"mode": "on", "ok": false, "reason": "no remote"}\n')
+        self.assertEqual(self.index_result(), "not indexed: no remote")
+        self.answering(1, "", "boom")
+        self.assertEqual(self.index_result(), "not indexed: boom")
+
+    def test_a_writer_that_cannot_run_or_writes_nothing_is_said(self):
+        self.writer()
+        self.answering(0, error=OSError("no node"))
+        self.assertIn("did not run: no node", self.index_result())
+        self.answering(0, '{"mode": "dry-run", "ok": true, "written": false, "reason": "a map already exists"}')
+        self.assertEqual(self.index_result(), "skipped: a map already exists")
+        self.answering(0, '{"mode": "dry-run", "ok": true, "written": true}')
+        self.assertEqual(self.index_result(), "done (dry run: nothing was published)")
+
+
 class CreateTests(Base):
     def test_every_step_runs_in_order(self):
         steps = repo_create.create("brand-new", self.repos)
-        self.assertEqual([s["result"] for s in steps], ["done"] * 4)
+        self.assertEqual([s["result"] for s in steps][:4], ["done"] * 4)
         cmds = [" ".join(c[:3]) for c in self.calls if "get-url" not in c]
         self.assertEqual([c.split()[0] for c in cmds], ["git", "git", "git", "gh"])
         self.assertTrue((self.repos / "brand-new" / "README.md").is_file())
@@ -103,7 +155,7 @@ class CreateTests(Base):
         repo_create.create("brand-new", self.repos)
         self.calls.clear()
         steps = repo_create.create("brand-new", self.repos)
-        self.assertTrue(all(s["result"].startswith("skipped") for s in steps))
+        self.assertTrue(all(s["result"].startswith("skipped") for s in steps[:4]))  # the index step asks again; the writer keeps a map it finds
         self.assertEqual([c for c in self.calls if "get-url" not in c], [])
         self.assertEqual(len(self.registry()), 2)
 

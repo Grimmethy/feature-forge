@@ -20,6 +20,7 @@ import urllib.request
 from pathlib import Path
 
 from . import checklist, grill, parallel_files, store
+from .piece_repo import named_repo
 from .piece_repo_lint import lint_piece_repo_mismatch
 from .piece_size_lint import lint_sizes
 from .piece_routing import route_pieces
@@ -167,7 +168,6 @@ def _plan_excerpt(slug: str, root) -> str:
 def record_text(slug: str, item_id: str, root: Path | None = None, piece_id: str | None = None) -> str:
     """The self-contained task text for an item, or for one of its pieces: the job, its place in the feature, the plan excerpt and the standard clause."""
     _, it = _item(slug, item_id, root)
-    repo = grill.target_repo(slug, root)["name"]
     plan = _plan_excerpt(slug, root)
     if piece_id is not None:
         ps = checklist.pieces(it)
@@ -175,6 +175,7 @@ def record_text(slug: str, item_id: str, root: Path | None = None, piece_id: str
         if piece is None:
             raise FilingError(f"no such piece {piece_id} in {item_id}")
         idx = ps.index(piece)
+        repo = unit_repo(slug, it, piece, root)
         context = "\n".join(checklist.plain_body(it)).strip()
         parts = [f"{item_id}/{piece_id} of feature '{slug}': {piece['title']}", f"Repo: {repo}.",
                  piece["body"] or "(no further detail in the checklist piece)",
@@ -198,6 +199,7 @@ def record_text(slug: str, item_id: str, root: Path | None = None, piece_id: str
             parts.append("Feature plan (for context; do only this piece):\n" + plan)
         parts.append(STANDARD_CLAUSE)
         return "\n\n".join(parts)
+    repo = unit_repo(slug, it, None, root)
     deps = [d for d in re.split(r"[,\s]+", it["meta"].get("deps", "")) if d]
     body = "\n".join(it["body"]).strip()
     parts = [f"{item_id} of feature '{slug}': {it['title']}", f"Repo: {repo}.", body or "(no further detail in the checklist item)"]
@@ -271,9 +273,9 @@ def set_flag(slug: str, item_id: str, flag: str, value: bool, root: Path | None 
     if filed and flag == "cloud":
         raise FilingError(f"{item_id} is already filed; its lane was fixed when it was filed")
     if filed:
-        tasks = [it["meta"]["task"]] if it["meta"].get("task") else [p["meta"]["task"] for p in checklist.pieces(it) if p["meta"].get("task") and not p["ticked"]]
-        project = project_for(grill.target_repo(slug, root)["name"])
-        for task in tasks:
+        metas = [it["meta"]] if it["meta"].get("task") else [p["meta"] for p in checklist.pieces(it) if p["meta"].get("task") and not p["ticked"]]
+        for meta in metas:
+            task, project = meta["task"], project_for(filed_repo(slug, meta, root))
             _post(f"/api/task-anywhere/{task}/premium-priority?project={project['repoRoot']}", {"enabled": bool(value)})
     it["meta"][flag] = "true" if value else "false"
     it["dirty"] = True
@@ -393,6 +395,8 @@ def _file_pieces(slug, entries, it, item_id, piece_id, accept_lint, root, projec
         except NotRegisteredError:
             return False
 
+    for p in todo:
+        p["repo"] = unit_repo(slug, it, p, root)
     routed = route_pieces(todo, feature_repo, _repo_known)
     for r in routed:
         if r["status"] == "blocked":
@@ -448,14 +452,6 @@ def _file_pieces(slug, entries, it, item_id, piece_id, accept_lint, root, projec
         warnings.extend(_dep_warnings)
         target_project = project_for(_target["targetRepo"])
         text = record_text(slug, item_id, root, p["id"])
-        if _target["targetRepo"] != feature_repo:
-            text = re.sub(
-                r"^Repo: " + re.escape(feature_repo) + r"\.$",
-                f"Repo: {_target['targetRepo']}.",
-                text,
-                count=1,
-                flags=re.MULTILINE,
-            )
         try:
             task = _queue_task(target_project, f"{item_id}/{p['id']} {p['title']}", text, f"feature-forge:{slug}/{item_id}/{p['id']}", deps, feature_slug=slug)
         except FilingError as e:
@@ -478,22 +474,57 @@ def _file_pieces(slug, entries, it, item_id, piece_id, accept_lint, root, projec
 
 
 def _item_repo_line(item: dict) -> str | None:
-    """The Repo line on an item's body, if any. Returns the repo name or None.
+    """The repo the item's own text names (its Repo line or Repo sentence), or None so the caller falls back to the feature repo.
+    Sub-pieces and their text are not read: each piece names its own."""
+    body = item.get("body") or []
+    if isinstance(body, str):
+        body = body.splitlines()
+    return named_repo(checklist.plain_body({"body": body}))
 
-    Reads the first non-empty body line for a `Repo: <name>` pattern (the word Repo in any letter case). If the
-    first non-empty line is not a Repo line, the item has no Repo line and
-    returns None (so callers fall back to the feature repo).
-    """
-    body = "\n".join(item["body"]) if isinstance(item["body"], list) else (item["body"] or "")
-    for line in body.splitlines():
-        stripped = line.strip()
-        if not stripped:
-            continue
-        m = re.match(r"^repo:\s*(\S+?)[.:]?\s*$", stripped, re.IGNORECASE)
-        if m:
-            return m.group(1)
-        return None
-    return None
+
+def unit_repo(slug: str, item: dict, piece: dict | None = None, root: Path | None = None) -> str:
+    """The repo a unit is filed into: the piece's own Repo line, else the item's, else the feature's."""
+    own = (piece.get("repo") or named_repo(piece.get("body") or "")) if piece is not None else None
+    return own or _item_repo_line(item) or grill.target_repo(slug, root)["name"]
+
+
+def filed_repo(slug: str, meta: dict, root: Path | None = None) -> str:
+    """The repo an already filed task went to: what filing recorded (a piece's 'repo', the pipeline stamp), else the feature's repo."""
+    stamp = (meta.get("pipeline") or "").strip()                      # read back from the file it is the bare label
+    return meta.get("repo") or parse_pipeline_stamp(stamp) or stamp or grill.target_repo(slug, root)["name"]
+
+
+def open_foreign_prereqs(slug: str, by_id: dict, it: dict, piece: dict | None = None, root: Path | None = None) -> list[dict]:
+    """The dependencies of a unit that live in ANOTHER repo and are not merged yet: [{item, repo, state}]. A same-repo dependency, a dependency whose repo is
+    unknown, a ticked one and one that carries merged: never appear. Read-only; never raises (a lookup that fails holds nothing, as before)."""
+    out: list[dict] = []
+    try:
+        own = (unit_repo(slug, it, piece, root) or "").strip().lower()
+        if not own:
+            return out
+        for d in [d for d in re.split(r"[,\s]+", it["meta"].get("deps", "")) if d]:
+            dep = by_id.get(d)
+            if dep is None or dep["ticked"] or dep["meta"].get("merged"):
+                continue
+            ps = checklist.pieces(dep)
+            if ps:
+                units = [(p, unit_repo(slug, dep, p, root)) for p in ps if not p["ticked"] and not p["meta"].get("merged")]
+            else:
+                units = [(dep, unit_repo(slug, dep, None, root))]
+            for u, repo in units:
+                repo = (repo or "").strip().lower()
+                if not repo or repo == own:
+                    continue
+                state = "filed, not merged" if u["meta"].get("task") else "not filed"
+                out.append({"item": d if u is dep else f"{d}/{u['id']}", "repo": repo, "state": state})
+    except Exception:
+        return []
+    return out
+
+
+def waits_line(holds: list[dict]) -> str:
+    """One short wrapping line for an item's row: what it waits for (item, repo, state)."""
+    return "; ".join(f"waits for {h['item']} in {h['repo']}: {h['state']}" for h in holds)
 
 
 _FILE_LOCKS: dict = {}
@@ -565,7 +596,7 @@ def _file_item_locked(slug: str, item_id: str, accept_lint: bool = False, root: 
     # For an item with no pieces, check its own Repo line first. If present,
     # use that repo (and let project_for raise NotRegisteredError if unknown);
     # otherwise fall back to the feature repo (existing behaviour).
-    item_repo = _item_repo_line(it) if not has_pieces else None
+    item_repo = _item_repo_line(it) if not has_pieces else None            # pieces are routed one by one in _file_pieces
     feature_repo = grill.target_repo(slug, root)["name"]
     if not feature_repo:
         raise FilingError("choose the repo for this feature first")
@@ -581,7 +612,7 @@ def _file_item_locked(slug: str, item_id: str, accept_lint: bool = False, root: 
     for _i in checklist.items(entries):
         for _q in (checklist.pieces(_i) or [_i]):
             if _q["meta"].get("task"):
-                dep_repos[_q["meta"]["task"]] = _q["meta"].get("repo")
+                dep_repos[_q["meta"]["task"]] = filed_repo(slug, _q["meta"], root)
     if has_pieces:
         return _file_pieces(slug, entries, it, item_id, piece, accept_lint, root, project, dep_tasks, dep_repos)
     warnings = lint(it["title"] + "\n" + "\n".join(it["body"]))
@@ -590,6 +621,8 @@ def _file_item_locked(slug: str, item_id: str, accept_lint: bool = False, root: 
     from .foreign_deps import filter_foreign_deps
     _kept, _dep_warnings = filter_foreign_deps([(t, dep_repos.get(t)) for t in dep_tasks], item_repo or feature_repo, item_id)
     warnings.extend(_dep_warnings)
+    for _h in open_foreign_prereqs(slug, by_id, it, None, root):
+        warnings.append(f"the prerequisite {_h['item']} in {_h['repo']} is not merged and the task will not wait for it")
     warnings.extend(size_warnings(slug, [{"title": it["title"], "body": "\n".join(it["body"])}], root)[0])
     task = _queue_task(project, f"{item_id} {it['title']}", record_text(slug, item_id, root), f"feature-forge:{slug}/{item_id}", _kept, feature_slug=slug)
     premium = it["meta"].get("premium") == "true"

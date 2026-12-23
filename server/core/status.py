@@ -90,7 +90,7 @@ def _find_in_projects(projects: list[dict], preferred: str | None, task_id: str,
         ordered += [p for p in projects if p not in ordered and p.get("label") == preferred]
     ordered += [p for p in projects if p not in ordered and p.get("label") != preferred]
     for project in ordered:
-        if isinstance(project, tuple):
+        if isinstance(project, tuple) or not project.get("pipelineDir"):   # a repo registered without a pipeline (a fork) holds no tasks
             continue
         state, rec = find_task(project["pipelineDir"], task_id, exact=exact)
         if state is not None:

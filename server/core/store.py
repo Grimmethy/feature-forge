@@ -19,8 +19,11 @@ import tempfile
 import time
 from pathlib import Path
 
+from . import rank_push
+
 FILES = ("request.md", "interview.md", "checklist.md")
 STATUSES = ("Grilling", "Planned", "Filed", "Building", "Done")
+KINDS = ("feature", "research")
 DEFAULT_ROOT = Path(__file__).resolve().parents[2] / "features"
 ORDER_FILE = "order.json"          # the owner's saved priority order of the feature list: a JSON list of slugs, top first
 
@@ -222,10 +225,12 @@ def duplicates_section(checked) -> str:
     return f"## Checked for duplicates\n\nChecked for duplicates: {listed}, created new because: {reason}"
 
 
-def create_feature(title: str, request_text: str, root: Path | None = None, tags=None, checked_for_duplicates=None) -> str:
+def create_feature(title: str, request_text: str, root: Path | None = None, tags=None, checked_for_duplicates=None, kind: str = "feature") -> str:
     title = (title or "").strip()
     if not title:
         raise StoreError("title is required")
+    if kind not in KINDS:
+        raise ValueError(f"unknown kind: {kind!r}")
     dup_section = duplicates_section(checked_for_duplicates)  # validated before anything is created
     base = _root(root)
     slug = slugify(title)
@@ -268,7 +273,8 @@ def create_feature(title: str, request_text: str, root: Path | None = None, tags
             clean = normalise_tags(tags)
             if clean:
                 tags_line = "tags: " + ", ".join(clean) + "\n"
-        d.joinpath("request.md").write_text(f"# {title}\n{tags_line}\n{body}\n", encoding="utf-8")
+        kind_line = f"kind: {kind}\n"
+        d.joinpath("request.md").write_text(f"# {title}\n{kind_line}{tags_line}\n{body}\n", encoding="utf-8")
         d.joinpath("interview.md").write_text(f"# Interview: {title}\n\n_Not started._\n", encoding="utf-8")
         d.joinpath("checklist.md").write_text(f"# Checklist: {title}\n\n", encoding="utf-8")
     except BaseException:
@@ -280,6 +286,11 @@ def create_feature(title: str, request_text: str, root: Path | None = None, tags
     order = read_order(root)
     if order and slug not in order:
         write_order(root, order + [slug])
+        # Send the new order to Agent Manager. A failed push must never fail the create: rank_push records the result in .rank-sync.json.
+        try:
+            rank_push.push(root)
+        except Exception:
+            pass
     return slug
 
 
@@ -552,6 +563,16 @@ def placed_ranks(root: Path | None = None) -> dict[str, int]:
     for slug in read_order(root):
         if slug in rows and rows[slug]["status"] != "Done":
             ranks[slug] = len(ranks) + 1
+    return ranks
+
+
+def sendable_ranks(root: Path | None = None) -> dict[str, int | None]:
+    """{slug: rank} for every feature that is not Done, as sent to Agent Manager: the placed features first (placed_ranks, 1 = top), then each
+    unplaced not-Done feature with rank None, in list_features order. Every open request is in scope; an unplaced one trails the placed order."""
+    ranks: dict[str, int | None] = dict(placed_ranks(root))
+    for row in list_features(root):
+        if row["status"] != "Done" and row["slug"] not in ranks:
+            ranks[row["slug"]] = None
     return ranks
 
 

@@ -71,7 +71,9 @@ def built_by_merged_task(slug: str, item_id: str, root: Path | None = None) -> s
     A merged done record counts when its file name carries the item id as a word (carry titles name their items) and its text names the item id
     and the feature (its slug, or its title up to the first colon). Cheap: only file names are listed, only the few that carry the id are read. Never raises."""
     try:
-        repo = grill.target_repo(slug, root)["name"]
+        entries = checklist.parse(store.read_file(slug, "checklist.md", root))
+        item = next((i for i in checklist.items(entries) if i["id"] == item_id), {"body": []})
+        repo = filing.unit_repo(slug, item, None, root)
         pipeline = Path(filing.project_for(repo)["pipelineDir"])
         title = store.list_features(root)
         title = next((f["title"] for f in title if f["slug"] == slug), "")
@@ -124,6 +126,8 @@ def next_unit(slug: str, root: Path | None = None) -> dict | None:
             filing._item_dep_tasks(by_id, it["id"], it)   # raises while a dependency is not filed yet
         except filing.FilingError:
             continue
+        if filing.open_foreign_prereqs(slug, by_id, it, unfiled[0] if ps else None, root):
+            continue                                      # a prerequisite in another repo is not merged: the task would not wait for it, so hold the item
         ready.append((_milestone_rank(it), pos, it, unit))
     ready.sort(key=lambda r: (r[0], r[1]))                # earliest open milestone first inside this feature; file order breaks ties
     for _rank, _pos, it, unit in ready:
