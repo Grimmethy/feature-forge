@@ -17,6 +17,7 @@ from . import adopt_pending, prior_art
 
 ANSWERS = ("adopt", "build")
 CASES = "adopt-cases.jsonl"
+HELD = "adopt-held.jsonl"
 
 
 class AdoptAnswerError(ValueError):
@@ -48,6 +49,25 @@ def answered_keys(feature_dir) -> dict:
     return {c.get("url") or c.get("name"): c for c in read_cases(feature_dir)}
 
 
+def _held_keys(feature_dir) -> set:
+    """Keys the system held (no adopt-or-build question for them): the `key` of each adopt-held.jsonl row."""
+    p = Path(feature_dir) / HELD
+    if not p.is_file():
+        return set()
+    out = set()
+    for line in p.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and row.get("key"):
+            out.add(row["key"])
+    return out
+
+
 def adopt_results(parsed: dict | None) -> list[dict]:
     """The results that need an adopt-or-build answer: labelled use or adapt."""
     if not parsed:
@@ -61,7 +81,8 @@ def open_questions(feature_dir) -> list[str]:
     if loaded["state"] not in ("done", "nothing-found"):
         return []
     done = answered_keys(feature_dir)
-    return [adopt_pending.adopt_question(r) for r in adopt_results(loaded["parsed"]) if _key(r) not in done]
+    held = _held_keys(feature_dir)
+    return [adopt_pending.adopt_question(r) for r in adopt_results(loaded["parsed"]) if _key(r) not in done and _key(r) not in held]
 
 
 def record_answer(feature_dir, key: str, answer: str, owner_reason: str = "", answered_at: str | None = None) -> dict:
@@ -100,3 +121,41 @@ def record_answer(feature_dir, key: str, answer: str, owner_reason: str = "", an
     else:
         adopt_pending.clear_pending(fdir)
     return {"case": existing, "created": created, "pending": bool(remaining)}
+
+
+def record_decision(feature_dir, key: str, answer: str, reason: str, decided_by: str = "system") -> tuple:
+    """Record a system adopt-or-build decision for the use/adapt result whose url (or name) is `key`.
+
+    Returns (case, created). A key that is already answered returns its recorded case unchanged and writes nothing.
+    Raises AdoptAnswerError for a bad answer, a prior-art.md that is not usable, or a key that is not a use/adapt result.
+    """
+    if answer not in ANSWERS:
+        raise AdoptAnswerError(f"answer must be one of {', '.join(ANSWERS)}")
+    fdir = Path(feature_dir)
+    existing = answered_keys(fdir).get(key)
+    if existing is not None:
+        return existing, False
+    loaded = prior_art.load_prior_art(fdir / "prior-art.md")
+    if loaded["state"] not in ("done", "nothing-found"):
+        raise AdoptAnswerError(f"prior-art.md is {loaded['state']}: nothing to decide")
+    match = next((r for r in adopt_results(loaded["parsed"]) if _key(r) == key), None)
+    if match is None:
+        raise AdoptAnswerError(f"no use or adapt result {key!r} in prior-art.md")
+    case = {
+        "slug": fdir.name,
+        "searched": loaded["parsed"]["searched"].isoformat(),
+        "name": match.get("name"), "url": match.get("url"), "label": match["label"],
+        "license": match.get("license"), "stars": match.get("stars"), "last_commit": match.get("last_commit"),
+        "reason": match.get("reason"),
+        "answer": answer, "ownerReason": "", "decidedBy": decided_by,
+        "decisionReason": (reason or "").strip(),
+        "answeredAt": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+    }
+    with open(fdir / CASES, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(case, sort_keys=True) + "\n")
+    remaining = open_questions(fdir)
+    if remaining:
+        adopt_pending.mark_pending(fdir, remaining)
+    else:
+        adopt_pending.clear_pending(fdir)
+    return case, True
