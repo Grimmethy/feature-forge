@@ -312,6 +312,7 @@ def create_app(root: Path | None = None) -> Flask:
             slug, [{"title": i["title"], "body": "\n".join(i["body"])} for i in unfiled], froot())))
         return jsonify([{"sizeLint": sized.get(i["id"], []),
                          "id": i["id"], "title": i["title"], "ticked": i["ticked"], "locked": checklist.is_locked(i), "held": checklist.is_held(i), "heldLine": checklist.held_line(i), "milestone": checklist.milestone(i),
+                         "waitsFor": filing.waits_line(filing.open_foreign_prereqs(slug, {x["id"]: x for x in checklist.items(entries)}, i, None, froot())) if not i["ticked"] and not checklist.is_locked(i) else "",
                          "deps": checklist._deps(i), "body": "\n".join(checklist.plain_body(i)), "meta": i["meta"],
                          "pieces": checklist.pieces(i), "pieceDone": sum(p["ticked"] for p in checklist.pieces(i)),
                          "pieceTotal": len(checklist.pieces(i)),
