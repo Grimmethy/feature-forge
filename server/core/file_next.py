@@ -18,7 +18,7 @@ import os
 import re
 from pathlib import Path
 
-from . import checklist, filing, grill, store
+from . import checklist, filing, grill, manager_ledger, status, store
 
 OUTCOME = "file-next"
 FINISHED_LABELS = ("done", "archived")
@@ -144,11 +144,81 @@ def _milestone_rank(item: dict) -> int:
     return ms["n"] if ms else 10 ** 9
 
 
+def _merged_task(tid: str, root: Path | None) -> bool:
+    """True when a registered project's done/ folder holds this task with a mergedAt. Never raises."""
+    try:
+        projects = filing.all_projects()
+    except Exception:
+        return False
+    for proj in projects:
+        pdir = proj.get("pipelineDir") if isinstance(proj, dict) else None
+        if not pdir:
+            continue
+        try:
+            rec = json.loads((Path(pdir) / "queue" / "done" / f"{tid}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(rec, dict) and rec.get("mergedAt"):
+            return True
+    return False
+
+
+def _unmerged_carry(c: dict, root: Path | None) -> str | None:
+    """For an archived unit replaced by a carry (archive reason 'replaced by <id>'): the replacing task id that has not merged, or None.
+    A replacing task that is in no done/ folder counts as unmerged, so the next item waits for its merge."""
+    if c.get("label") != "archived" or not isinstance(c.get("record"), dict):
+        return None
+    try:
+        ids = status.replaced_ids(c["record"], c.get("task") or "")
+    except Exception:
+        return None
+    for tid in ids:
+        if not _merged_task(tid, root):
+            return tid
+    return None
+
+
+def _hold_row(slug: str, c: dict, carry: str, root: Path | None) -> None:
+    """Write the 'filing held' event to the manager ledger for this feature. Never raises."""
+    try:
+        manager_ledger.append(slug, {"kind": "filing", "event": "held", "item": c.get("item"), "task": c.get("task"), "carry": carry,
+                                     "text": f"filing held: waiting on carry {carry}"}, root)
+    except Exception:
+        pass
+
+
+def _release_rows(slug: str, candidates: list[dict], root: Path | None) -> None:
+    """Write the 'released' event for each carry that replaced an archived unit of this feature and has now merged, just before the
+    next item is filed. Never raises."""
+    for c in candidates:
+        if c.get("slug") != slug or c.get("label") != "archived" or not isinstance(c.get("record"), dict):
+            continue
+        try:
+            ids = status.replaced_ids(c["record"], c.get("task") or "")
+        except Exception:
+            continue
+        for tid in ids:
+            if _merged_task(tid, root):
+                try:
+                    manager_ledger.append(slug, {"kind": "filing", "event": "released", "item": c.get("item"), "task": c.get("task"), "carry": tid,
+                                                 "text": f"released: carry {tid} merged"}, root)
+                except Exception:
+                    pass
+
+
 def decide(candidates: list[dict], root: Path | None = None, env=None, seen=frozenset()) -> dict | None:
     """The first managed feature that needs its next unit, as a manager decision {'outcome','slug','key','reason'}, or None.
     `candidates` is manager.candidates(): every filed, unticked unit with its queue label. `seen` holds the (slug, item, task, outcome) keys decided inside the dedup window:
     a unit already decided is skipped so the NEXT managed feature is considered (one stuck unit must never starve the others)."""
-    moving = {c["slug"] for c in candidates if c.get("label") not in FINISHED_LABELS}
+    moving = set()
+    for c in candidates:
+        if c.get("label") not in FINISHED_LABELS:
+            moving.add(c["slug"])
+        else:
+            carry = _unmerged_carry(c, root)
+            if carry:
+                moving.add(c["slug"])
+                _hold_row(c["slug"], c, carry, root)
     try:
         known = {f["slug"] for f in store.list_features(root)}
     except store.StoreError:
@@ -158,5 +228,6 @@ def decide(candidates: list[dict], root: Path | None = None, env=None, seen=froz
             continue
         unit = next_unit(slug, root)
         if unit and (slug, unit["key"], "", OUTCOME) not in seen:
+            _release_rows(slug, candidates, root)
             return {"outcome": OUTCOME, "slug": slug, "key": unit["key"], "reason": f"nothing is in flight; next unfiled: {unit['key']} {unit['title'][:70]}"}
     return None
