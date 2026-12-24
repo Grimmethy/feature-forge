@@ -42,6 +42,9 @@
   }
 
   function createAdapter(host) {
+    // Adapter-owned state that is not part of the page library. Only openRow writes to it.
+    var adapterState = {};
+
     function library() {
       if (host.loaded()) return Promise.resolve(host.get());
       return Promise.all([host.api('/api/features'), host.api('/api/features/order')]).then(function (replies) {
@@ -109,6 +112,8 @@
     function openRow(row) {
       var slug = typeof row === 'string' ? row : row.id;
       if (slug === LINE) return undefined;
+      if (typeof host.openFeature !== 'function') throw new Error('Feature has no entry host');
+      adapterState.openingSince = Date.now();
       return host.openFeature(slug);
     }
 
