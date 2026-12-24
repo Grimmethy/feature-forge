@@ -177,12 +177,16 @@ class TickTests(Base):
         self.assertIn("t-pend/premium-priority", self.posts[0])
         self.assertEqual(self.tick("on", env_overrides={"FEATUREFORGE_MANAGER_BUMP": "on"})["result"], "idle")             # premium now, and never bumped twice
 
-    def test_the_same_decision_is_not_repeated_within_a_day(self):
+    # The fingerprint includes the round count and deliberately excludes time (see 1b09a48).
+    def test_the_same_decision_is_repeated_only_after_another_round(self):
         self.put("blocked", "t-pend", {"status": "blocked"})
         self.assertEqual(self.tick("dry-run")["outcome"], "flag")
         self.assertEqual(self.tick("dry-run")["result"], "idle")
         later = manager.tick(self.root, NOW + timedelta(hours=25), "dry-run")
-        self.assertEqual(later["outcome"], "flag")
+        self.assertEqual(later["result"], "idle")
+        self.put("blocked", "t-pend", {"status": "blocked", "history": [{"stage": manager.ROUND_STAGES[1], "at": "2026-12-22T11:00:00Z"}]})
+        again = manager.tick(self.root, NOW + timedelta(hours=25), "dry-run")
+        self.assertEqual(again["outcome"], "flag")
 
     def test_flag_writes_a_note(self):
         self.put("blocked", "t-pend", {"status": "blocked"})
