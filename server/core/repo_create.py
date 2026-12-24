@@ -93,6 +93,14 @@ def _check_visibility(visibility) -> str:
     return visibility
 
 
+def build_create_args(name: str, visibility=None, *, owner: str, source, remote: str = "origin") -> list[str]:
+    """The gh argv that creates <owner>/<name> from source and pushes it. Pure: no I/O and no environment reads.
+    A missing visibility is private; anything other than 'private' or 'public' is refused."""
+    _check(name)
+    vis = _check_visibility("private" if visibility is None else visibility)
+    return ["gh", "repo", "create", f"{owner}/{name}", f"--{vis}", "--source", str(source), "--remote", remote, "--push"]
+
+
 def plan(name: str, repos: Path | None = None, visibility: str = "private") -> list[dict]:
     """The steps create() would take, each with what it will do and whether it is already done."""
     _check(name)
@@ -142,7 +150,7 @@ def _check_public_emails(p: dict) -> None:
 def _do_github(name: str, p: dict, visibility: str = "private") -> None:
     if visibility == "public":
         _check_public_emails(p)
-    _run(["gh", "repo", "create", f"{gh_owner()}/{name}", f"--{visibility}", "--source", str(p["repo"]), "--remote", "origin", "--push"], "creating the GitHub repo")
+    _run(build_create_args(name, visibility, owner=gh_owner(), source=p["repo"]), "creating the GitHub repo")
 
 
 def _do_register(name: str, p: dict) -> None:

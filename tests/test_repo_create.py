@@ -12,6 +12,53 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from server.core import filing, repo_create
 
 
+class BuildCreateArgsTests(unittest.TestCase):
+    """build_create_args is pure: it returns the gh argv and does no I/O."""
+
+    def build(self, name, visibility=None):
+        return repo_create.build_create_args(name, visibility, owner="Grimmethy", source="/src/brand-new")
+
+    def test_public_adds_public_flag(self):
+        argv = self.build("brand-new", "public")
+        self.assertIn("--public", argv)
+        self.assertNotIn("--private", argv)
+
+    def test_private_adds_private_flag(self):
+        argv = self.build("brand-new", "private")
+        self.assertIn("--private", argv)
+        self.assertNotIn("--public", argv)
+
+    def test_missing_visibility_is_private(self):
+        argv = self.build("brand-new")
+        self.assertIn("--private", argv)
+        self.assertNotIn("--public", argv)
+
+    def test_other_visibility_is_refused(self):
+        for bad in ("internal", "Public", "", "publc"):
+            with self.subTest(visibility=bad):
+                with self.assertRaises(repo_create.RepoCreateError):
+                    self.build("brand-new", bad)
+
+    def test_invalid_name_is_refused(self):
+        for bad in ("", "../x", "a b", "-lead", "a/b", "name.git", None):
+            with self.subTest(name=bad):
+                with self.assertRaises(repo_create.RepoCreateError):
+                    self.build(bad, "private")
+
+    def test_argv_is_the_gh_repo_create_list(self):
+        argv = self.build("brand-new", "public")
+        self.assertIsInstance(argv, list)
+        self.assertEqual(argv[:4], ["gh", "repo", "create", "Grimmethy/brand-new"])
+        self.assertEqual(argv[argv.index("--source") + 1], "/src/brand-new")
+        self.assertEqual(argv[argv.index("--remote") + 1], "origin")
+        self.assertIn("--push", argv)
+
+    def test_no_io_happens(self):
+        from unittest import mock
+        with mock.patch.object(repo_create, "runner", side_effect=AssertionError("runner called")):
+            self.build("brand-new", "public")
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
