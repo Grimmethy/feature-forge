@@ -323,7 +323,7 @@ function checklistAddForm(){return `<form class="nf" id="checklist-add-form"><h3
 function wireChecklistAdd(){const f=$('checklist-add-form');if(!f)return;
   f.onsubmit=async ev=>{ev.preventDefault();
     const err=$('add-item-error');const ok=$('add-item-success');err.textContent='';ok.textContent='';
-    const btn=f.querySelector('#add-item-submit');if(btn)btn.disabled=true;
+    const btn=f.querySelector('#add-item-submit');const btnLabel=btn?btn.textContent:'Add item';if(btn){btn.disabled=true;btn.textContent='Saving...'}
     const title=f.elements.title.value.trim();
     const rawDeps=(f.elements.deps.value||'').split(/[,\s]+/).map(s=>s.trim()).filter(Boolean);
     const body={title, body:f.elements.body.value, premium:!!f.elements.premium.checked};
@@ -333,15 +333,16 @@ function wireChecklistAdd(){const f=$('checklist-add-form');if(!f)return;
       if(!r.ok){let j=null;try{j=JSON.parse(t)}catch{}err.textContent=(j&&(j.error||j.message))||r.statusText||'Request failed';return}
       const payload=typeof t==='string'?(()=>{try{return JSON.parse(t)}catch{return null}})():t;
       const newId=payload&&payload.id;
-      if(newId){ok.textContent=`Added ${newId}`;}
+      const doneText=newId?`Added ${newId}`:'';if(newId){ok.textContent=doneText;}
       f.elements.title.value='';f.elements.body.value='';f.elements.deps.value='';f.elements.premium.checked=false;
       await openFile('checklist.md');
       // The page redraws the form after an add. Anything typed into the old form while that happened moves to the new one, and Title takes focus.
       const nf=$('checklist-add-form');
       if(nf&&nf!==f){for(const k of ['title','body','deps']){if(f.elements[k].value&&!nf.elements[k].value)nf.elements[k].value=f.elements[k].value}}
       if(nf&&nf.elements.title.focus)nf.elements.title.focus();
+      const done=$('add-item-success');if(done&&doneText){done.textContent=doneText;if(done.scrollIntoView)done.scrollIntoView({block:'nearest'})}
     }catch(e){err.textContent=e.message||'Network error'}
-    finally{if(btn)btn.disabled=false}}}
+    finally{if(btn){btn.disabled=false;btn.textContent=btnLabel}}}}
 // The milestone filter (row 2412): the buttons and the rows they narrow; a tap redraws from the items already loaded, nothing is fetched.
 let msKey='all',msSlug='',msItems=[];
 function msParts(){const keep=milestoneFilter.options(msItems).some(o=>o.key===msKey)?msKey:'all';
