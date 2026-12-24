@@ -39,7 +39,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import checkoff, checklist, file_next, filing, grill, manager_ledger, status, store
+from . import checkoff, checklist, file_next, filing, grill, manager_ledger, resolve_task, status, store
 
 UNCLAIMED_MIN = 30
 STALLED_MIN = 120
@@ -424,48 +424,54 @@ def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | 
         return index["index"]
 
     deadline = deadline_minutes(root)
-    cands = candidates(root, _mtime_cache=_mtime_cache)
-    fd = file_next.decide(cands, root, seen=seen)                                        # nothing to judge: keep a managed feature fed (file-next)
-    if fd is not None:
-        eff = effective_mode(fd["outcome"], env)
-        if eff != "off":
-            row = {"slug": fd["slug"], "item": fd["key"], "task": "", "outcome": fd["outcome"], "reason": fd["reason"], "mode": eff}
-            _append(root, dict(row, kind="intent", at=now.isoformat()))
-            if eff == "dry-run":
-                done = "dry-run: nothing done"
-            else:
-                try:
-                    done = _act(fd["outcome"], fd["slug"], fd["key"], fd["reason"], root, now, fd, None)
-                except (store.StoreError, filing.FilingError, checklist.ChecklistError, manager_ledger.LedgerError, KeyError) as e:
-                    done = f"error: {e}"
-            _append(root, dict(row, kind="result", at=now.isoformat(), done=done))
-            return dict(row, result="handled", done=done, modes=_modes_map(env))
-    for c in cands:
-        age = (now - c["filed"]).total_seconds() / 60 if c["filed"] else None
-        archived = c["label"] == "archived"
-        facts = gather_facts(c["slug"], c["item"], c["task"], c["label"], root, replaced() if archived else None)
-        facts["carried"] = checklist.is_carried(c["meta"], now.timestamp())
-        d = decider(c["label"], c["record"], age, c["meta"], deadline, facts)
-        if d["outcome"] == "ok" or (c["slug"], c["item"], c["task"], d["outcome"]) in seen:
-            continue
-        eff = effective_mode(d["outcome"], env)
-        if eff == "off":
-            continue
-        row = {"slug": c["slug"], "item": c["item"], "task": c["task"], "outcome": d["outcome"], "reason": d["reason"], "mode": eff}
-        if d["outcome"] in ("flag", "bump"):                                  # a decision already on record (same fingerprint) is skipped and costs no tick
-            fp = manager_ledger.fingerprint(d["outcome"], c["slug"], dict(facts, item=c["item"], task=c["task"], label=c["label"], rounds=_rounds(c["record"])))
-            if fp in fps:
-                continue
-            row["fp"] = fp
-            fps.add(fp)
+    # JUDGE inside one resolve_task scan session: every queue folder is listed once and every record title read once for all the lookups of this tick
+    # (candidates(), file_next.decide, and each archived candidate's status.sync dry run; without it one drain pass parsed 184,515 records).
+    # The session is opened per tick and closed BEFORE anything is acted on, so an action never works from an old listing. A tick acts on at most
+    # one item, and judging stops at the first one picked, so deferring the act until after the session changes no decision.
+    pick = None                          # (row, decision, slug, key, archived, from_file_next): the one action of this tick
+    try:
+        with resolve_task.scan_session():
+            cands = candidates(root, _mtime_cache=_mtime_cache)
+            fd = file_next.decide(cands, root, seen=seen)                                # nothing to judge: keep a managed feature fed (file-next)
+            if fd is not None:
+                eff = effective_mode(fd["outcome"], env)
+                if eff != "off":
+                    row = {"slug": fd["slug"], "item": fd["key"], "task": "", "outcome": fd["outcome"], "reason": fd["reason"], "mode": eff}
+                    pick = (row, fd, fd["slug"], fd["key"], False, True)
+            for c in (cands if pick is None else ()):
+                age = (now - c["filed"]).total_seconds() / 60 if c["filed"] else None
+                archived = c["label"] == "archived"
+                facts = gather_facts(c["slug"], c["item"], c["task"], c["label"], root, replaced() if archived else None)
+                facts["carried"] = checklist.is_carried(c["meta"], now.timestamp())
+                d = decider(c["label"], c["record"], age, c["meta"], deadline, facts)
+                if d["outcome"] == "ok" or (c["slug"], c["item"], c["task"], d["outcome"]) in seen:
+                    continue
+                eff = effective_mode(d["outcome"], env)
+                if eff == "off":
+                    continue
+                row = {"slug": c["slug"], "item": c["item"], "task": c["task"], "outcome": d["outcome"], "reason": d["reason"], "mode": eff}
+                if d["outcome"] in ("flag", "bump"):                          # a decision already on record (same fingerprint) is skipped and costs no tick
+                    fp = manager_ledger.fingerprint(d["outcome"], c["slug"], dict(facts, item=c["item"], task=c["task"], label=c["label"], rounds=_rounds(c["record"])))
+                    if fp in fps:
+                        continue
+                    row["fp"] = fp
+                    fps.add(fp)
+                pick = (row, d, c["slug"], c["item"], archived, False)
+                break
+    except Exception as e:               # the session is already closed here; nothing was acted on in this tick. Say so, then let it raise as before.
+        print(f"manager.judge_aborted: {type(e).__name__}: {e} (nothing acted on in this tick; scan session closed)", file=sys.stderr)
+        raise
+    # ACT outside the session (resolve_task._SCAN is None again): write-ahead intent, the one action, then its result.
+    if pick is not None:
+        row, d, slug, key, archived, from_file_next = pick
         _append(root, dict(row, kind="intent", at=now.isoformat()))                 # write-ahead: the decision is on record before it is acted on
-        if d["outcome"] not in OUTCOMES:
+        if not from_file_next and d["outcome"] not in OUTCOMES:
             done = "error: unknown outcome, held (nothing done)"                  # the list is closed; on record, and not retried for DEDUP_HOURS
-        elif eff == "dry-run":
+        elif row["mode"] == "dry-run":
             done = "dry-run: nothing done"
         else:
             try:
-                done = _act(d["outcome"], c["slug"], c["item"], d["reason"], root, now, d, replaced() if archived else None)
+                done = _act(d["outcome"], slug, key, d["reason"], root, now, d, replaced() if archived else None)
             except (store.StoreError, filing.FilingError, checklist.ChecklistError, manager_ledger.LedgerError, KeyError) as e:
                 done = f"error: {e}"                                              # on record, and not retried for DEDUP_HOURS
         _append(root, dict(row, kind="result", at=now.isoformat(), done=done))
