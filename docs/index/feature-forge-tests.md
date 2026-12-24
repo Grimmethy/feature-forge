@@ -12,7 +12,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/browser_grill_panel.mjs` -- Real-browser test of the repo chooser and grill panel against a fake chat plugin.
 - `tests/browser_grill_reopen.mjs` -- End-to-end test verifying the Grill panel session reopen behavior at 375px viewport width.
 - `tests/browser_milestone_filter.mjs` -- Playwright test verifying the milestone filter UI on mobile and desktop viewports.
-- `tests/browser_phone_layout.mjs` -- A Playwright script testing phone and desktop layouts with faked server data.
+- `tests/browser_phone_layout.mjs` -- A Playwright test verifying phone and desktop layouts with mocked API responses and viewport assertions.
 - `tests/browser_pieces_panel.mjs` -- Real-browser test verifying the sub-pieces panel rendering under checklist rows.
 - `tests/browser_proposals_panel.mjs` -- Real-browser test of the Proposals panel's ranking, dismissal, and outward request flows.
 - `tests/browser_proposals_server.py` -- A throwaway server for testing the browser proposals panel.
