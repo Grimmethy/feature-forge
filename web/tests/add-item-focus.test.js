@@ -52,3 +52,33 @@ test('a title already in the new form is not overwritten by the old form', async
   const { newForm } = await run({ typedDuringRedraw: true, newTitle: 'Typed in the new form' });
   assert.strictEqual(newForm.elements.title.value, 'Typed in the new form');
 });
+
+test('while the add request is pending the button reads Saving... and is disabled, values stay, and the done line is scrolled into view', async () => {
+  const oldForm = form({ title: 'Pending', body: 'keep me' });
+  const btn = { disabled: false, textContent: 'Add item' };
+  oldForm.querySelector = () => btn;
+  const newForm = form({});
+  const doc = { current: oldForm, err: { textContent: '' }, ok: { textContent: '', scrolled: false, scrollIntoView() { this.scrolled = true; } } };
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const sandbox = {
+    cur: 'alpha',
+    $: (id) => (id === 'checklist-add-form' ? doc.current : id === 'add-item-error' ? doc.err : doc.ok),
+    fetch: async () => { await gate; return { ok: true, text: async () => JSON.stringify({ id: 'FF-10' }) }; },
+    openFile: async () => { doc.current = newForm; },
+    encodeURIComponent, JSON, Error,
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(source + '; wireChecklistAdd();', sandbox);
+  const submitting = oldForm.onsubmit({ preventDefault() {} });
+  assert.strictEqual(btn.disabled, true);
+  assert.strictEqual(btn.textContent, 'Saving...');
+  assert.strictEqual(oldForm.elements.title.value, 'Pending');
+  assert.strictEqual(oldForm.elements.body.value, 'keep me');
+  release();
+  await submitting;
+  assert.strictEqual(doc.ok.textContent, 'Added FF-10');
+  assert.strictEqual(doc.ok.scrolled, true);
+  assert.strictEqual(btn.disabled, false);
+  assert.strictEqual(btn.textContent, 'Add item');
+});
