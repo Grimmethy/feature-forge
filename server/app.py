@@ -11,6 +11,7 @@ No timers and no polling: every response is computed when asked.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import posixpath
 import re
@@ -23,6 +24,7 @@ from flask import Flask, Response, abort, g, jsonify, request, send_from_directo
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from server.core import adopt_cases, checklist, checklist_deps, checklist_guard, checkoff, courtesy_star, failure_states, feature_search_runner, filing, goal_tags, grill, grill_rounds, order_sync, pins as pins_mod, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, rank_push, refile, repo_create, search_utils, stall, startup_sync, status, store, views  # noqa: E402
 from server.core.grill_rounds import GrillRoundError
+from server.core.derive_steps import _STEP_DEFS, derive_steps  # noqa: E402
 from server.merge_trigger import MergeSweepTrigger  # noqa: E402
 from server.routes.rank_changes import bp as rank_changes_bp  # noqa: E402
 
@@ -55,6 +57,28 @@ def _set_repo_line(text: str, name: str) -> str:
     lines = text.split("\n")
     at = 1 if lines and lines[0].startswith("#") else 0
     return "\n".join(lines[:at] + ["", f"repo: {name}"] + lines[at:])
+
+
+def _repo_steps(out: dict):
+    """The repo-setup steps for the repo page, derived by server/core/derive_steps.py on this request.
+
+    Returns (steps, status, stepsError). With no repo chosen there is nothing to set up. A failure is logged and reported as
+    stepsError, so the page shows 'Steps unavailable, reload' and no create control."""
+    name = out.get("name")
+    if not name:
+        return [], "no-repo", False
+    try:
+        remaining = derive_steps(
+            folderExists=bool(out.get("exists")),
+            registered=name in repo_create._registered_names(),
+            hasPipelineFolder=(repo_create._paths(name, None)["pipeline"] / "task-domains.json").is_file(),
+        )
+    except Exception:  # noqa: BLE001 - reported to the page; the page still renders
+        logging.getLogger(__name__).exception("derive_steps failed for repo %s", name)
+        return None, "unknown", True
+    left = {s["id"] for s in remaining}
+    steps = [{"id": sid, "label": label, "done": sid not in left} for sid, label in _STEP_DEFS]
+    return steps, ("steps-remain" if remaining else "complete"), False
 
 
 def _sse(gen) -> Response:
@@ -705,6 +729,7 @@ def create_app(root: Path | None = None) -> Flask:
         # A 'visibility: public' line in request.md only pre-selects the choice on the Create repo panel; nothing is created without the owner's press.
         m = re.search(r"^visibility:\s*(public|private)\s*$", store.read_file(slug, "request.md", froot()), re.M | re.I)
         out["visibility"] = m.group(1).lower() if m else "private"
+        out["steps"], out["status"], out["stepsError"] = _repo_steps(out)
         return jsonify(out)
 
     @app.post("/api/features/<slug>/repo")

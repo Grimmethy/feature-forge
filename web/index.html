@@ -124,6 +124,8 @@ body.detail #main{transform:none;visibility:visible}
 #grill{position:fixed;inset:0;z-index:30;width:100%;min-width:0;border-left:0}#gtext{font-size:16px}#gin .row2 button{flex:1}
 #toast{z-index:40;left:12px;right:12px}.pa-summary{min-height:40px}
 }
+@media (max-width:375px){.dsteps{display:grid;grid-template-columns:1fr}}
+.dsteps li.done{color:#666}
 </style></head><body>
 <div id="side">
   <header><button id="bMenu" aria-label="Menu" aria-expanded="false">&#9776;</button><b>Feature Forge</b><button id="bNew" class="primary" title="Describe a new feature">+ New</button><button id="bSort" title="Put features in priority order: drag a feature above the line to rank it" aria-pressed="false">Sort</button><button id="bRefresh" title="Reload the library">Refresh</button><div id="wqNote" class="warn" role="status" style="flex:1 1 100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" hidden>Work queue module not loaded — using legacy list.</div></header>
@@ -707,14 +709,16 @@ async function repoChooser(){
     <label>Existing repo<select id="rsel"><option value="">(none)</option>${repos.map(r=>`<option value="${esc(r.name)}"${r.name===now.name?' selected':''}${r.summary?' title="'+esc(r.summary)+'"':''}>${esc(r.name)}</option>`).join('')}</select></label>
     <label>or a new repo name<input id="rnew" placeholder="e.g. my-new-tool"></label>
     <div><button class="primary" type="submit">Use this repo</button></div></form>`;
-  if(now.name&&!now.exists)repoCreateBox(now.name,now.visibility);
+  if(now.name&&now.status==='steps-remain'){rcSteps=now.steps;repoCreateBox(now.name,now.visibility)}else if(now.name&&now.stepsError)$('view').insertAdjacentHTML('beforeend','<p><small>Steps unavailable, reload</small></p>');
   $('rf').onsubmit=async ev=>{ev.preventDefault();const name=$('rnew').value.trim()||$('rsel').value;if(!name){toast('Pick a repo or type a new name');return}
     try{await post(`/api/features/${cur}/repo`,{name});toast('Repo set: '+name);await refreshRepo();await openFile('request.md')}catch(e){toast(e.message)}}}
 /* Create repo: the first press shows the steps, the second press (Create now) does them. No dialog. */
 // After a good create the heading must not keep saying the repo does not exist (it looked like a failure and invited a second create).
 function rcDone(name){const h=$('rcreate')&&$('rcreate').querySelector('h3');if(h)h.textContent=name+' is created';const p=$('rcplan');if(p)p.style.display='none'}
+function dsteps(steps){return Array.isArray(steps)&&steps.length?'<ol class="dsteps">'+steps.map(s=>`<li class="${s.done?'done':'todo'}" data-step="${esc(s.id)}">${esc(s.label)}${s.done?' <small>(done)</small>':''}</li>`).join('')+'</ol>':''}
+let rcSteps=[];
 function repoCreateBox(name,preset){
-  $('view').insertAdjacentHTML('beforeend',`<div id="rcreate"><h3>${esc(name)} does not exist yet</h3><label>Who can see it on GitHub<select id="rcvis"><option value="private" selected>Private (default)</option><option value="public">Public</option></select></label><button id="rcplan" class="primary">Create repo</button><div id="rcsteps"></div></div>`);
+  $('view').insertAdjacentHTML('beforeend',`<div id="rcreate"><h3>${esc(name)} does not exist yet</h3><label>Who can see it on GitHub<select id="rcvis"><option value="private" selected>Private (default)</option><option value="public">Public</option></select></label>${dsteps(rcSteps)}<button id="rcplan" class="primary">Create repo</button><div id="rcsteps"></div></div>`);
   if(preset==='public')$('rcvis').value='public';
   const vis=()=>$('rcvis').value;
   const showPlan=async()=>{try{
