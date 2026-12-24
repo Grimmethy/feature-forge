@@ -20,6 +20,7 @@ try {
     page.on('pageerror', e => errors.push(e.message));
     await page.route('**/api/features', r => r.fulfill(json(feats)));
     await page.route('**/api/features/order', r => r.fulfill(json({ order: ['a'], rankSync: { synced: true } })));
+    await page.route('**/api/rank-changes', r => r.fulfill(json([])));
     await page.route('**/api/features/a/**', r => {
       const u = r.request().url();
       return r.fulfill(json(u.endsWith('/tree') ? [{ path: 'checklist.md', words: 9 }, { path: 'request.md', words: 2 }]
@@ -71,6 +72,23 @@ try {
       const warnText = await page.evaluate(() => { const v = document.querySelector('#view'); return v ? v.textContent : ''; });
       ok(warnText.includes('could not be opened'), '#view shows "could not be opened" for a 404 tree ' + warnText.slice(0, 80));
       await page.unroute('**/api/features/a/tree');
+      // Rank changes: the chip sits above the list, Undo is at least 44 px high, and a failed read shows its words on the chip.
+      await page.route('**/api/rank-changes', r => r.fulfill(json([{ entry_id: 'a', old_rank: 2, new_rank: 1, old_index: 1, reason: 'owner', event: 'reorder', at: '2026-12-23T09:00:00+00:00' }])));
+      await page.goto(base + '/', { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#rank-changes-chip [data-feature="rank-changes"]');
+      const chipAbove = await page.evaluate(() => document.querySelector('#rank-changes-chip').getBoundingClientRect().bottom <= document.querySelector('#filters').getBoundingClientRect().top);
+      ok(chipAbove, 'rank changes: the chip sits above #filters');
+      await page.click('#rank-changes-chip [data-feature="rank-changes"]');
+      await page.waitForSelector('#view .rc-undo');
+      const undoBox = await box('#view .rc-undo');
+      ok(undoBox.h >= 44, 'rank changes: Undo is at least 44 px high ' + undoBox.h);
+      ok(JSON.stringify(await wide()) === '[375]', 'rank changes list: no sideways scroll ' + JSON.stringify(await wide()));
+      await page.unroute('**/api/rank-changes');
+      await page.route('**/api/rank-changes', r => r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'boom' }) }));
+      await page.goto(base + '/', { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(() => document.querySelector('#rank-changes-chip').textContent.includes('could not be read'));
+      ok((await page.$$('#list [data-s="a"], #list [data-id="a"]')).length > 0, 'rank changes read failure: the chip says so and the feature list still has rows');
+      await page.unroute('**/api/rank-changes');
     } else {
       const side = await box('#side'), main = await box('#main');
       ok(side.w === 340 && main.seen && main.x === 340, 'desktop: list and detail side by side as before');

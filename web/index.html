@@ -14,6 +14,15 @@
 #filters{display:flex;flex-wrap:wrap;gap:4px;padding:4px 12px 8px}
 #list{overflow:auto;flex:1}
 #rankSync{padding:6px 12px;font-size:12px;color:var(--accent);border-bottom:1px solid var(--line)}#rankSync button{margin-left:6px;font-size:12px;padding:2px 8px}
+#rank-changes-chip{padding:4px 8px 0;font-size:12px;max-width:100%;overflow:hidden;overflow-wrap:anywhere}
+#rank-changes-chip button{min-height:40px;max-width:100%;font-size:12px;overflow-wrap:anywhere;text-align:left}
+.rc-col{display:flex;flex-direction:column;gap:8px;padding:8px 12px;min-width:0;max-width:100%}
+.rc-row{display:flex;flex-direction:column;gap:4px;min-width:0}
+.rc-field{min-width:0;overflow-wrap:anywhere}
+.rc-sep{border-top:1px solid var(--line)}
+.rc-undo-wrap{width:100%}
+.rc-undo{display:block;width:100%;min-height:44px;font-size:15px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);cursor:pointer}
+.rc-status{font-size:12px;color:var(--accent);overflow-wrap:anywhere}
 #wqNote{padding:6px 12px;font-size:12px;border-bottom:1px solid var(--line)}
 .card .grip{cursor:grab;color:var(--muted);margin-right:6px;user-select:none}.card .rk{color:var(--muted);font-size:11px;margin-right:4px}
 .row.done .ti .tag{display:inline-block;text-decoration:none}
@@ -122,6 +131,7 @@ body.detail #main{transform:none;visibility:visible}
 <div id="pinsStatus" role="status" style="display:none"></div>
   <div id="viewsRow" style="display:flex;gap:6px;padding:6px 12px 0"><button id="bBoard" title="Every item of every feature in three columns">Board</button><button id="bRepos" title="Features grouped by the repo they are built in">By repo</button><button id="bProposals" title="Scouted proposals ranked by value">Proposals</button><button id="bSweep" title="Check off items that are done but were never ticked. Shows a dry run first; nothing changes until you press the tick button.">Check off</button></div>
   <input id="q" placeholder="Filter features (Enter searches contents)">
+  <div id="rank-changes-chip" role="status"></div>
   <div id="filters"></div>
   <div id="searchAll"><button id="bSearchAll" title="Run the prior-art search for every feature the list shows, one after another">Search all filtered</button><div id="searchAllLine" role="status"></div></div>
   <div id="list"><div id="feature-list-status" class="card" role="status" aria-live="polite"><small>Loading features...</small></div></div>
@@ -151,6 +161,7 @@ body.detail #main{transform:none;visibility:visible}
 <script src="milestone-filter.js"></script>
 <script src="prior-art-view.js"></script>
 <script src="critical-client.js"></script>
+<script src="rank-changes.js"></script>
 <!-- The vendored work-queue list module (web/vendor/README.md). index.js throws when a part did not load; window.WorkQueue then stays unset. -->
 <script>window.__wqErrors=[];window.addEventListener('error',function(e){if(e&&e.filename&&e.filename.indexOf('vendor/work-queue')>=0)window.__wqErrors.push(e.message||String(e.error))})</script>
 <script src="vendor/work-queue/row-model.js"></script>
@@ -213,7 +224,38 @@ async function loadLibrary(){let r;try{r=await api('/api/features')}catch(e){
   throw e}
   features=r;
   try{const o=await api('/api/features/order');order=o.order||[];rankSync=o.rankSync||null}catch(e){/* the list still shows; ranks are just not marked */}
-  renderFilters();renderList();renderRankSync()}
+  renderFilters();renderList();renderRankSync();loadRankChanges()}
+
+// Rank changes (web/rank-changes.js): a chip above the list, fetched with each list load and never on a timer.
+let rankRows=[];
+async function loadRankChanges(){
+  const chip=$('rank-changes-chip');
+  try{rankRows=await window.RankChanges.fetchRankChanges();chip.innerHTML=window.RankChanges.rankChangesChipHtml(rankRows)}
+  catch(e){rankRows=[];console.error('rank changes could not be read: '+e.message);chip.innerHTML='<span>rank changes could not be read</span>'}
+}
+function openRankChanges(){
+  clearMain();showDetail();
+  const v=$('view');
+  v.innerHTML=window.RankChanges.rankChangesListHtml(rankRows,{reasonTitle:'reason',eventTitle:'event',atTitle:'at',undoLabel:'Undo'});
+  v.querySelectorAll('.rc-row').forEach(rowEl=>{
+    const btn=rowEl.querySelector('.rc-undo');
+    const f=features.find(x=>x.slug===btn.dataset.entry);
+    if(f)rowEl.querySelector('.rc-title').textContent=f.title;
+    const slot=document.createElement('div');slot.className='rc-status';slot.setAttribute('role','status');rowEl.appendChild(slot);
+  });
+}
+async function undoRank(btn){
+  const row=rankRows.find(r=>r.entry_id===btn.dataset.entry);
+  const slot=btn.closest('.rc-row').querySelector('.rc-status');
+  if(!row){slot.textContent='undo did not complete';return}
+  btn.disabled=true;
+  let res;
+  try{res=await window.RankChanges.undoRankChange(row)}catch(e){slot.textContent='undo did not complete';btn.disabled=false;return}
+  if(res.ok){slot.textContent='pinned';try{await loadLibrary()}catch(e){/* the list shows its own error */}}
+  else{slot.textContent=(res.body&&res.body.error)||(typeof res.body==='string'&&res.body)||'undo refused';btn.disabled=false}
+}
+$('rank-changes-chip').addEventListener('click',e=>{if(e.target.closest('[data-feature="rank-changes"]'))openRankChanges()});
+document.addEventListener('click',e=>{const b=e.target.closest('.rc-undo');if(b&&$('view').contains(b))undoRank(b)});
 
 // Phone layout (max-width 420px, see the style block): these two move between the list and the detail pane. They change nothing on a wide screen.
 const phone=()=>window.matchMedia('(max-width:420px)').matches;
