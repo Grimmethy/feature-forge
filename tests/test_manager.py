@@ -770,6 +770,132 @@ class HardLimitTests(unittest.TestCase):
             self.assertNotIn(word, code, word)
 
 
+class ScanSessionTickTests(Base):
+    """2026-12-24: one drain pass parsed 184,515 records because tick() judged outside a resolve_task scan session. The judging part of a tick
+    (candidates, file_next.decide, gather_facts + decider) runs inside ONE session; the session is closed before _act runs."""
+
+    def archived_fixture(self):
+        filed = (NOW - timedelta(minutes=150)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        arch = self.pipe / "queue" / "done" / "_archived_no_action"
+        arch.mkdir(parents=True)
+        for tid in ("t-arch-1", "t-arch-2"):
+            (arch / f"{tid}.json").write_text(json.dumps({"id": tid, "title": tid, "status": "done"}))
+        for n in range(3):                                           # records whose titles a missed id has to read
+            self.put("done", f"other-{n}", {"id": f"other-{n}", "title": f"Other {n}", "status": "done"})
+        store.write_file(self.slug, "checklist.md",
+                         f"# Checklist: Thing\n\n- [ ] FF-1 A <!-- task: t-arch-1 filed: {filed} deps: -->\n"
+                         f"- [ ] FF-2 B <!-- task: t-arch-2 filed: {filed} deps: -->\n"
+                         f"- [ ] FF-3 C <!-- task: t-gone filed: {filed} deps: -->\n", self.root)
+
+    def counting_title(self):
+        from server.core import resolve_task
+        reads: dict[str, int] = {}
+        real = resolve_task._title
+
+        def counting(path):
+            key = str(path)
+            if resolve_task._SCAN is None or key not in resolve_task._SCAN["titles"]:     # a real read of the record, not a cache hit
+                reads[key] = reads.get(key, 0) + 1
+            return real(path)
+        patcher = mock.patch.object(resolve_task, "_title", counting)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return reads
+
+    def test_tick_reads_each_record_once(self):
+        from server.core import resolve_task
+        self.archived_fixture()
+        labels = {c["item"]: c["label"] for c in manager.candidates(self.root)}
+        self.assertEqual((labels["FF-1"], labels["FF-2"], labels["FF-3"]), ("archived", "archived", None))
+        reads = self.counting_title()
+        gathered = []
+        real_gather = manager.gather_facts
+
+        def spy(*a, **k):
+            gathered.append(a[3])
+            return real_gather(*a, **k)
+        with mock.patch.object(manager, "gather_facts", spy):
+            r = manager.tick(self.root, NOW, "dry-run", decider=lambda *a: {"outcome": "ok", "reason": ""})
+        self.assertEqual(r["result"], "idle")
+        self.assertEqual(gathered.count("archived"), 2, "both archived candidates were judged (status.sync dry run)")
+        self.assertTrue(reads, "the missed id needed the title lookup")
+        self.assertEqual({k: v for k, v in reads.items() if v > 1}, {}, "every record title is read at most once per tick")
+        self.assertIsNone(resolve_task._SCAN)
+
+    def test_act_runs_outside_scan_session(self):
+        from server.core import resolve_task
+        self.put("blocked", "t-pend", {"status": "blocked"})
+        seen = []
+        real_act = manager._act
+
+        def rec(*a, **k):
+            seen.append(resolve_task._SCAN)
+            return real_act(*a, **k)
+        judged = []
+
+        def decider(*a):
+            judged.append(resolve_task._SCAN is not None)
+            return manager.decide(*a)
+        with mock.patch.object(manager, "_act", rec):
+            r = manager.tick(self.root, NOW, "on", decider=decider)
+        self.assertEqual(r["outcome"], "flag")
+        self.assertEqual(judged, [True], "judging runs inside the session")
+        self.assertEqual(seen, [None], "_act runs with no session open")
+        self.assertIsNone(resolve_task._SCAN)
+
+    def test_file_next_action_runs_after_session(self):
+        from server.core import file_next, resolve_task
+        seen, decided = [], []
+
+        def fake_decide(cands, root=None, env=None, seen=frozenset()):
+            decided.append(resolve_task._SCAN is not None)
+            return {"slug": self.slug, "key": "FF-1", "outcome": "file-next", "reason": "next item"}
+
+        def rec(*a, **k):
+            seen.append(resolve_task._SCAN)
+            return "filed FF-1 as t-x"
+        with mock.patch.object(file_next, "decide", fake_decide), mock.patch.object(manager, "_act", rec):
+            r = self.tick("on", env_overrides={"FEATUREFORGE_MANAGER_FILE_NEXT": "on"})
+        self.assertEqual((r["result"], r["outcome"], r["done"]), ("handled", "file-next", "filed FF-1 as t-x"))
+        self.assertEqual(decided, [True])
+        self.assertEqual(seen, [None])
+        self.assertEqual([x["kind"] for x in self.ledger()], ["intent", "result"])
+        self.assertIsNone(resolve_task._SCAN)
+
+    def test_decider_raises_session_closed_earlier_actions_kept(self):
+        from server.core import resolve_task
+        old = (NOW - timedelta(minutes=200)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        new = (NOW - timedelta(minutes=130)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        store.write_file(self.slug, "checklist.md", f"# Checklist: Thing\n\n- [ ] FF-1 A <!-- task: t-a filed: {old} deps: -->\n- [ ] FF-2 B <!-- task: t-b filed: {new} deps: -->\n", self.root)
+        self.put("blocked", "t-a", {"status": "blocked"})
+        self.put("blocked", "t-b", {"status": "blocked"})
+        seen = []
+
+        def rec(*a, **k):
+            seen.append((a[2], resolve_task._SCAN))
+            return "note written"
+
+        def decider(label, record, *a):                               # candidate 1 (t-a) gets a flag, candidate 2 (t-b) raises
+            if record.get("status") == "blocked" and decider.calls:
+                raise RuntimeError("decider broke")
+            decider.calls += 1
+            return {"outcome": "flag", "reason": "blocked"}
+        decider.calls = 0
+        with mock.patch.object(manager, "_act", rec):
+            r = manager.tick(self.root, NOW, "on", decider=decider)
+        self.assertEqual((r["item"], r["outcome"]), ("FF-1", "flag"))
+        self.assertEqual(seen, [("FF-1", None)], "candidate 1 is acted on, outside the session")
+        self.assertIsNone(resolve_task._SCAN)
+        # The next tick judges candidate 2 first (1 is on record): the decider raises, the session is closed, the abort is said, nothing acted.
+        err = io.StringIO()
+        with mock.patch.object(manager, "_act", rec), contextlib.redirect_stderr(err):
+            with self.assertRaises(RuntimeError):
+                manager.tick(self.root, NOW, "on", decider=decider)
+        self.assertIsNone(resolve_task._SCAN)
+        self.assertIn("manager.judge_aborted: RuntimeError", err.getvalue())
+        self.assertEqual(seen, [("FF-1", None)])
+
+
 if __name__ == "__main__":
     unittest.main()
 
