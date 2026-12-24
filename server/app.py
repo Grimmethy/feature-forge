@@ -673,8 +673,11 @@ def create_app(root: Path | None = None) -> Flask:
             new_id = checklist.add_item(slug=slug, title=title.strip(), body=str(body.get("body", "")),
                                   premium=premium, deps=deps, root=froot(), milestone=body.get("milestone"))
         except ValueError as e:
-            status = 404 if "not found" in str(e).lower() else 400
-            return jsonify({"error": str(e)}), status
+            msg = str(e) or "the checklist item was refused"
+            status = 404 if "not found" in msg.lower() else 400
+            return jsonify({"error": msg}), status
+        except store.StoreError as e:
+            return jsonify({"error": str(e) or "checklist.md could not be written"}), 409
         return jsonify({"id": new_id}), 201
 
     @app.post("/api/grill/<slug>/<sid>/proposal")
