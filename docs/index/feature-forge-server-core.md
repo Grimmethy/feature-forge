@@ -5,7 +5,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 
 ## adopt
 
-- `server/core/adopt_cases.py` -- Records adopt-or-build decisions for features as idempotent JSONL cases.
+- `server/core/adopt_cases.py` -- It defines functions to read, query, and record adopt-or-build decisions from JSONL files.
 - `server/core/adopt_pending.py` -- Manages a marker file tracking which feature adoption questions await owner responses.
 
 ## checklist
@@ -50,7 +50,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 
 ## rank
 
-- `server/core/rank_changes.py` -- Reads today's rank moves from a JSONL file and undoes a rank change by restoring the old position.
+- `server/core/rank_changes.py` -- Python code defining today_moves and undo_move functions for rank changes with a JSONL moves file.
 - `server/core/rank_push.py` -- Sends non-done feature ranks to the dashboard API and records the push result.
 
 ## test
@@ -93,6 +93,6 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `server/core/stall.py` -- Computes stall colours for features based on queue state and activity age.
 - `server/core/startup_sync.py` -- Runs a one-time sync in a background thread after the server starts listening.
 - `server/core/status.py` -- A Python module defining status sync logic with task lookup, project search, and stamp parsing functions.
-- `server/core/store.py` -- It defines a Python module managing Markdown feature files with statuses, ordering, and completion tracking.
+- `server/core/store.py` -- A Python module implementing a Markdown-based feature store with atomic file operations and status tracking.
 - `server/core/views.py` -- Read-only views for a library board, repo roll-up, and dependency graph.
 <!-- wiki-index:end -->
