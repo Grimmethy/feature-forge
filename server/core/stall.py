@@ -199,7 +199,7 @@ def _search_failed(slug: str, root) -> bool:
     return bool(_SEARCH_FAILED_RE.match(first.strip()))
 
 
-def feature_stall(slug: str, root, index: dict, now: float) -> dict:
+def feature_stall(slug: str, root, index: dict, now: float, repo: str = "", open_items: int = 0) -> dict:
     """{colour, line, more, piece, since, detail} for one feature with open work. `detail` is the stuck piece's question or block reason."""
     units = []
     found_units, started = _pieces_of(slug, root)
@@ -248,7 +248,12 @@ def feature_stall(slug: str, root, index: dict, now: float) -> dict:
         since = _last_change(oldest["rec"])
         line = "%s %s%s" % (oldest["label"], words[oldest["state"]], (" · " + age_text(now - since)) if since else "")
         return {"colour": "yellow", "line": line, "more": len(waiting) - 1, "piece": oldest["label"], "since": since, "detail": ""}
-    line = ("no change · " + age_text(now - newest)) if newest else "nothing filed yet"
+    if newest:
+        line = "no change · " + age_text(now - newest)
+    elif open_items > 0 and not repo:
+        line = "no repo chosen"
+    else:
+        line = "nothing filed yet"
     return {"colour": "yellow", "line": line, "more": 0, "piece": "", "since": newest, "detail": ""}
 
 
