@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import checklist, filing, grill, manager_ledger, status, store
@@ -66,6 +67,11 @@ def managed_slugs(env=None, root: Path | None = None) -> list[str]:
 
 
 def built_by_merged_task(slug: str, item_id: str, root: Path | None = None) -> str | None:
+    """The id of the merged task that built this item, or None (the owner check is _build_check)."""
+    return _build_check(slug, item_id, root)[0]
+
+
+def _build_check(slug: str, item_id: str, root: Path | None = None) -> tuple:
     """The id of a MERGED task in the feature's repo pipeline that already built this item, or None. A hand carry that built several items is filed under one
     item (or none), so another item it names would be filed again: owner 2026-12-15 (FF-3 of work-queue-order-file, built and merged by one carry with FF-2).
     A merged done record counts when its file name carries the item id as a word (carry titles name their items) and its text names the item id
@@ -79,8 +85,9 @@ def built_by_merged_task(slug: str, item_id: str, root: Path | None = None) -> s
         title = next((f["title"] for f in title if f["slug"] == slug), "")
         names = [p for p in (pipeline / "queue" / "done").glob("*.json") if re.search(rf"(?:^|-){re.escape(item_id.lower())}(?:-|$)", p.stem)]
     except Exception:
-        return None
+        return None, None
     phrase = title.split(":")[0].strip().lower()
+    passed = []
     word = re.compile(rf"\b{re.escape(item_id)}\b", re.I)
     for p in names:
         try:
@@ -91,9 +98,28 @@ def built_by_merged_task(slug: str, item_id: str, root: Path | None = None) -> s
             continue
         ctx = rec.get("promptContext") if isinstance(rec.get("promptContext"), dict) else {}
         text = (str(rec.get("title") or "") + "\n" + str(ctx.get("rawText") or "")).lower()
+        title_text = str(rec.get("title") or "").lower()
+        fs = rec.get("featureSlug")
+        if isinstance(fs, str) and fs:
+            built = fs == slug
+        else:
+            built = bool(word.search(title_text) and ((phrase and phrase in title_text) or slug in title_text))
+        if built:
+            return str(rec.get("id") or p.stem), None
         if word.search(text) and ((phrase and phrase in text) or slug in text):
-            return str(rec.get("id") or p.stem)
-    return None
+            passed.append((p.stem, fs if isinstance(fs, str) and fs else None))
+    return None, (passed[0] if passed else None)
+
+
+def _note_passed_over(slug: str, item_id: str, passed: tuple, root: Path | None) -> None:
+    """Write one line to the feature's notes naming the merged task of ANOTHER feature that was passed over as this item's build
+    (its file stem and featureSlug, or none). Written once per task: a line that already names it is left alone."""
+    stem, fs = passed
+    from . import manager                                  # manager imports this module, so the import is local
+    p = manager._root(root) / slug / "notes.md"
+    if p.exists() and f"{item_id}: passed over {stem} " in p.read_text(encoding="utf-8"):
+        return
+    manager._note(slug, item_id, f"passed over {stem} (featureSlug {fs or 'none'}): not a build of this feature; filed anyway", root, datetime.now(timezone.utc))
 
 
 def next_unit(slug: str, root: Path | None = None) -> dict | None:
@@ -131,8 +157,12 @@ def next_unit(slug: str, root: Path | None = None) -> dict | None:
         ready.append((_milestone_rank(it), pos, it, unit))
     ready.sort(key=lambda r: (r[0], r[1]))                # earliest open milestone first inside this feature; file order breaks ties
     for _rank, _pos, it, unit in ready:
-        if unit["piece"] is None and built_by_merged_task(slug, it["id"], root):
-            continue                                      # already built by a merged carry: never file it again; the owner or the check-off ticks it
+        if unit["piece"] is None:
+            built, passed = _build_check(slug, it["id"], root)
+            if passed:
+                _note_passed_over(slug, it["id"], passed, root)
+            if built:
+                continue                                      # already built by a merged carry: never file it again; the owner or the check-off ticks it
         return unit
     return None
 
