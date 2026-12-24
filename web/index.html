@@ -428,7 +428,7 @@ async function searchAllFiltered(){
 }
 async function startEdit(){
   if(!cur||!curPath)return;const f=await api(`/api/features/${cur}/file?path=${encodeURIComponent(curPath)}`);
-  $('edit').value=f.text;$('view').style.display='none';$('edit').style.display='block';editing=true;
+  const ed=$('edit');ed.style.display='block';ed.value=f.text;ed.setSelectionRange(0,0);ed.scrollTop=0;$('view').style.display='none';editing=true;
   $('bView').className='';$('bEdit').className='on';$('bSave').style.display='';
 }
 async function save(){
