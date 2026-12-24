@@ -1,4 +1,5 @@
 """Tests for grill_seed module: docs_section and tree_lines helpers."""
+import json
 import os
 import tempfile
 import unittest
@@ -144,6 +145,99 @@ class TestGrillSeed(unittest.TestCase):
         # Check that truncation happened (we have many files)
         self.assertTrue(stats.get("tree_truncated", False),
                         "Tree should be truncated when there are many files")
+
+
+class TestReviewerLessons(unittest.TestCase):
+    """Loader, block renderer and writer for reviewer-lessons.json, using tmp_path-style fixtures only."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.tmp_path = Path(self.tmp)
+        self.path = self.tmp_path / 'reviewer-lessons.json'
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _write(self, data):
+        self.path.write_text(json.dumps(data), encoding='utf-8')
+
+    def test_block_contains_top5_classes_and_examples(self):
+        self._write([{'class': f'c{i}', 'example': f'ex{i}', 'count': i} for i in range(1, 8)])
+        block = grill_seed.reviewer_lessons_block(self.path)
+        for i in range(3, 8):
+            self.assertIn(f'c{i}', block)
+            self.assertIn(f'ex{i}', block)
+        for i in (1, 2):
+            self.assertNotIn(f'c{i}', block)
+        top, skipped = grill_seed.load_reviewer_lessons(self.path)
+        self.assertEqual(len(top), 5)
+        self.assertEqual(skipped, 0)
+
+    def test_only_class_or_only_example_is_skipped(self):
+        cases = {
+            'only class': {'class': 'naming', 'count': 3},
+            'only example': {'example': 'use snake_case', 'count': 3},
+        }
+        for label, item in cases.items():
+            with self.subTest(label):
+                self._write([item])
+                top, skipped = grill_seed.load_reviewer_lessons(self.path)
+                self.assertEqual(top, [])
+                self.assertEqual(skipped, 1)
+                self.assertEqual(grill_seed.reviewer_lessons_block(self.path), '')
+
+    def test_non_numeric_count_is_skipped_without_raising(self):
+        for bad in ('3', None, True):
+            with self.subTest(count=bad):
+                self._write([{'class': 'bad-count', 'example': 'nope', 'count': bad}])
+                try:
+                    top, skipped = grill_seed.load_reviewer_lessons(self.path)
+                    block = grill_seed.reviewer_lessons_block(self.path)
+                except Exception as exc:
+                    self.fail(f'raised for count {bad!r}: {exc}')
+                self.assertEqual(top, [])
+                self.assertEqual(skipped, 1)
+                self.assertNotIn('bad-count', block)
+
+    def test_complete_top_item_survives_malformed_neighbours(self):
+        self._write([
+            {'class': 'only-class', 'count': 99},
+            {'example': 'only-example', 'count': 99},
+            {'class': 'str-count', 'example': 'x', 'count': 'many'},
+            'not a dict',
+            {'class': 'top-class', 'example': 'top example text', 'count': 10},
+        ])
+        block = grill_seed.reviewer_lessons_block(self.path)
+        self.assertIn('top-class', block)
+        self.assertIn('top example text', block)
+        top, skipped = grill_seed.load_reviewer_lessons(self.path)
+        self.assertEqual(top[0]['class'], 'top-class')
+        self.assertEqual(skipped, 4)
+
+    def test_writer_increments_count_per_class(self):
+        verdict = {'reasons': [{'class': 'naming', 'reason': 'first reason'}]}
+        grill_seed.write_reviewer_lessons(verdict, self.path)
+        grill_seed.write_reviewer_lessons(verdict, self.path)
+        data = json.loads(self.path.read_text(encoding='utf-8'))
+        self.assertEqual(len(data), 1)
+        self.assertEqual(data[0]['count'], 2)
+
+    def test_writer_updates_example_to_latest_reason(self):
+        grill_seed.write_reviewer_lessons({'reasons': [{'class': 'naming', 'reason': 'old'}]}, self.path)
+        grill_seed.write_reviewer_lessons({'reasons': [{'class': 'naming', 'reason': 'latest'}]}, self.path)
+        data = json.loads(self.path.read_text(encoding='utf-8'))
+        self.assertEqual(data[0]['example'], 'latest')
+        self.assertEqual(data[0]['count'], 2)
+
+    def test_writer_failure_logs_and_does_not_raise(self):
+        blocker = self.tmp_path / 'blocker'
+        blocker.write_text('a file, not a directory')
+        target = blocker / 'reviewer-lessons.json'
+        with self.assertLogs(level='WARNING') as logs:
+            grill_seed.write_reviewer_lessons({'reasons': [{'class': 'naming', 'reason': 'r'}]}, target)
+        self.assertTrue(any('could not write' in m for m in logs.output))
+        self.assertFalse(target.exists())
 
 
 if __name__ == "__main__":
