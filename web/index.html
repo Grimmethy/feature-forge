@@ -4,6 +4,8 @@
 <style>
 :root{--bg:#14151a;--panel:#1c1e25;--line:#2c2f3a;--text:#e6e6ea;--muted:#9a9aa6;--accent:#d9a441;--ok:#5fb37a}
 @media (prefers-color-scheme:light){:root{--bg:#f6f4ef;--panel:#fff;--line:#d9d5ca;--text:#1d1d22;--muted:#6c6c78;--accent:#9a6a00;--ok:#2e7d4f}}
+.pinBtn{min-width:40px;min-height:40px;padding:0 8px;margin-left:6px;font-size:16px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}\n.pinBtn.on{border-color:var(--accent);color:var(--accent);background:rgba(217,164,65,.12)}\n#pinsStatus{padding:6px 12px;font-size:12px;color:var(--accent);border-bottom:1px solid var(--line)}\n#pinsStatus.unreadable{color:#e5534b}
+#similar a{color:var(--text);text-decoration:underline}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif;display:flex;height:100vh}
 #side{width:340px;min-width:260px;border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column}
 #side header{padding:10px 12px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center}
@@ -11,13 +13,31 @@
 #q{margin:8px 12px 4px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text)}
 #filters{display:flex;flex-wrap:wrap;gap:4px;padding:4px 12px 8px}
 #list{overflow:auto;flex:1}
+#rankSync{padding:6px 12px;font-size:12px;color:var(--accent);border-bottom:1px solid var(--line)}#rankSync button{margin-left:6px;font-size:12px;padding:2px 8px}
+#rank-changes-chip{padding:4px 8px 0;font-size:12px;max-width:100%;overflow:hidden;overflow-wrap:anywhere}
+#rank-changes-chip button{min-height:40px;max-width:100%;font-size:12px;overflow-wrap:anywhere;text-align:left}
+.rc-col{display:flex;flex-direction:column;gap:8px;padding:8px 12px;min-width:0;max-width:100%}
+.rc-row{display:flex;flex-direction:column;gap:4px;min-width:0}
+.rc-field{min-width:0;overflow-wrap:anywhere}
+.rc-sep{border-top:1px solid var(--line)}
+.rc-undo-wrap{width:100%}
+.rc-undo{display:block;width:100%;min-height:44px;font-size:15px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);cursor:pointer}
+.rc-status{font-size:12px;color:var(--accent);overflow-wrap:anywhere}
+#wqNote{padding:6px 12px;font-size:12px;border-bottom:1px solid var(--line)}
+.card .grip{cursor:grab;color:var(--muted);margin-right:6px;user-select:none}.card .rk{color:var(--muted);font-size:11px;margin-right:4px}
+.row.done .ti .tag{display:inline-block;text-decoration:none}
+.chain{text-align:left;margin:4px 0;padding-left:22px;overflow-wrap:anywhere}.pieces .pbtn{font-size:11px;padding:1px 7px;margin-left:6px}.pieces .markform{margin:4px 0 2px 22px}
+.markform{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 2px 52px}.markform input{flex:1;min-width:180px;padding:4px 6px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px}
+.card.dragging{opacity:.4}.card.over{box-shadow:inset 0 3px 0 var(--accent)}
+.sortline{padding:6px 12px;font-size:12px;color:var(--muted);border-top:2px dashed var(--line);background:rgba(127,127,127,.06)}.sortline.over{box-shadow:inset 0 3px 0 var(--accent)}
 .card{padding:8px 12px;border-top:1px solid var(--line);cursor:pointer}
 .card:hover{background:rgba(127,127,127,.12)}.card.on{background:rgba(217,164,65,.18)}
 .card .t{display:flex;justify-content:space-between;gap:8px}.card .t span:first-child{font-weight:600}
-.card small{color:var(--muted)}
+.card small{color:var(--muted);overflow-wrap:anywhere}
 .chip{font-size:11px;padding:1px 7px;border-radius:10px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
 .chip.Done{color:var(--ok);border-color:var(--ok)}.chip.Building,.chip.Filed{color:var(--accent);border-color:var(--accent)}
-.bar{height:5px;background:var(--line);border-radius:3px;margin-top:5px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}
+.bar{height:5px;background:var(--line);border-radius:3px;margin-top:5px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}.bar.red{background:rgba(229,83,75,.35)}.bar.red i{background:#e5534b}.bar.yellow{background:rgba(212,167,44,.35)}.bar.yellow i{background:#d4a72c}.stall{font-size:12px;margin-top:4px;cursor:pointer;text-decoration:underline dotted}.stall.red{color:#e5534b}.stall.green{color:var(--ok);cursor:default;text-decoration:none;display:flex;white-space:nowrap}.stall.green .t{overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1 1 auto}.stall.green .a{flex:none}.stall.yellow{color:#d4a72c}.stallnote{border-left:4px solid #d4a72c;padding:6px 10px;margin:0 0 10px}.stallnote.red{border-color:#e5534b}.stallnote pre{white-space:pre-wrap;font-size:12px;max-height:240px;overflow:auto}
+.pa-summary{padding:6px 10px;margin:0 0 10px;border:1px solid var(--line);border-radius:6px;cursor:pointer;font-size:13px}.pa-summary.red,.pa-state.red{color:#e5534b;border-color:#e5534b}.pa-summary.muted,.pa-state.muted{color:var(--muted)}.pa-answer{display:inline-flex;gap:4px;flex-wrap:wrap}.pa-answer input{width:140px}.pa-search button,#bSearchAll{min-height:44px;min-width:44px;white-space:nowrap}#searchAll{padding:0 12px 8px;overflow-wrap:anywhere}.pa-search{overflow-wrap:anywhere}#tree .f[data-p="prior-art.md"]{min-height:44px;align-items:center}
 #main{flex:1;display:flex;flex-direction:column;min-width:0}
 #top{display:flex;gap:8px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--panel)}
 #top .path{flex:1;font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -32,11 +52,15 @@ button.on,button.primary{border-color:var(--accent);color:var(--accent)}
 #edit{flex:1;display:none;border:0;padding:20px 28px;background:var(--bg);color:var(--text);font:14px/1.5 ui-monospace,monospace;resize:none;outline:none}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--line);min-width:0;max-width:100%}
 .row .id{font-family:ui-monospace,monospace;color:var(--muted);min-width:42px}.row.done .ti{text-decoration:line-through;color:var(--muted)}
-.row small{color:var(--muted)}.tag{font-size:11px;border:1px solid var(--line);border-radius:8px;padding:0 6px;margin-left:4px}
+.msbar{display:flex;flex-wrap:wrap;gap:6px;padding:6px 0}.msbar button[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:var(--accent)}
+.row small{color:var(--muted)}.tag{font-size:11px;border:1px solid var(--line);border-radius:8px;padding:0 6px;margin-left:4px}.tag.lost{color:#fff;background:#b3402e;border-color:#b3402e;font-weight:600}
 .hit{padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer}.hit small{color:var(--muted);display:block}
 form.nf{display:flex;flex-direction:column;gap:8px;max-width:620px}
 form.nf input,form.nf textarea{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px;font:inherit}
 form.nf textarea{min-height:180px}
+#dupq{border:1px solid var(--accent);border-radius:6px;padding:10px;display:flex;flex-direction:column;gap:8px}
+#dupq[hidden]{display:none}
+#dupq button{min-height:44px;font:inherit}
 #toast{position:fixed;right:16px;bottom:16px;background:var(--panel);border:1px solid var(--accent);border-radius:8px;padding:8px 14px;opacity:0;pointer-events:none}
 #toast.show{animation:fade 4s forwards}@keyframes fade{0%,80%{opacity:1}100%{opacity:0}}
 #grill{width:430px;min-width:340px;border-left:1px solid var(--line);background:var(--panel);display:none;flex-direction:column}
@@ -50,7 +74,7 @@ form.nf textarea{min-height:180px}
 #gin .row2{display:flex;gap:6px;flex-wrap:wrap}
 .repo-opt{padding:6px 0;border-bottom:1px solid var(--line)}.repo-opt small{color:var(--muted);display:block}
 #prop{border-top:1px solid var(--line);padding:8px;display:none;max-height:40%;overflow:auto;font-size:13px}
-.pop{padding:4px 0;border-bottom:1px solid var(--line)}.pop.bad{color:var(--muted)}
+.pop{padding:4px 0;border-bottom:1px solid var(--line)}.pop.bad{color:var(--muted)}.pwarn{display:block;color:var(--accent)}
 .pieces{list-style:none;margin:8px 0 0;padding:0}.piece{display:flex;gap:6px;align-items:baseline;padding:2px 0;font-size:13px}.piece.done b{color:var(--ok)}.piece b{font-family:ui-monospace,monospace;min-width:34px;color:var(--muted)}.piece.done .pt{color:var(--muted)}.tag.need{color:var(--accent);border-color:var(--accent)}.tag.merged{color:var(--ok);border-color:var(--ok)}
 .row .acts{margin-left:auto;text-align:right;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;max-width:100%;min-width:0}.warn{color:var(--accent)}.row .acts button{margin-left:4px}.row .acts small{display:block}.tag.lock{color:var(--accent);border-color:var(--accent)}
 .board{display:grid;grid-template-columns:repeat(3,minmax(220px,1fr));gap:14px}.board h3{margin:0 0 4px;font-size:14px;color:var(--muted)}
@@ -68,96 +92,279 @@ form.rf select,form.rf input{background:var(--bg);color:var(--text);border:1px s
 .prop-evidence li{list-style:none}.prop-evidence li::before{content:"📎 "}
 .prop-outward{font-size:10px;padding:1px 6px;border-radius:8px;border:1px solid var(--accent);color:var(--accent);background:rgba(217,164,65,.1)}
 .prop-acts{margin-top:4px;text-align:right}.prop-acts button{margin-left:4px;font-size:12px;padding:3px 8px}
+#bMenu,#bBack{display:none}
+/* Phone layout: the list and the detail pane stack (never side by side); the detail slides in over the list. */
+@media (max-width:420px){
+body{flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
+#side{width:100%;min-width:0;flex:1;min-height:0;border-right:0}
+#bMenu{display:inline-block}#side header{flex-wrap:wrap}
+/* the top bar is the menu button, the search box and the filter chips; everything else is behind the menu button */
+#bSort,#bRefresh,#viewsRow,#searchAll{display:none!important}
+#side.menu #bSort,#side.menu #bRefresh{display:inline-block!important}#side.menu #viewsRow{display:flex!important;flex-wrap:wrap}#side.menu #searchAll{display:block!important;padding-top:6px}
+#q{margin:6px 8px 2px;font-size:16px}#filters{padding:4px 8px 6px}
+button,select,input:not([type=checkbox]),#q{min-height:40px}button{min-width:40px}
+#main{position:fixed;inset:0;z-index:20;background:var(--bg);transform:translateX(100%);visibility:hidden;transition:transform .2s,visibility .2s}
+body.detail #main{transform:none;visibility:visible}
+#bBack{display:inline-block}
+#top{flex-wrap:wrap;gap:6px;padding:6px 8px}#top .path{flex:1 1 calc(100% - 100px);white-space:normal;overflow-wrap:anywhere}#file-msg,#critStatus{overflow-wrap:anywhere}
+#body{flex-direction:column}
+#tree{width:100%;flex:none;max-height:30vh;border-right:0;border-bottom:1px solid var(--line)}
+.f{min-height:40px;align-items:center;overflow-wrap:anywhere}
+#view{padding:12px 10px;max-width:100%;overflow-wrap:anywhere;overflow-x:hidden}
+#edit{padding:12px 10px;font-size:16px;min-width:0}
+#view table{display:block;max-width:100%;overflow-x:auto}#view pre{white-space:pre-wrap}#view img,#view svg{max-width:100%;height:auto}
+#view a[data-md]{display:inline-block;min-height:40px;line-height:40px}
+.row .ti{flex:1 1 200px;min-width:0}.row .acts{margin-left:0;justify-content:flex-start;text-align:left;width:100%}
+.markform{margin-left:0}.markform input{min-width:0;flex:1 1 100%}
+.piece{flex-wrap:wrap}.pieces .pbtn{margin-left:0;font-size:13px}
+.board{grid-template-columns:minmax(0,1fr)}
+.stall{min-height:40px}.stall.green{min-height:0}.stall:not(.green){display:flex;align-items:center}
+.pop{display:flex;align-items:center;gap:8px;min-height:40px}
+.hit{min-height:40px}form.nf,form.rf{max-width:100%}form.nf input,form.nf textarea{width:100%;font-size:16px}
+#grill{position:fixed;inset:0;z-index:30;width:100%;min-width:0;border-left:0}#gtext{font-size:16px}#gin .row2 button{flex:1}
+#toast{z-index:40;left:12px;right:12px}.pa-summary{min-height:40px}
+}
 </style></head><body>
 <div id="side">
-  <header><b>Feature Forge</b><button id="bNew" class="primary" title="Describe a new feature">+ New</button><button id="bRefresh" title="Reload the library">Refresh</button></header>
-  <div style="display:flex;gap:6px;padding:6px 12px 0"><button id="bBoard" title="Every item of every feature in three columns">Board</button><button id="bRepos" title="Features grouped by the repo they are built in">By repo</button><button id="bProposals" title="Scouted proposals ranked by value">Proposals</button></div>
-  <input id="q" placeholder="Search every feature (press Enter)">
+  <header><button id="bMenu" aria-label="Menu" aria-expanded="false">&#9776;</button><b>Feature Forge</b><button id="bNew" class="primary" title="Describe a new feature">+ New</button><button id="bSort" title="Put features in priority order: drag a feature above the line to rank it" aria-pressed="false">Sort</button><button id="bRefresh" title="Reload the library">Refresh</button><div id="wqNote" class="warn" role="status" style="flex:1 1 100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" hidden>Work queue module not loaded — using legacy list.</div></header>
+  <div id="rankSync" role="status" style="display:none"></div>
+<div id="pinsStatus" role="status" style="display:none"></div>
+  <div id="viewsRow" style="display:flex;gap:6px;padding:6px 12px 0"><button id="bBoard" title="Every item of every feature in three columns">Board</button><button id="bRepos" title="Features grouped by the repo they are built in">By repo</button><button id="bProposals" title="Scouted proposals ranked by value">Proposals</button><button id="bSweep" title="Check off items that are done but were never ticked. Shows a dry run first; nothing changes until you press the tick button.">Check off</button></div>
+  <input id="q" placeholder="Filter features (Enter searches contents)">
+  <div id="rank-changes-chip" role="status"></div>
   <div id="filters"></div>
-  <div id="list"></div>
+  <div id="searchAll"><button id="bSearchAll" title="Run the prior-art search for every feature the list shows, one after another">Search all filtered</button><div id="searchAllLine" role="status"></div></div>
+  <div id="list"><div id="feature-list-status" class="card" role="status" aria-live="polite"><small>Loading features...</small></div></div>
 </div>
 <div id="main">
-  <div id="top"><span class="path" id="path">Pick a feature, or create one.</span>
-    <button id="bRepo" style="display:none" title="Which repo is this feature built in?">Choose repo</button><button id="bGrill" class="primary" style="display:none" title="Interview me about this feature">&#128293; Grill</button><button id="bGraph" style="display:none" title="The dependency graph of this feature">Graph</button><button id="bView" class="on" style="display:none">View</button><button id="bEdit" style="display:none">Edit</button><button id="bSave" class="primary" style="display:none">Save</button></div>
+  <div id="top"><button id="bBack" title="Back to the feature list">&#8249; List</button><span class="path" id="path">Pick a feature, or create one.</span><span id="file-msg" class="warn" style="display:none;margin-left:8px;font-size:13px"></span>
+    <button id="bRepo" style="display:none" title="Which repo is this feature built in?">Choose repo</button><button id="bGrill" class="primary" style="display:none" title="Interview me about this feature">&#128293; Grill</button><button id="bGraph" style="display:none" title="The dependency graph of this feature">Graph</button><button id="bView" class="on" style="display:none">View</button><button id="bEdit" style="display:none">Edit</button><button id="bSave" class="primary" style="display:none">Save</button><button id="bSetCrit" style="display:none" title="Make this feature the critical one">Set critical</button><button id="bClearCrit" style="display:none" title="Clear the critical slot">Clear critical</button><span id="slotBadge" class="tag need" style="display:none">critical</span><span id="critStatus" class="warn" style="font-size:13px"></span></div>
   <div id="body"><div id="tree"></div><div id="view"></div><textarea id="edit" spellcheck="false"></textarea></div>
 </div>
 <div id="grill" data-state="idle">
   <header><b id="gtitle">Grill</b><button id="gclose" title="Hide the panel (the session keeps running)">Hide</button></header>
   <div id="gt"></div>
-  <div style="padding:8px"><button id="gstart" class="primary">Start the interview</button></div>
+  <div id="gresume" style="padding:8px 8px 0" data-testid="grill-resume"></div>
+  <div style="padding:8px"><button id="gstart" class="primary">Start the interview</button> <label style="font-size:12px">Model for the next session <select id="gmodelsel" title="Applies to the next session only"><option value="">Automatic</option><option value="local">Local</option><option value="claude">Cloud lane</option></select></label> <span id="gmodel" data-testid="grill-model" style="font-size:12px"></span><div id="gmodelwhy" data-testid="grill-model-reason" class="warn" style="font-size:12px"></div></div>
   <div id="gin"><textarea id="gtext" placeholder="Your answers (Ctrl+Enter sends)"></textarea>
     <div class="row2"><button id="gsend" class="primary">Send</button><button id="gsave" title="Append this conversation to interview.md">Save to interview</button><button id="grev" title="Read the newest checklist proposal in this conversation">Review proposal</button><button id="gend" title="End the session (press twice if it is unsaved)">End</button></div></div>
   <div id="prop" data-count="0"></div>
 </div>
 <div id="toast"></div>
 <script src="feature-counts.js"></script>
+<script src="feature-order.js"></script>
+<script src="checkoff-view.js"></script>
+<script src="grill-model-label.js"></script>
+<script src="lost-work.js"></script>
+<script src="stall-view.js"></script>
+<script src="title-filter.js"></script>
+<script src="milestone-filter.js"></script>
+<script src="prior-art-view.js"></script>
+<script src="critical-client.js"></script>
+<script src="rank-changes.js"></script>
+<!-- The vendored work-queue list module (web/vendor/README.md). index.js throws when a part did not load; window.WorkQueue then stays unset. -->
+<script>window.__wqErrors=[];window.addEventListener('error',function(e){if(e&&e.filename&&e.filename.indexOf('vendor/work-queue')>=0)window.__wqErrors.push(e.message||String(e.error))})</script>
+<script src="vendor/work-queue/row-model.js"></script>
+<script src="vendor/work-queue/list-renderer.js"></script>
+<script src="vendor/work-queue/list-paging.js"></script>
+<script src="vendor/work-queue/list-view.js"></script>
+<script src="vendor/work-queue/index.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const STATUSES=['Grilling','Planned','Filed','Building','Done'];
 let features=[],filter='All',cur=null,curPath=null,editing=false;
+let sorting=false,order=[],rankSync=null,dragSlug=null;   // Sort mode: the saved order of placed features and the result of the last push to Agent Manager
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function toast(m){const t=$('toast');t.textContent=m;t.classList.remove('show');void t.offsetWidth;t.classList.add('show')}
-async function api(url,opt){const r=await fetch(url,opt);const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);return j}
+async function api(url,opt){const r=await fetch(url,opt);const text=await r.text();let j;try{j=JSON.parse(text)}catch{j={}};if(!r.ok){const e=new Error(j.error||r.status);e.status=r.status;e.body=text;e.url=url;throw e};return j}
 const post=(url,body,method)=>api(url,{method:method||'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 
+// Without the work-queue module the page runs on its own list code below, and says so in the sidebar.
+// KEEP until work-queue module is stable
+const workQueue=window.WorkQueue||null;
+if(!workQueue){console.error('work-queue module not loaded (web/vendor/work-queue): using the legacy list'+((window.__wqErrors||[]).length?' - '+window.__wqErrors.join('; '):''));$('wqNote').hidden=false}
 function renderFilters(){
   const counts=featureCounts(features,STATUSES);
-  const pills=['All',...STATUSES].concat(counts.Other>0?['Other']:[]);
+  const pills=['All',...STATUSES].concat(counts.Other>0?['Other']:[]).concat(stallView.filterNames());Object.assign(counts,stallView.counts(features));
   $('filters').innerHTML=pills.map(s=>`<button data-f="${s}" class="${s===filter?'on':''}">${s} ${counts[s]}</button>`).join('');
 }
+function cardHtml(f,rank,drag){const pct=f.total?Math.round(100*f.ticked/f.total):0;
+  const pinned=pinnedSlugs.has(f.slug);
+  return `<div class="card ${f.slug===cur?'on':''}" data-s="${esc(f.slug)}"${drag?` draggable="true" data-drag="${rank?'placed':'unplaced'}"`:''}><div class="t"><span>${drag?'<span class="grip" title="Drag to rank">⠿</span>':''}${rank?`<span class="rk" data-rank="${rank}">#${rank}</span>`:''}${esc(f.title)}<button class="pinBtn ${pinned?'on':''}" data-pin="${esc(f.slug)}" title="${pinned?'Unpin':'Pin'} this feature">${pinned?'📌':'📍'}</button></span><span class="chip ${f.status}">${f.status}</span></div>
+    <small>${f.ticked}/${f.total} done${f.repo?' · '+esc(f.repo):''}${featureOrder.completedLabel(f)?' · '+esc(featureOrder.completedLabel(f)):''}</small><div class="${stallView.barClass(f)}"><i style="width:${pct}%"></i></div>${stallView.lineHtml(f)}</div>`}
+function renderRankSync(){const note=featureOrder.syncNote(order,rankSync),el=$('rankSync');
+  el.style.display=note?'':'none';el.innerHTML=note?`<span id="rankSyncNote">${esc(note)}</span><button id="bRankRetry">Retry now</button>`:''}
+// Sort mode shows EVERY feature (the status pills are ignored): the ranked ones in order, a line, then the ones not ranked.
+function renderSortList(){const s=featureOrder.splitPlaced(features,order);
+  const rk=featureOrder.rankMap(features,order);
+  $('list').innerHTML=s.placed.map(f=>cardHtml(f,rk[f.slug]||0,true)).join('')
+    +`<div class="sortline" id="sortLine" data-drop="end">${s.placed.length?'':'No feature is ranked yet. '}Drag a feature above this line to rank it &middot; below it to unrank</div>`
+    +s.unplaced.map(f=>cardHtml(f,0,true)).join('')}
+async function saveOrder(next){const before=order;order=next;renderSortList();
+  try{const r=await post('/api/features/order',{order:next});order=r.order;rankSync=r.rankSync;features=r.features;renderFilters()}
+  catch(e){order=before;toast('Order not saved: '+e.message)}
+  renderList();renderRankSync()}
+const filteredRows=()=>features.filter(f=>titleFilter.matches(f,$('q').value)&&(filter==='All'||(stallView.filterNames().includes(filter)?stallView.matches(filter,f):filter==='Other'?!STATUSES.includes(f.status):f.status===filter)));
+// Pins: a Set of slugs currently pinned, populated from GET /api/pins.
+let pinnedSlugs=new Set(),pinsUnreadable=false;
+async function loadPins(){try{const r=await api('/api/pins');if(r.unreadable){pinsUnreadable=true;$('pinsStatus').className='unreadable';$('pinsStatus').textContent='⚠ Pins unreadable';return;}pinsUnreadable=false;$('pinsStatus').className='';$('pinsStatus').textContent='';pinnedSlugs=new Set(Object.keys(r.pins||{}));}catch(e){pinsUnreadable=false;pinnedSlugs=new Set();}}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-pin]');if(!b)return;e.preventDefault();const slug=b.dataset.pin;if(pinnedSlugs.has(slug)){fetch(`/api/pins/${slug}/unpin`,{method:'POST'});pinnedSlugs.delete(slug);b.classList.remove('on');b.textContent='📍';b.title='Pin this feature';}else{const pos=prompt('Pin position (0-based):','0');if(pos===null)return;fetch('/api/pins',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug,position:parseInt(pos,10)||0})}).then(r=>{if(!r.ok)return r.json().then(d=>{throw new Error(d.error||'Pin failed');});pinnedSlugs.add(slug);b.classList.add('on');b.textContent='📌';b.title='Unpin this feature';}).catch(err=>{toast('Pin failed: '+err.message);});}});
 function renderList(){
-  const rows=features.filter(f=>filter==='All'||(filter==='Other'?!STATUSES.includes(f.status):f.status===filter));
-  $('list').innerHTML=rows.length?rows.map(f=>{const pct=f.total?Math.round(100*f.ticked/f.total):0;
-    return `<div class="card ${f.slug===cur?'on':''}" data-s="${esc(f.slug)}"><div class="t"><span>${esc(f.title)}</span><span class="chip ${f.status}">${f.status}</span></div>
-    <small>${f.ticked}/${f.total} done${f.repo?' · '+esc(f.repo):''}</small><div class="bar"><i style="width:${pct}%"></i></div></div>`}).join('')
+  disarmSearchAll();
+  if(sorting)return renderSortList();
+  const rankOf=new Map(Object.entries(featureOrder.rankMap(features,order)));
+  const rows=filteredRows();
+  const shown=filter==='Done'?featureOrder.sortDone(rows):rows;
+  $('list').innerHTML=shown.length?shown.map(f=>cardHtml(f,rankOf.get(f.slug)||0,false)).join('')
     :'<div class="card"><small>No features in this view.</small></div>';
 }
-async function loadLibrary(){features=await api('/api/features');renderFilters();renderList()}
+async function loadLibrary(){let r;try{r=await api('/api/features')}catch(e){
+  if($('feature-list-status')||!features.length){$('list').innerHTML=`<div id="feature-list-status" class="card" role="status"><small>Could not load features. ${esc(e.message)}</small> <button id="bListRetry">Retry</button></div>`;
+    $('bListRetry').onclick=()=>{$('list').innerHTML='<div id="feature-list-status" class="card" role="status" aria-live="polite"><small>Loading features...</small></div>';loadLibrary().catch(()=>{})}}
+  throw e}
+  features=r;
+  try{const o=await api('/api/features/order');order=o.order||[];rankSync=o.rankSync||null}catch(e){/* the list still shows; ranks are just not marked */}
+  renderFilters();renderList();renderRankSync();loadRankChanges()}
 
+// Rank changes (web/rank-changes.js): a chip above the list, fetched with each list load and never on a timer.
+let rankRows=[];
+async function loadRankChanges(){
+  const chip=$('rank-changes-chip');
+  try{rankRows=await window.RankChanges.fetchRankChanges();chip.innerHTML=window.RankChanges.rankChangesChipHtml(rankRows)}
+  catch(e){rankRows=[];console.error('rank changes could not be read: '+e.message);chip.innerHTML='<span>rank changes could not be read</span>'}
+}
+function openRankChanges(){
+  clearMain();showDetail();
+  const v=$('view');
+  v.innerHTML=window.RankChanges.rankChangesListHtml(rankRows,{reasonTitle:'reason',eventTitle:'event',atTitle:'at',undoLabel:'Undo'});
+  v.querySelectorAll('.rc-row').forEach(rowEl=>{
+    const btn=rowEl.querySelector('.rc-undo');
+    const f=features.find(x=>x.slug===btn.dataset.entry);
+    if(f)rowEl.querySelector('.rc-title').textContent=f.title;
+    const slot=document.createElement('div');slot.className='rc-status';slot.setAttribute('role','status');rowEl.appendChild(slot);
+  });
+}
+async function undoRank(btn){
+  const row=rankRows.find(r=>r.entry_id===btn.dataset.entry);
+  const slot=btn.closest('.rc-row').querySelector('.rc-status');
+  if(!row){slot.textContent='undo did not complete';return}
+  btn.disabled=true;
+  let res;
+  try{res=await window.RankChanges.undoRankChange(row)}catch(e){slot.textContent='undo did not complete';btn.disabled=false;return}
+  if(res.ok){slot.textContent='pinned';try{await loadLibrary()}catch(e){/* the list shows its own error */}}
+  else{slot.textContent=(res.body&&res.body.error)||(typeof res.body==='string'&&res.body)||'undo refused';btn.disabled=false}
+}
+$('rank-changes-chip').addEventListener('click',e=>{if(e.target.closest('[data-feature="rank-changes"]'))openRankChanges()});
+document.addEventListener('click',e=>{const b=e.target.closest('.rc-undo');if(b&&$('view').contains(b))undoRank(b)});
+
+// Phone layout (max-width 420px, see the style block): these two move between the list and the detail pane. They change nothing on a wide screen.
+const phone=()=>window.matchMedia('(max-width:420px)').matches;
+function showDetail(){closeMenu();document.body.classList.add('detail')}
+function showList(){document.body.classList.remove('detail')}
+function closeMenu(){$('side').classList.remove('menu');$('bMenu').setAttribute('aria-expanded','false')}
+$('bMenu').onclick=()=>{const open=$('side').classList.toggle('menu');$('bMenu').setAttribute('aria-expanded',String(open))};
+$('bBack').onclick=showList;
 function clearMain(){$('view').style.maxWidth='';$('view').style.display='block';$('edit').style.display='none';editing=false}
-function showButtons(on){['bRepo','bGrill','bGraph','bView','bEdit'].forEach(b=>$(b).style.display=on?'':'none');$('bSave').style.display='none'}
+function showButtons(on){['bRepo','bGrill','bGraph','bView','bEdit','bSetCrit','bClearCrit'].forEach(b=>$(b).style.display=on?'':'none');$('bSave').style.display='none'}
+let critState=null;
+function renderCrit(slug){const c=critState;$('slotBadge').style.display=(c&&c.type==='feature'&&c.id===slug)?'':'none';}
+async function refreshCrit(slug){try{const r=await fetch('/api/critical');critState=await r.json();}catch(e){critState=null;}renderCrit(slug);}
+async function critAct(slug,action){const st=$('critStatus');st.textContent='';try{const c=createCriticalClient('');const r=action==='set'?await c.setCritical(slug,'Feature Forge page'):await c.clearCritical('Feature Forge page');if(!r.ok){const b=r.body;st.textContent=(b&&typeof b==='object'&&(b.reason||b.error))||('Error '+r.status);}}catch(e){st.textContent='Error: '+e.message;}await refreshCrit(slug);}
+$('bSetCrit').onclick=()=>critAct(cur,'set');
+$('bClearCrit').onclick=()=>critAct(cur,'clear');
 let lintArmed=new Set(),taskStates={};
+const carriedNow=m=>!!m.carried&&Date.now()-Date.parse(m.carried)<24*3600*1000;
+function carryControl(m,id,piece){if(!m.task)return '';const on=carriedNow(m),cls=piece?' class="pbtn"':'';
+  return `${on?'<span class="tag" data-carried="1">carried by hand</span>':''}<button${cls} data-carry="${esc(id)}" data-carrypiece="${esc(piece||'')}" data-val="${on?'false':'true'}" title="While marked, a task taken out of the queue is not filed again (24 hours)">${on?'Stop carrying':'Carry by hand'}</button>`}
+// The steps of a task that was cut into a chain, one column, in the order they are built; the item's own task is the last one.
+function chainHtml(state){const steps=(state||{}).chain;if(!steps||!steps.length)return '';
+  return `<ol class="chain" aria-label="Steps of this chain">${steps.map(s=>`<li title="${esc(s.id)}">${esc(s.title)} <span class="tag">${esc(s.state)}</span></li>`).join('')}<li>This task, the last step <span class="tag">${esc(state.state||'')}</span></li></ol>`}
 function piecesHtml(i){if(!(i.pieces||[]).length)return '';
   return '<ul class="pieces">'+i.pieces.map(p=>{const m=p.meta||{};
-    return `<li class="piece ${p.ticked?'done':''}" data-piece="${esc(p.id)}"><input type="checkbox" disabled ${p.ticked?'checked':''}><b>${esc(p.id)}</b><span class="pt">${esc(p.title)}</span>${m.merged?`<span class="tag merged">merged ${esc(m.merged)}</span>`:''}${m.task?`<span class="tag" title="The Agent Manager task for this piece">task ${esc(m.task)}${(taskStates[i.id+'/'+p.id]||{}).state?' · '+esc(taskStates[i.id+'/'+p.id].state):''}</span>`:''}${m.needs?`<span class="tag need">needs: ${esc(m.needs)}</span>`:''}</li>`}).join('')+'</ul>'}
+    return `<li class="piece ${p.ticked?'done':''}" data-piece="${esc(p.id)}"><input type="checkbox" disabled ${p.ticked?'checked':''}><b>${esc(p.id)}</b><span class="pt">${esc(p.title)}</span>${m.merged?`<span class="tag merged">merged ${esc(m.merged)}</span>`:''}${m.task?`<span class="tag" title="The Agent Manager task for this piece">task ${esc(m.task)}${lostWork.stateText(taskStates[i.id+'/'+p.id])}</span>${lostWork.lostWorkTag(taskStates[i.id+'/'+p.id])}${lostWork.refileButton(taskStates[i.id+'/'+p.id],i.id,p.id)}`:''}${m.needs?`<span class="tag need">needs: ${esc(m.needs)}</span>`:''}${(n=>n?`<span class="tag" data-done-note="${n.kind}" title="${esc(n.title)}">${esc(n.text)}</span>`:'')(checkoffView.doneNote(m))}${p.ticked?'':carryControl(m,i.id,p.id)}${!p.ticked?`<button class="pbtn" data-markdone="${esc(i.id)}" data-markpiece="${esc(p.id)}" title="Tick this piece by hand, with a reason. For work that was done but never logged.">Mark done</button>`:(checkoffView.doneNote(m)||{}).undo?`<button class="pbtn" data-unmark="${esc(i.id)}" data-unmarkpiece="${esc(p.id)}" title="Open this piece again (removes the hand mark)">Undo mark</button>`:''}</li>`}).join('')+'</ul>'}
+// File asks twice (row 2360): the first tap swaps the File button for Confirm and Cancel next to each other; only Confirm files. No native dialog, no hover.
+function fileConfirmHtml(id,n){const what=n>1?`File ${n} pieces?`:'File this item?';
+  return `<span class="fileconfirm" data-fileconfirm="${esc(id)}"><small class="warn">${esc(what)}</small> <button class="primary" data-file="${esc(id)}" data-confirmed="1">Confirm</button><button data-filecancel="${esc(id)}">Cancel</button></span>`}
 function actionsHtml(i){const m=i.meta||{};let h='';
   if(!i.ticked){
+    if(m.refused)h+=`<small class="warn" data-refused="${esc(i.id)}" style="display:block;overflow-wrap:anywhere">Not filed automatically: ${esc(m.refused)}</small>`;
     h+=`<button data-flag="premium" data-id="${esc(i.id)}" data-val="${m.premium==='true'?'false':'true'}" aria-pressed="${m.premium==='true'}" title="Premium puts the task at the front of the queue">${m.premium==='true'?'Premium: on':'Premium: off'}</button>`;
     if(!i.locked)h+=`<button data-flag="cloud" data-id="${esc(i.id)}" data-val="${m.cloud==='true'?'false':'true'}" aria-pressed="${m.cloud==='true'}" title="Cloud sends the task to the Sonnet cloud lane">${m.cloud==='true'?'Cloud: on':'Cloud: off'}</button>`;
+    if(i.held&&!i.locked)h+=`<button class="primary" data-release="${esc(i.id)}" title="Take the item out of its hold: its milestone becomes 'in' and auto-filing may file it">Release</button>`;
     if(!i.locked||i.pieceUnfiled>0){const armed=lintArmed.has(i.id);
-      h+=`<button class="primary" data-file="${esc(i.id)}" title="${i.pieceTotal?'Queue each unfiled piece as its own Agent Manager task, in order':'Queue this item as an Agent Manager task'}">${armed?'File anyway':'File'}</button>`;
-      if(i.lint&&i.lint.length)h+=`<br><small class="warn">Polling language: ${esc(i.lint.join(', '))}. Reword it to use a trigger${armed?', or press File anyway':''}.</small>`}
-    else if(m.task)h+=`<br><small>task ${esc(m.task)}${taskStates[i.id]?' · '+esc(taskStates[i.id].state):''}</small>`}
+      h+=`<button class="primary" data-file="${esc(i.id)}" data-n="${i.pieceUnfiled||0}" title="${i.pieceTotal?'Queue each unfiled piece as its own Agent Manager task, in order':'Queue this item as an Agent Manager task'}">${armed?'File anyway':'File'}</button>`;
+      if(i.lint&&i.lint.length)h+=`<br><small class="warn">Polling language: ${esc(i.lint.join(', '))}. Reword it to use a trigger${armed?', or press File anyway':''}.</small>`;
+      if(i.sizeLint&&i.sizeLint.length)h+=`<br><small class="warn" style="overflow-wrap:anywhere">${esc(i.sizeLint.join('. '))}.</small>`;
+      if(i.failureLint&&i.failureLint.length)h+=`<br><small class="warn">${esc(i.failureLint.join(', '))}. Add one line: Failure states: &lt;state&gt; -&gt; &lt;responder&gt; by &lt;deadline&gt;, or none (reason).</small>`}
+    else if(m.task)h+=`${chainHtml(taskStates[i.id])}<br><small>task ${esc(m.task)}${lostWork.stateText(taskStates[i.id])}</small>${lostWork.lostWorkTag(taskStates[i.id])}${lostWork.refileButton(taskStates[i.id],i.id,'')}`}
+  if(!i.ticked)h+=carryControl(m,i.id,'');
+  if(!i.ticked&&!i.locked&&!i.pieceTotal)h+=`<button data-adopt="${esc(i.id)}" title="Link this item to a task that already exists in its repo, instead of filing a second one">Adopt task</button>`;
+  if(!i.ticked)h+=`<button data-markdone="${esc(i.id)}" title="Tick this item by hand, with a reason. For work that was done but never logged.">Mark done</button>`;
+  else if((checkoffView.doneNote(m)||{}).undo)h+=`<button data-unmark="${esc(i.id)}" title="Open this item again (removes the hand mark)">Undo mark</button>`;
   return h+`<button data-grill="${esc(i.id)}" title="Interview me about just this item">Grill</button>`}
+// The Mark done form opens inside the item's row (no browser dialog): a reason is required, a task id or commit is optional.
+// The Adopt task form opens inside the item's row (no browser dialog): one field, the id of a task that already exists in the item's repo.
+function adoptForm(id){return `<form class="markform" data-adoptform="${esc(id)}"><input name="task" maxlength="300" placeholder="Id of the existing task" required><button class="primary" type="submit">Adopt</button><button type="button" data-adoptcancel="1">Cancel</button><small class="warn" data-adopterr="1"></small></form>`}
+function markDoneForm(id,piece){return `<form class="markform" data-markform="${esc(id)}" data-markformpiece="${esc(piece||'')}"><input name="reason" maxlength="120" placeholder="Why is it done? (required)" required><input name="ref" maxlength="200" placeholder="Task id or commit (optional)"><button class="primary" type="submit">Save</button><button type="button" data-markcancel="1">Cancel</button><small class="warn" data-markerr="1"></small></form>`}
+async function runSweep(dryRun){showDetail();clearMain();showButtons(false);$('tree').style.display='none';cur=null;renderList();$('path').textContent='Check-off sweep';
+  $('view').innerHTML=`<h2>Check-off sweep</h2><p id="sweepBusy" role="status">${dryRun?'Reading every feature (dry run)':'Ticking the clear cases'}... this takes a minute or two.</p>`;
+  let r;try{r=await post('/api/features/sweep',{dryRun})}catch(e){r={error:e.message}}
+  $('view').innerHTML=checkoffView.sweepHtml(r);
+  const b=$('bSweepTick');if(b)b.onclick=()=>runSweep(false);
+  if(!dryRun)loadLibrary().catch(()=>{})}
 function checklistAddForm(){return `<form class="nf" id="checklist-add-form"><h3>Add item</h3>
 <label>Title<input id="item-title" name="title" type="text" required></label>
 <label>Body<textarea id="item-body" name="body"></textarea></label>
 <label>Premium <small>(optional)</small><input id="item-premium" name="premium" type="checkbox"></label>
-<label>Deps <small>(optional)</small><input name="deps"></label>
-<div><button class="primary" type="submit">Add item</button></div>
-<small id="add-item-error" class="warn"></small></form>`}
+<label>Deps <small>(optional, comma or space separated)</small><input name="deps"></label>
+<div><button class="primary" type="submit" id="add-item-submit">Add item</button></div>
+<small id="add-item-error" class="warn"></small>
+<small id="add-item-success" class="ok" style="color:var(--ok)"></small></form>`}
 function wireChecklistAdd(){const f=$('checklist-add-form');if(!f)return;
-  f.onsubmit=async ev=>{ev.preventDefault();const err=$('add-item-error');err.textContent='';
-    const body={title:f.elements.title.value.trim(),body:f.elements.body.value};
-    const deps=f.elements.deps.value.trim();
-    body.premium=!!f.elements.premium.checked;if(deps)body.deps=deps;
+  f.onsubmit=async ev=>{ev.preventDefault();
+    const err=$('add-item-error');const ok=$('add-item-success');err.textContent='';ok.textContent='';
+    const btn=f.querySelector('#add-item-submit');if(btn)btn.disabled=true;
+    const title=f.elements.title.value.trim();
+    const rawDeps=(f.elements.deps.value||'').split(/[,\s]+/).map(s=>s.trim()).filter(Boolean);
+    const body={title, body:f.elements.body.value, premium:!!f.elements.premium.checked};
+    if(rawDeps.length)body.deps=rawDeps;
     try{const r=await fetch(`/api/features/${encodeURIComponent(cur)}/checklist/items`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
       const t=await r.text();
       if(!r.ok){let j=null;try{j=JSON.parse(t)}catch{}err.textContent=(j&&(j.error||j.message))||r.statusText||'Request failed';return}
+      const payload=typeof t==='string'?(()=>{try{return JSON.parse(t)}catch{return null}})():t;
+      const newId=payload&&payload.id;
+      if(newId){ok.textContent=`Added ${newId}`;}
+      f.elements.title.value='';f.elements.body.value='';f.elements.deps.value='';f.elements.premium.checked=false;
       await openFile('checklist.md');
-    }catch(e){err.textContent=e.message||'Network error'}}}
+      // The page redraws the form after an add. Anything typed into the old form while that happened moves to the new one, and Title takes focus.
+      const nf=$('checklist-add-form');
+      if(nf&&nf!==f){for(const k of ['title','body','deps']){if(f.elements[k].value&&!nf.elements[k].value)nf.elements[k].value=f.elements[k].value}}
+      if(nf&&nf.elements.title.focus)nf.elements.title.focus();
+    }catch(e){err.textContent=e.message||'Network error'}
+    finally{if(btn)btn.disabled=false}}}
+// The milestone filter (row 2412): the buttons and the rows they narrow; a tap redraws from the items already loaded, nothing is fetched.
+let msKey='all',msSlug='',msItems=[];
+function msParts(){const keep=milestoneFilter.options(msItems).some(o=>o.key===msKey)?msKey:'all';
+  return {bar:milestoneFilter.barHtml(msItems,keep,esc),rows:checklistHtml(milestoneFilter.filter(msItems,keep))}}
+function msDraw(){const p=msParts();$('msbox').innerHTML=p.bar;$('ckrows').innerHTML=p.rows}
+function drawChecklist(items){if(msSlug!==cur){msSlug=cur;msKey='all'}msItems=items;const p=msParts();
+  $('view').innerHTML=`<div id="msbox">${p.bar}</div><div id="ckrows">${p.rows}</div>`}
 function checklistHtml(items){
   if(!items.length)return '<p><small>No checklist items yet.</small></p>';
   return items.map(i=>{const m=i.meta||{};
     return `<div class="row ${i.ticked?'done':''}" data-item="${esc(i.id)}"><input type="checkbox" disabled ${i.ticked?'checked':''}><span class="id">${esc(i.id)}</span>
-    <span class="ti">${esc(i.title)}${m.premium==='true'?'<span class="tag">premium</span>':''}${m.cloud==='true'?'<span class="tag">cloud</span>':''}${i.locked?'<span class="tag lock">filed</span>':''}${m.took?`<span class="tag">took ${esc(m.took)} min</span>`:''}${m.changed?`<span class="tag">changed since filing ${esc(m.changed)}</span>`:''}${m.manual==='true'?'<span class="tag">ticked by hand</span>':''}
+    <span class="ti">${esc(i.title)}${m.premium==='true'?'<span class="tag">premium</span>':''}${m.cloud==='true'?'<span class="tag">cloud</span>':''}${i.locked?'<span class="tag lock">filed</span>':''}${i.milestone&&!(i.held&&!i.locked&&!i.ticked)?`<span class="tag" data-ms="${esc(i.milestone.n)}">Milestone ${esc(i.milestone.n)}</span>`:''}${i.held&&!i.locked&&!i.ticked?`<span class="tag held" data-held="${esc(i.id)}" title="Auto-filing skips this item until it is released">held: ${esc(i.heldLine||'later')}</span>`:''}${i.waitsFor?`<br><small class="waits" data-waits="${esc(i.id)}" style="display:block;white-space:normal;overflow-wrap:anywhere">${esc(i.waitsFor)}</small>`:''}${m.took?`<span class="tag">took ${esc(m.took)} min</span>`:''}${m.changed?`<span class="tag">changed since filing ${esc(m.changed)}</span>`:''}${(n=>n?`<span class="tag" data-done-note="${n.kind}" title="${esc(n.title)}">${esc(n.text)}</span>`:'')(checkoffView.doneNote(m))}
     ${i.pieceTotal?`<span class="tag" title="Sub-pieces done / total">${i.pieceDone}/${i.pieceTotal} pieces</span>`:''}${(i.deps||[]).length?`<br><small>after ${esc(i.deps.join(', '))}</small>`:''}${i.body?`<br><small>${esc(i.body)}</small>`:''}${piecesHtml(i)}</span>
     <span class="acts">${actionsHtml(i)}</span></div>`}).join('');
 }
 async function openFeature(slug,path){
+showDetail();
+refreshCrit(slug);
   cur=slug;renderList();clearMain();showButtons(true);$('tree').style.display='block';refreshRepo().catch(()=>{});
-  const tree=await api(`/api/features/${slug}/tree`);
-  $('tree').innerHTML=tree.map(t=>`<div class="f" data-p="${esc(t.path)}"><span>${esc(t.path)}</span><small>${t.words}</small></div>`).join('');
+  let tree;try{tree=await api(`/api/features/${slug}/tree`)}catch(e){if(cur===slug)$('view').innerHTML=`<p class="warn">This feature could not be opened: ${esc(e&&e.message||String(e))}. Press Refresh to try again.</p>`;throw e}
+  $('tree').innerHTML=tree.map(t=>`<div class="f" data-p="${esc(t.path)}"><span>${esc(t.path)}</span><small>${t.words}</small></div>`).join('')
+    // the panel (and its "Search now") must be reachable before any search has written prior-art.md
+    +(tree.some(t=>t.path==='prior-art.md')?'':'<div class="f" data-p="prior-art.md"><span>prior-art.md</span><small>not searched</small></div>');
   await openFile(path||(tree.find(t=>t.path==='checklist.md')?'checklist.md':tree[0]&&tree[0].path))
 }
 async function openFile(path){
@@ -166,8 +373,58 @@ async function openFile(path){
   document.querySelectorAll('#tree .f').forEach(e=>e.classList.toggle('on',e.dataset.p===path));
   if(path==='checklist.md'){
     try{const r=await post(`/api/features/${cur}/sync`,{});taskStates=r.states||{};if(r.ticked&&r.ticked.length){toast('Merged: '+r.ticked.join(', '));loadLibrary().catch(()=>{})}}catch(e){taskStates={}}
-    $('view').innerHTML=checklistHtml(await api(`/api/features/${cur}/checklist`));$('view').insertAdjacentHTML('beforeend',checklistAddForm());wireChecklistAdd();return}
+    try{drawChecklist(await api(`/api/features/${cur}/checklist`));$('view').insertAdjacentHTML('beforeend',checklistAddForm());wireChecklistAdd()}
+    catch(e){$('view').innerHTML=`<p class="warn">The checklist could not be drawn: ${esc(e&&e.message||String(e))}. Press Refresh, or open the file in Edit.</p>`}   // never an empty pane
+    const slugNow=cur;api(`/api/features/${slugNow}/prior-art`).then(p=>{if(cur===slugNow&&curPath==='checklist.md')$('view').insertAdjacentHTML('afterbegin',priorArtView.summaryHtml(p))}).catch(()=>{});return}
+  if(path==='prior-art.md'){const slug=cur,p=await api(`/api/features/${slug}/prior-art`);if(cur!==slug||curPath!==path)return;
+    showPanel(p);if(p.run&&(p.run.state==='running'||p.run.state==='queued'))watchSearches(slug,true);return}
   const r=await api(`/api/features/${cur}/render?path=${encodeURIComponent(path)}`);$('view').innerHTML=r.html;
+}
+// Searches run on the server; their changes are pushed to one event stream. It closes itself on the last message, and is never re-opened on a timer.
+let searchStream=null,searchLive=false,searchAllArmed=false;
+// prior-art.md is a file to edit only once a search has written it
+function showPanel(p){$('bEdit').style.display=p.state==='no-search'?'none':'';$('view').innerHTML=priorArtView.panelHtml(p)}
+// live: the page shows this feature as queued or running, so a first message that says it ended reloads the panel.
+function watchSearches(slug,live){
+  if(searchStream)searchStream.close();
+  searchLive=!!live;
+  const es=new EventSource('/api/feature-search/events'+(slug?'?slug='+encodeURIComponent(slug):''));searchStream=es;
+  es.onmessage=ev=>{if(es!==searchStream)return;const m=JSON.parse(ev.data);if(m.end){es.close();searchStream=null}showSearch(m)};
+  es.onerror=()=>{es.close();if(es!==searchStream)return;searchStream=null;
+    const el=$('paRun')||$('searchAllLine');el.innerHTML='<span class="warn">Lost the live search status. Press Refresh to see it again.</span>'};
+}
+function showSearch(m){
+  $('searchAllLine').innerHTML=priorArtView.batchHtml(m.batch);
+  const f=m.feature;if(!f)return;
+  const live=f.state==='running'||f.state==='queued',was=searchLive;searchLive=live;
+  if(cur!==f.slug||curPath!=='prior-art.md')return;
+  if($('paRun'))$('paRun').innerHTML=priorArtView.runHtml(f);
+  // the run ended while the panel was open: read prior-art.md again
+  if(was&&!live)reloadPanel(f.slug).catch(e=>toast(e.message));
+}
+async function reloadPanel(slug){
+  const tree=document.querySelector('#tree .f[data-p="prior-art.md"] small');
+  const p=await api(`/api/features/${slug}/prior-art`);if(cur!==slug||curPath!=='prior-art.md')return;
+  if(tree&&p.state!=='no-search')tree.textContent='';
+  showPanel(p);
+}
+async function searchNow(btn){
+  const slug=cur;btn.disabled=true;
+  try{const r=await post(`/api/features/${slug}/prior-art/search`,{});if(cur===slug&&$('paRun'))$('paRun').innerHTML=priorArtView.runHtml(r);
+    watchSearches(slug,true)}                             // it was started: a run that ends before the first message still reloads the panel
+  catch(e){if(cur===slug&&$('paRun'))$('paRun').innerHTML=priorArtView.runHtml({state:'refused',message:'Not started: '+e.message})}
+  btn.disabled=false;
+}
+function disarmSearchAll(){searchAllArmed=false;const b=$('bSearchAll');if(b)b.textContent='Search all filtered'}
+// Two presses, no dialog: the first says how many features the second will search.
+async function searchAllFiltered(){
+  const slugs=(sorting?features:filteredRows()).map(f=>f.slug);
+  if(!slugs.length){toast('No features in this view.');return}
+  if(!searchAllArmed){searchAllArmed=true;$('bSearchAll').textContent=`Press again to search ${slugs.length} feature(s)`;return}
+  disarmSearchAll();
+  try{const r=await post('/api/feature-search/all-filtered',{slugs});
+    toast(`Search queued for ${r.queued.length}${r.refused.length?`, ${r.refused.length} refused: ${r.refused[0].reason}`:''}`);watchSearches(curPath==='prior-art.md'?cur:null,false)}
+  catch(e){toast('Search not started: '+e.message)}
 }
 async function startEdit(){
   if(!cur||!curPath)return;const f=await api(`/api/features/${cur}/file?path=${encodeURIComponent(curPath)}`);
@@ -179,20 +436,128 @@ async function save(){
   catch(e){toast('Save failed: '+e.message)}
 }
 function newForm(){
-  cur=null;curPath=null;renderList();showButtons(false);$('tree').style.display='none';clearMain();$('path').textContent='New feature';
+  showDetail();simFeats=[];dupInfo=null;cur=null;curPath=null;renderList();showButtons(false);$('tree').style.display='none';clearMain();$('path').textContent='New feature';
   $('view').innerHTML=`<form class="nf" id="nf"><h2>New feature</h2><input id="nt" placeholder="Title" required>
     <textarea id="nr" placeholder="What do you want built? Name the repo if you know it (a line 'repo: name' is picked up)."></textarea>
-    <div><button class="primary" type="submit">Create</button></div></form>`;
+    <div id="similar" hidden></div>
+    <div id="dupq" hidden></div>
+    <div><button class="primary" type="submit" id="nfgo">Create</button></div></form>`;
+  wireSimilar();
   $('nf').onsubmit=async ev=>{ev.preventDefault();
-    try{const r=await post('/api/features',{title:$('nt').value,request:$('nr').value});await loadLibrary();await openFeature(r.slug)}catch(e){toast(e.message)}};
+    if(simTimer){clearTimeout(simTimer);await fetchSimilar()}
+    if(simFeats.length){dupAsk(simFeats,doCreate);return}
+    doCreate()};
+}
+let creating=false;
+async function doCreate(){
+  if(creating)return;creating=true;   // a slow host (30 s under IO pressure) invited a second press and a duplicate entry
+  const go=$('nfgo');if(go){go.disabled=true;go.textContent='Creating...'}
+  try{const payload={title:$('nt').value,request:$('nr').value};if(dupInfo)payload.checked_for_duplicates=dupInfo;
+    const r=await post('/api/features',payload);dupInfo=null;await loadLibrary();await openFeature(r.slug)}
+  catch(e){toast(e.message);if(go){go.disabled=false;go.textContent='Create'}}
+  finally{creating=false}
+}
+let simTimer=null,simSeq=0,simFeats=[],dupInfo=null;
+function simClear(){simFeats=[];const box=$('similar');if(box){box.hidden=true;box.replaceChildren()}}
+// In-page question on Create when similar features exist (request.md records only the match shown here, not the whole list: row 2742): open the closest one, or create new anyway with an optional reason (dupInfo, passed on by the form).
+function dupAsk(feats,proceed){
+  const box=$('dupq');if(!box||!feats.length)return;
+  const top=feats[0],name=top.title||top.slug;
+  const q=document.createElement('b');q.textContent='Add to '+name+' instead?';
+  const open=document.createElement('button');open.type='button';open.textContent='Open '+name;
+  open.onclick=()=>{box.hidden=true;box.replaceChildren();openFeature(top.slug)};
+  const why=document.createElement('input');why.id='dupreason';why.placeholder='Why create a new one? (optional)';
+  const go=document.createElement('button');go.type='button';go.textContent='Create new anyway';
+  go.onclick=()=>{
+    dupInfo={slugs:[top.slug],reason:(why.value||'').trim()||'no reason given'};
+    box.hidden=true;box.replaceChildren();proceed();
+  };
+  box.replaceChildren(q,open,why,go);box.hidden=false;
+}
+function wireSimilar(){
+  const onInput=()=>{
+    clearTimeout(simTimer);simTimer=null;
+    const title=$('nt').value.trim(),text=$('nr').value.trim();
+    if(!title&&!text){simSeq++;simClear();return}
+    simTimer=setTimeout(fetchSimilar,300);
+  };
+  $('nt').addEventListener('input',onInput);
+  $('nr').addEventListener('input',onInput);
+}
+async function fetchSimilar(){
+  simTimer=null;
+  const box=$('similar'),nt=$('nt'),nr=$('nr');if(!box||!nt||!nr)return;
+  const title=nt.value.trim(),text=nr.value.trim();
+  const seq=++simSeq;
+  let res;
+  try{res=await api('/api/features/similar?title='+encodeURIComponent(title)+'&text='+encodeURIComponent(text))}catch(e){return}
+  if(seq!==simSeq||!$('similar'))return;
+  const feats=(res&&res.features)||[];
+  simFeats=feats;
+  box.replaceChildren();
+  if(!feats.length){box.hidden=true;return}
+  const head=document.createElement('small');head.textContent='Similar features';
+  box.append(head);
+  for(const f of feats.slice(0,5)){
+    const row=document.createElement('div');row.className='sim-row';
+    const badge=document.createElement('span');badge.className='sim-state';badge.textContent=f.state||'';
+    const link=document.createElement('a');link.href='#';link.textContent=f.title||f.slug;
+    link.onclick=ev=>{ev.preventDefault();openFeature(f.slug)};
+    row.append(badge,' ',link);
+    box.append(row);
+  }
+  box.hidden=false;
 }
 async function runSearch(){
-  const q=$('q').value.trim();if(!q)return;cur=null;renderList();showButtons(false);$('tree').style.display='none';clearMain();$('path').textContent=`Search: ${q}`;
+  const q=$('q').value.trim();if(!q)return;showDetail();cur=null;renderList();showButtons(false);$('tree').style.display='none';clearMain();$('path').textContent=`Search: ${q}`;
   const hits=await api('/api/search?q='+encodeURIComponent(q));
   $('view').innerHTML=hits.length?hits.map(h=>`<div class="hit" data-s="${esc(h.slug)}" data-p="${esc(h.path)}"><b>${esc(h.slug)}/${esc(h.path)}</b><small>${esc(h.snippet)}</small></div>`).join(''):'<p><small>No matches.</small></p>';
 }
+// A refusal 'file FF-x first: ...' gets one button that files FF-x first and then the item (the server does it in order, withDeps).
+function offerChain(msg,id){const m=/^file (\S+) first:/.exec(msg.textContent||'');if(!m)return;
+  const b=document.createElement('button');b.dataset.file=id;b.dataset.chain='1';b.textContent=`File ${m[1]} first, then ${id}`;
+  msg.appendChild(document.createTextNode(' '));msg.appendChild(b)}
+function displayError(element, response) {
+  if (response && response.body) {
+    try {
+      const j = JSON.parse(response.body);
+      if (j && typeof j.error === 'string') {
+        element.textContent = j.code ? `${j.error} (${j.code})` : j.error;
+        return;
+      }
+    } catch {}
+  }
+  if (response && response.status) {
+    element.textContent = `HTTP ${response.status}`;
+  }
+}
+window.displayError = displayError;
 document.addEventListener('click',async ev=>{
+  if(ev.target.closest('[data-pa-open]')){await openFile('prior-art.md');return}
+  const sn=ev.target.closest('[data-pa-search]');if(sn){await searchNow(sn);return}
+  const pa=ev.target.closest('[data-pa-answer]');
+  if(pa){const box=pa.closest('[data-pa-key]');const reason=(box.querySelector('.pa-reason')||{}).value||'';
+    const paSlug=box.dataset.paSlug||cur;
+    try{await post(`/api/features/${paSlug}/prior-art/answer`,{key:box.dataset.paKey,answer:pa.dataset.paAnswer,reason});toast('Recorded: '+pa.dataset.paAnswer);
+      if(box.dataset.paSlug)await showProposals();else await openFile('prior-art.md')}
+    catch(e){toast('Answer failed: '+e.message)}return}
   const gb=ev.target.closest('[data-grill]');if(gb){itemGrill(gb.dataset.grill);return}
+  const mf=ev.target.closest('[data-msfilter]');if(mf){msKey=mf.dataset.msfilter;msDraw();return}
+  const rl=ev.target.closest('[data-release]');
+  if(rl){rl.disabled=true;try{const r=await post(`/api/features/${cur}/checklist/${encodeURIComponent(rl.dataset.release)}/release`,{});toast(r.id+' released: '+(r.lines||[]).join('; '));await loadLibrary();await openFile('checklist.md')}catch(e){rl.disabled=false;toast('Release failed: '+e.message)}return}
+  const rb=ev.target.closest('[data-refile]');
+  if(rb){rb.disabled=true;try{const body=rb.dataset.refilepiece?{piece:rb.dataset.refilepiece}:{};const r=await post(`/api/features/${cur}/checklist/${encodeURIComponent(rb.dataset.refile)}/refile`,body);toast(`Refiled: ${(r.tasksCreated||[]).length} new task(s)`);await openFeature(cur,'checklist.md')}catch(e){rb.disabled=false;toast(e.message)}return}
+  const cb=ev.target.closest('[data-carry]');
+  if(cb){const piece=cb.dataset.carrypiece,value=cb.dataset.val==='true';try{await post(`/api/features/${cur}/checklist/${encodeURIComponent(cb.dataset.carry)}/carried`,piece?{value,piece}:{value});await openFile('checklist.md')}catch(e){toast('Carry mark failed: '+e.message)}return}
+  const mb=ev.target.closest('[data-markdone]');
+  if(mb){const piece=mb.dataset.markpiece||'',host=piece?mb.closest('li.piece'):mb.closest('.row');   // a piece's form opens inside that piece's line
+    if(host&&!host.querySelector(':scope > [data-markform]')){host.insertAdjacentHTML('beforeend',markDoneForm(mb.dataset.markdone,piece));host.querySelector(':scope > [data-markform] input').focus()}return}
+  const ab=ev.target.closest('[data-adopt]');
+  if(ab){const host=ab.closest('.row');if(host&&!host.querySelector(':scope > [data-adoptform]')){host.insertAdjacentHTML('beforeend',adoptForm(ab.dataset.adopt));host.querySelector(':scope > [data-adoptform] input').focus()}return}
+  if(ev.target.closest('[data-adoptcancel]')){ev.target.closest('[data-adoptform]').remove();return}
+  if(ev.target.closest('[data-markcancel]')){ev.target.closest('[data-markform]').remove();return}
+  const ub=ev.target.closest('[data-unmark]');
+  if(ub){const up=ub.dataset.unmarkpiece||'';try{await post(`/api/features/${cur}/checklist/${ub.dataset.unmark}/unmark-done`,up?{piece:up}:{});toast(ub.dataset.unmark+(up?'/'+up:'')+' is open again');await loadLibrary();await openFile('checklist.md')}catch(e){toast('Undo failed: '+e.message)}return}
   const db=ev.target.closest('[data-dismiss]');
   if(db){const[r,id]=db.dataset.dismiss.split('|');try{
     await post(`/api/proposals/${r}/${id}/dismiss`,{why:'Dismissed'});
@@ -205,28 +570,80 @@ document.addEventListener('click',async ev=>{
     else{toast('Start request succeeded (no URL returned)')}
   }catch(e){toast('Start failed: '+e.message)}return}
   const fb=ev.target.closest('[data-file]'),pb=ev.target.closest('[data-flag]');
+  if(fb&&!fb.dataset.confirmed&&!fb.dataset.chain){fb.outerHTML=fileConfirmHtml(fb.dataset.file,+fb.dataset.n||0);return}
+  const fc=ev.target.closest('[data-filecancel]');
+  if(fc){try{await openFile('checklist.md')}catch(e){toast(e.message)}return}
   if(fb||pb){try{
     if(pb){await post(`/api/features/${cur}/checklist/${pb.dataset.id}/flag`,{flag:pb.dataset.flag,value:pb.dataset.val==='true'})}
-    else{const id=fb.dataset.file,row=(await api(`/api/features/${cur}/checklist`)).find(r=>r.id===id);
+    else{const id=fb.dataset.file,msg=$('file-msg');msg.textContent='';msg.style.display='none';
+      const row=(await api(`/api/features/${cur}/checklist`)).find(r=>r.id===id);
       if(row&&row.lint.length&&!lintArmed.has(id)){lintArmed.add(id);await openFile('checklist.md');return}
-      const r=await post(`/api/features/${cur}/checklist/${id}/file`,{acceptLint:lintArmed.has(id)});lintArmed.delete(id);
+      let r;try{r=await post(`/api/features/${cur}/checklist/${id}/file`,{acceptLint:lintArmed.has(id),withDeps:fb.dataset.chain==='1'})}catch(e){
+        msg.style.display='';
+        if(e.status===409){
+          let j;try{j=JSON.parse(e.body||'{}')}catch{j={}}
+          if(j.code==='not-registered'&&j.repo){
+            msg.style.display='none';
+            repoCreateBox(j.repo);
+            return
+          }
+          displayError(msg, e)
+        }
+        else if(e.status){displayError(msg, e)}
+        else{msg.textContent='Request failed'}
+        offerChain(msg,id);return
+      }
+      lintArmed.delete(id);
       const made=(r.pieces&&r.pieces.length)?r.pieces.map(x=>x.piece+' '+x.task).join(', '):r.task;const pe=r.premiumError||(r.pieces||[]).map(x=>x.premiumError).find(Boolean);
-      toast(`Filed ${id} as ${made}${pe?' (premium not set: '+pe+')':''}`);await loadLibrary()}
+      toast(`Filed ${(r.alsoFiled||[]).map(x=>x.id+', ').join('')}${id} as ${made}${pe?' (premium not set: '+pe+')':''}`);await loadLibrary()}
     await openFile('checklist.md')}catch(e){toast(e.message)}return}
+  const sl=ev.target.closest('[data-stall]');
+  if(sl){try{const f=features.find(x=>x.slug===sl.dataset.stall);await openFeature(sl.dataset.stall,'checklist.md');if(f)$('view').insertAdjacentHTML('afterbegin',stallView.noteHtml(f))}catch(e){toast(e.message)}return}
   const t=ev.target.closest('[data-f],[data-s],[data-p],a[data-md]');if(!t)return;
   try{
     if(t.dataset.f){filter=t.dataset.f;renderFilters();renderList()}
     else if(t.matches('a[data-md]')){ev.preventDefault();await openFile(t.dataset.md)}
     else if(t.classList.contains('hit'))await openFeature(t.dataset.s,t.dataset.p);
     else if(t.classList.contains('card')&&t.dataset.s)await openFeature(t.dataset.s);
+    else if(t.classList.contains('pa-feature')&&t.dataset.s){ev.preventDefault();await openFeature(t.dataset.s,'prior-art.md')}
     else if(t.classList.contains('f'))await openFile(t.dataset.p);
   }catch(e){toast(e.message)}
 });
-$('q').addEventListener('keydown',ev=>{if(ev.key==='Enter')runSearch().catch(e=>toast(e.message))});
-$('bNew').onclick=newForm;$('bRefresh').onclick=()=>loadLibrary().then(()=>{if(cur&&!editing)openFeature(cur,curPath)}).catch(e=>toast(e.message));
+$('q').addEventListener('keydown',ev=>{if(ev.key==='Enter')runSearch().catch(e=>toast(e.message));else if(ev.key==='Escape'&&$('q').value){$('q').value='';renderList()}});
+// the sidebar narrows as you type (title, slug or repo); Enter still runs the content search, Esc clears the box
+$('q').addEventListener('input',()=>{if(!sorting)renderList()});
+$('bSweep').onclick=()=>runSweep(true);
+$('bSearchAll').onclick=searchAllFiltered;
+// a "Search all filtered" started before this page was loaded
+api('/api/feature-search').then(m=>{if(!m.end)watchSearches(null,false);else $('searchAllLine').innerHTML=priorArtView.batchHtml(m.batch)}).catch(e=>{$('searchAllLine').innerHTML='<small class="warn">Search status not loaded: '+esc(e.message)+'</small>'});
+document.addEventListener('submit',async ev=>{const af=ev.target.closest('[data-adoptform]');if(!af)return;ev.preventDefault();
+  const aid=af.dataset.adoptform,aerr=af.querySelector('[data-adopterr]');aerr.textContent='';
+  try{await post(`/api/features/${cur}/checklist/${encodeURIComponent(aid)}/adopt`,{task:af.task.value});toast(aid+' now tracks '+af.task.value.trim());await loadLibrary();await openFile('checklist.md')}
+  catch(e){aerr.textContent=e.message}});
+document.addEventListener('submit',async ev=>{const f=ev.target.closest('[data-markform]');if(!f)return;ev.preventDefault();
+  const id=f.dataset.markform,err=f.querySelector('[data-markerr]');err.textContent='';
+  const fp=f.dataset.markformpiece||'';
+  try{await post(`/api/features/${cur}/checklist/${id}/mark-done`,Object.assign({reason:f.reason.value,ref:f.ref.value},fp?{piece:fp}:{}));toast(id+(fp?'/'+fp:'')+' marked done by hand');await loadLibrary();await openFile('checklist.md')}
+  catch(e){err.textContent=e.message}});
+$('bSort').onclick=()=>{closeMenu();sorting=!sorting;$('bSort').classList.toggle('on',sorting);$('bSort').setAttribute('aria-pressed',String(sorting));renderList()};
+$('rankSync').onclick=async ev=>{if(ev.target.id!=='bRankRetry')return;ev.stopPropagation();
+  try{rankSync=(await post('/api/features/order/push',{})).rankSync}catch(e){toast(e.message)}renderRankSync()};
+// Drag and drop in Sort mode. Each drop saves at once (POST /api/features/order); a failed save puts the list back.
+const dropTarget=ev=>{const line=ev.target.closest('#sortLine');if(line)return {el:line,target:{end:true}};
+  const card=ev.target.closest('.card[data-drag]');if(!card)return null;
+  return {el:card,target:card.dataset.drag==='placed'?{before:card.dataset.s}:{unrank:true}}};
+$('list').addEventListener('dragstart',ev=>{const c=ev.target.closest('.card[data-drag]');if(!sorting||!c)return;dragSlug=c.dataset.s;c.classList.add('dragging');ev.dataTransfer.effectAllowed='move';ev.dataTransfer.setData('text/plain',dragSlug)});
+// dragenter is accepted as well as dragover: a fast drag can enter a row and be released before the first dragover on it, and the drop would be lost.
+const dragOver=ev=>{if(!sorting||!dragSlug)return;const t=dropTarget(ev);if(!t)return;ev.preventDefault();
+  document.querySelectorAll('#list .over').forEach(e=>e.classList.remove('over'));if(!t.target.unrank)t.el.classList.add('over')};
+$('list').addEventListener('dragenter',dragOver);$('list').addEventListener('dragover',dragOver);
+$('list').addEventListener('dragend',()=>{dragSlug=null;document.querySelectorAll('#list .over,#list .dragging').forEach(e=>e.classList.remove('over','dragging'))});
+$('list').addEventListener('drop',ev=>{if(!sorting||!dragSlug)return;const t=dropTarget(ev);if(!t)return;ev.preventDefault();
+  const next=featureOrder.orderAfterDrop(order,dragSlug,t.target);dragSlug=null;if(next)saveOrder(next);else renderList()});
+$('bNew').onclick=newForm;$('bRefresh').onclick=()=>loadLibrary().then(()=>{if(cur&&!editing&&(!phone()||document.body.classList.contains('detail')))openFeature(cur,curPath)}).catch(e=>toast(e.message));
 $('bView').onclick=()=>openFile(curPath).catch(e=>toast(e.message));$('bEdit').onclick=()=>startEdit().catch(e=>toast(e.message));$('bSave').onclick=save;
 /* ---- views: board, by repo, graph (read-only, computed when asked) ---- */
-function plainView(title){cur=null;curPath=null;renderList();showButtons(false);$('tree').style.display='none';clearMain();$('path').textContent=title;$('view').style.maxWidth='none'}
+function plainView(title){showDetail();cur=null;curPath=null;renderList();showButtons(false);$('tree').style.display='none';clearMain();$('path').textContent=title;$('view').style.maxWidth='none'}
 async function showBoard(){plainView('Board');const cols=(await api('/api/views/board')).columns;
   $('view').innerHTML='<div class="board">'+['Not filed','In flight','Done'].filter(n=>cols[n]).map(name=>`<div class="col" data-col="${esc(name)}"><h3>${esc(name)} (${cols[name].length})</h3>`
     +(cols[name].map(c=>`<div class="card bcard" data-s="${esc(c.slug)}"><b>${esc(c.id)}</b> ${esc(c.title)}${c.premium?'<span class="tag">premium</span>':''}${c.cloud?'<span class="tag">cloud</span>':''}${c.took?`<span class="tag">took ${esc(c.took)} min</span>`:''}<small>${esc(c.feature)}${c.repo?' · '+esc(c.repo):''}</small></div>`).join('')||'<small>Nothing here.</small>')+'</div>').join('')+'</div>'}
@@ -239,9 +656,11 @@ async function showGraph(){if(!cur)return;const svg=await (await fetch(`/api/fea
 async function showProposals(){
   plainView('Proposals');
   try{
-    const repos=await api('/api/proposals');
-    if(!repos.length){$('view').innerHTML='<p><small>No proposals yet.</small></p>';return}
-    let html='<div class="prop-list">';
+    const [adoptRows,repos]=await Promise.all([api('/api/proposals/prior-art'),api('/api/proposals')]);
+    // D12: the prior-art use/adapt results are the page's main list; the reposcout groups follow, unchanged, when the scout has run
+    let html=priorArtView.proposalsHtml(adoptRows);
+    if(!repos.length){$('view').innerHTML=html+'<p><small>No scouted repos yet.</small></p>';return}
+    html+='<h3>Scouted repos</h3><div class="prop-list">';
     for(const repo of repos){
       const props=repo.proposals||[];
       const dismissed=props.filter(p=>p.dismissed);
@@ -266,11 +685,8 @@ async function showProposals(){
 function renderPropItem(p,repo,dismissed){
   const evidence=(p.evidence||[]).map(e=>`<li>${esc(e)}</li>`).join('');
   const outward=p.outward?'<span class="chip prop-outward">outward</span>':'';
-  let startBtn='';
-  if(p.outward&&!dismissed){
-    startBtn=`<button class="start-btn" data-start="${esc(repo)}|${esc(p.id)}" title="Start this proposal">Start</button>`
-  }
-  const acts=dismissed?'':`<div class="prop-acts">${startBtn}<button data-dismiss="${esc(repo)}|${esc(p.id)}" title="Dismiss this proposal">Dismiss</button></div>`;
+  // No Start button: the server has no /api/proposals/<repo>/<id>/start route (owner decision 2026-12-05: remove only the Start button)
+  const acts=dismissed?'':`<div class="prop-acts"><button data-dismiss="${esc(repo)}|${esc(p.id)}" title="Dismiss this proposal">Dismiss</button></div>`;
   return `<li class="prop-item ${dismissed?'dismissed':''}">
     <div class="t"><b>${esc(p.title)}</b><span class="chip">${esc(p.kind||'')}</span> ${outward}</div>
     <div class="prop-meta"><span class="chip">${esc(p.effort||'')}</span></div>
@@ -290,20 +706,29 @@ async function repoChooser(){
     <label>Existing repo<select id="rsel"><option value="">(none)</option>${repos.map(r=>`<option value="${esc(r.name)}"${r.name===now.name?' selected':''}${r.summary?' title="'+esc(r.summary)+'"':''}>${esc(r.name)}</option>`).join('')}</select></label>
     <label>or a new repo name<input id="rnew" placeholder="e.g. my-new-tool"></label>
     <div><button class="primary" type="submit">Use this repo</button></div></form>`;
-  if(now.name&&!now.exists)repoCreateBox(now.name);
+  if(now.name&&!now.exists)repoCreateBox(now.name,now.visibility);
   $('rf').onsubmit=async ev=>{ev.preventDefault();const name=$('rnew').value.trim()||$('rsel').value;if(!name){toast('Pick a repo or type a new name');return}
     try{await post(`/api/features/${cur}/repo`,{name});toast('Repo set: '+name);await refreshRepo();await openFile('request.md')}catch(e){toast(e.message)}}}
 /* Create repo: the first press shows the steps, the second press (Create now) does them. No dialog. */
-function repoCreateBox(name){
-  $('view').insertAdjacentHTML('beforeend',`<div id="rcreate"><h3>${esc(name)} does not exist yet</h3><button id="rcplan" class="primary">Create repo</button><div id="rcsteps"></div></div>`);
-  $('rcplan').onclick=async()=>{try{
-    const p=await api(`/api/repos/plan?name=${encodeURIComponent(name)}`);
+// After a good create the heading must not keep saying the repo does not exist (it looked like a failure and invited a second create).
+function rcDone(name){const h=$('rcreate')&&$('rcreate').querySelector('h3');if(h)h.textContent=name+' is created';const p=$('rcplan');if(p)p.style.display='none'}
+function repoCreateBox(name,preset){
+  $('view').insertAdjacentHTML('beforeend',`<div id="rcreate"><h3>${esc(name)} does not exist yet</h3><label>Who can see it on GitHub<select id="rcvis"><option value="private" selected>Private (default)</option><option value="public">Public</option></select></label><button id="rcplan" class="primary">Create repo</button><div id="rcsteps"></div></div>`);
+  if(preset==='public')$('rcvis').value='public';
+  const vis=()=>$('rcvis').value;
+  const showPlan=async()=>{try{
+    const p=await api(`/api/repos/plan?name=${encodeURIComponent(name)}&visibility=${encodeURIComponent(vis())}`);
     $('rcsteps').innerHTML='<p><small>These steps will run, in this order:</small></p><ol>'+p.steps.map(s=>`<li class="rstep" data-step="${esc(s.id)}">${esc(s.text)}${s.done?' <small>(already done)</small>':''}</li>`).join('')+'</ol><button id="rcgo" class="primary">Create now</button>';
-    $('rcgo').onclick=async()=>{$('rcgo').disabled=true;try{
-      const r=await post('/api/repos/create',{name,confirm:true});
+    $('rcgo').onclick=async()=>{$('rcgo').disabled=true;$('rcvis').disabled=true;try{
+      const r=await post('/api/repos/create',{name,confirm:true,visibility:vis()});
       $('rcsteps').innerHTML='<ol>'+r.steps.map(s=>`<li class="rstep" data-step="${esc(s.id)}">${esc(s.text)} <b>${esc(s.result)}</b></li>`).join('')+'</ol>';
-      toast('Repo created: '+name);await refreshRepo()}catch(e){toast(e.message);$('rcgo').disabled=false}}}catch(e){toast(e.message)}}}
-$('bRepo').onclick=()=>repoChooser().catch(e=>toast(e.message));
+      rcDone(name);toast('Repo created: '+name);await refreshRepo()}catch(e){toast(e.message);$('rcgo').disabled=false;$('rcvis').disabled=false}}}catch(e){toast(e.message)}};
+  $('rcplan').onclick=showPlan;
+  $('rcvis').onchange=()=>{if($('rcgo'))showPlan()}}
+// The chooser reads the repo list first, which can take a minute on a loaded host: the button says so and cannot be pressed again meanwhile.
+async function openRepoChooser(){const b=$('bRepo'),was=b.textContent;b.disabled=true;b.textContent='Opening...';
+  try{await repoChooser()}catch(e){toast(e.message)}finally{b.disabled=false;b.textContent=was}}
+$('bRepo').onclick=openRepoChooser;
 
 /* ---- grill panel ---- */
 let G=null,gUnsaved=false,gEnding=false,gNode='feature';
@@ -313,14 +738,42 @@ function itemGrill(id){
   if(!cur)return;if(G&&(G.slug!==cur||G.node!==id)){gToast();return}
   gNode=id;openGrill()}
 function gToast(){toast('End the current grill session first (Save to interview, then End)')}
+function gShowModel(info){const r=renderModelLabel(info);$('gmodel').textContent=r.label;
+  $('gmodelwhy').textContent=r.reasons.length?'Refused. '+r.reasons.join(' | '):(r.reason||'');return r}
 function openGrill(){
   if(!cur){toast('Open a feature first');return}
   if(G&&G.slug!==cur)gReset();
   $('grill').style.display='flex';$('gtitle').textContent=`Grill: ${cur}${gNode!=='feature'?' / '+gNode:''}`;$('grill').setAttribute('data-state','starting');
-  if(!G&&!$('gt').children.length)gadd('sys','Starts an interview about this feature. The model can read the repos but cannot change anything. Nothing is saved until you press "Save to interview".')}
+  if(!G&&!$('gt').children.length)gadd('sys','Starts an interview about this feature. The model can read the repos but cannot change anything. Nothing is saved until you press "Save to interview".')
+  if(!G)gOffer().catch(()=>{})}
+// Reopen a session that is still open (not ended) for this feature and item: the page lists them and replays the saved transcript.
+async function gOffer(){
+  const el=$('gresume');el.innerHTML='';if(G||!cur)return;const slug=cur,node=gNode;
+  let list;try{list=await api('/api/grill/'+encodeURIComponent(slug)+'/sessions')}catch(e){if(!G&&cur===slug)el.innerHTML='<small class="warn">Earlier sessions not loaded: '+esc(e.message)+'</small>';return}
+  if(G||cur!==slug||gNode!==node)return;
+  const open=list.filter(m=>!m.ended&&(m.node||'feature')===node);
+  el.innerHTML=open.map(m=>`<button data-resume="${esc(m.id)}">Reopen the session from ${esc(m.started||'earlier')} (${esc(String(m.turns||0))} turns)</button>`).join(' ')}
+async function gReopen(sid,btn){
+  const slug=cur;btn.disabled=true;
+  try{const r=await api('/api/grill/'+encodeURIComponent(slug)+'/'+encodeURIComponent(sid));
+    if(cur!==slug||G)return;
+    $('gt').innerHTML='';gShowModel(r.meta);
+    (r.transcript||[]).forEach((e,i)=>{const t=e.text!=null?e.text:e.content;if(!t)return;
+      if(i===0&&e.role==='user'&&r.meta.seeded)gadd('sys','Interview opened (the opening prompt is not shown).');else gadd(e.role==='user'?'me':'',t)});
+    G={sid:r.meta.id,slug,node:r.meta.node||'feature',info:r.meta};gUnsaved=false;$('gresume').innerHTML='';
+    $('gstart').parentElement.style.display='none';$('gin').style.display='flex';$('grill').setAttribute('data-state','ready');gadd('sys','Session reopened. Send your answer to continue.')}
+  catch(e){btn.disabled=false;gadd('sys','Could not reopen the session: '+e.message)}}
+$('gresume').onclick=ev=>{const b=ev.target.closest('[data-resume]');if(b)gReopen(b.dataset.resume,b)};
+// The text for a failed Grill turn: the event's error or message, else the thrown value as text. An error event or throw with no text at all
+// gives '' and no line is shown (a turn that worked once printed 'Error: undefined').
+function gErrText(v){if(v==null)return '';if(typeof v==='string')return v.trim();
+  if(typeof v==='object'){const t=v.error!=null?v.error:v.message;return t==null||t===v?(typeof t==='string'?t.trim():''):gErrText(t)}return String(v)}
+// The local model ends a reply with working markers (CONTEXT-LOG: ..., TASK-REF: ..., END-TEMPLATE). The saved interview never has them (the server strips them), so the live bubble drops them too, from the first marker to the end of the reply.
+function gStripMarkers(t){return String(t==null?'':t).replace(/\s*\b(?:CONTEXT-LOG|TASK-REF):[\s\S]*$/,'').replace(/\s*\bEND-TEMPLATE\b\s*$/,'')}
 async function gstream(url,body){
   $('grill').setAttribute('data-state','busy');
-  const bub=gadd('','');$('gsend').disabled=true;
+  const bub=gadd('','');let raw='';$('gsend').disabled=true;
+  if(G&&G.info){const t=document.createElement('small');t.className='gmodel';t.setAttribute('data-testid','grill-reply-model');t.textContent=renderModelLabel(G.info).label;bub.before(t)}
   try{
     const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
     if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.error||r.status)}
@@ -328,26 +781,31 @@ async function gstream(url,body){
     for(;;){const{value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
       let i;while((i=buf.indexOf('\n\n'))>=0){const fr=buf.slice(0,i);buf=buf.slice(i+2);
         for(const ln of fr.split('\n')){if(!ln.startsWith('data:'))continue;let ev;try{ev=JSON.parse(ln.slice(5))}catch{continue}
-          if(ev.type==='chunk'){bub.textContent+=ev.text;$('gt').scrollTop=1e9}
+          if(ev.type==='chunk'){raw+=ev.text;bub.textContent=gStripMarkers(raw);$('gt').scrollTop=1e9}
+          else if(ev.type==='principles-warning')gadd('sys',ev.message);
           else if(ev.type==='error'&&ev.code==='interviewer_killed')gKilled(ev);
-          else if(ev.type==='error')gadd('sys','Error: '+ev.error)}}}
+          else if(ev.type==='error'){const t=gErrText(ev);if(t)gadd('sys','Error: '+t)}}}}
     if(!bub.textContent)bub.textContent='(no reply)';gUnsaved=true;
-  }catch(e){bub.className='gm sys';bub.textContent='Error: '+e.message;$('gsend').disabled=false;return false}
+  }catch(e){bub.className='gm sys';bub.textContent=gErrText(e)?'Error: '+gErrText(e):'(the reply stopped without a reason)';$('gsend').disabled=false;return false}
   $('gsend').disabled=false;$('grill').setAttribute('data-state','ready');return true}
-function gKilled(ev){const d=gadd('sys','The interviewer was stopped (killed by the system, usually memory pressure). Nothing was lost.');const b=document.createElement('button');b.textContent='Retry';b.onclick=()=>gRetry(ev.session_id||(G&&G.sid),b);d.appendChild(b)}
-async function gRetry(sid,b){b.disabled=true;try{const r=await post(`/grill/sessions/${sid}/retry`,{});b.remove();gadd('sys',`Retried from round ${r.round}. Send your answer to continue.`)}catch(e){b.disabled=false;gadd('sys','Retry failed: '+e.message)}}
+function gKilled(ev){const d=gadd('sys',(ev.message||'The interviewer was stopped.')+' Nothing was lost.');const b=document.createElement('button');b.textContent='Retry';b.onclick=()=>gRetry(ev.session_id||(G&&G.sid),b);d.appendChild(b)}
+async function gRetry(sid,b){b.disabled=true;try{const r=await post(`/api/grill/sessions/${sid}/retry`,{});b.remove();gadd('sys',`Retried from round ${r.round}. Send your answer to continue.`)}catch(e){b.disabled=false;gadd('sys','Retry failed: '+e.message)}}
 $('bGrill').onclick=()=>{if(!G)gNode='feature';openGrill()};
 $('gclose').onclick=()=>{$('grill').style.display='none'};
 $('gstart').onclick=async()=>{
-  try{$('gstart').disabled=true;const m=await post('/api/grill/start',{feature:cur,node:gNode});
-    G={sid:m.id,slug:cur,node:gNode};$('gstart').parentElement.style.display='none';$('gin').style.display='flex';
+  try{$('gstart').disabled=true;const want=$('gmodelsel').value;const m=await post('/api/grill/start',want?{feature:cur,node:gNode,provider:want}:{feature:cur,node:gNode});gShowModel(m);
+    G={sid:m.id,slug:cur,node:gNode,info:m};$('gstart').parentElement.style.display='none';$('gin').style.display='flex';
     gadd('sys','Session started. Waiting for the first round...');await gstream(`/api/grill/${G.slug}/${G.sid}/begin`);
-  }catch(e){gadd('sys','Could not start: '+e.message)}finally{$('gstart').disabled=false}};
+  }catch(e){let bj={};try{bj=JSON.parse(e&&e.body||'{}')}catch{};const rs=bj.reasons||(bj.local||bj.cloud?{local:bj.local,cloud:bj.cloud}:null);if(rs)gShowModel({refused:true,reasons:rs});gadd('sys','Could not start: '+e.message)}finally{$('gstart').disabled=false}};
 $('gsend').onclick=async()=>{const t=$('gtext').value.trim();if(!t||!G)return;gadd('me',t);if(await gstream(`/api/grill/${G.slug}/${G.sid}/message`,{message:t}))$('gtext').value=''};
-$('gtext').addEventListener('keydown',e=>{if(e.ctrlKey&&e.key==='Enter')$('gsend').click()});
-$('gsave').onclick=async()=>{if(!G)return;
-  try{const r=await post(`/api/grill/${G.slug}/${G.sid}/save`,{});gUnsaved=false;gadd('sys',`Saved ${r.words} words to ${r.path}`);await loadLibrary();if(cur===G.slug)await openFeature(cur,'interview.md')}
-  catch(e){gadd('sys','Save failed: '+e.message)}};
+$('gtext').addEventListener('keydown',e=>{if(!(e.ctrlKey&&e.key==='Enter'))return;
+  if($('gsend').disabled){gadd('sys','The model is still replying. Your answer is kept in the box: press Ctrl+Enter again when the reply has finished.');return}
+  $('gsend').click()});
+$('gsave').onclick=async()=>{const g=G;if(!g)return;
+  let r;
+  try{r=await post(`/api/grill/${g.slug}/${g.sid}/save`,{})}catch(e){gadd('sys','Save failed: '+e.message);return}
+  gUnsaved=false;gadd('sys',`Saved ${r.words} words to ${r.path}`);
+  try{await loadLibrary();if(cur===g.slug)await openFeature(cur,'interview.md')}catch(e){gadd('sys','Saved, but the page could not refresh: '+e.message)}};
 $('gend').onclick=async()=>{if(!G)return;
   if(gUnsaved&&!gEnding){gEnding=true;gadd('sys','Not saved yet. Press End again to discard, or Save to interview first.');return}
   $('grill').setAttribute('data-state','ended');await post(`/api/grill/${G.slug}/${G.sid}/end`,{}).catch(()=>{});gReset();gNode='feature';gadd('sys','Session ended.');};
@@ -355,13 +813,17 @@ $('gend').onclick=async()=>{if(!G)return;
 let PROP=null;
 function showProp(){
   const box=$('prop');box.style.display='block';
+  if(PROP.error){
+    box.setAttribute('data-count','0');
+    box.innerHTML='<b style="color:var(--accent)">Proposal rejected</b><p>'+esc(PROP.error)+'</p>';}
+  else{
   box.setAttribute('data-count', String(PROP.proposal.ops.length));
   box.innerHTML='<b>Proposed checklist changes</b>'+PROP.proposal.ops.map((op,n)=>{const r=PROP.preview[n]||{};
-    return `<label class="pop ${r.ok?'':'bad'}" data-op="${n}" data-op-id="${esc(op.op)}"><input type="checkbox" ${r.ok?'checked':'disabled'}> ${esc(r.summary||op.op)}${r.ok?'':' (refused)'}</label>`}).join('')
+    return `<label class="pop ${r.ok?'':'bad'}" data-op="${n}" data-op-id="${esc(op.op)}"><input type="checkbox" ${r.ok?'checked':'disabled'}> ${esc(r.summary||op.op)}${r.ok?'':' (refused)'}${r.warning?`<small class="pwarn"> Warning: ${esc(r.warning)}</small>`:''}</label>`}).join('')
     +'<div class="row2" style="margin-top:6px"><button id="gapply" class="primary">Apply selected</button>'
     +(PROP.preview.some(r=>r&&r.needsNumbering)?'<button id="gnumber">Number items</button>':'')+'</div>';
   $('gapply').onclick=applyProp;
-  const nb=$('gnumber');if(nb)nb.onclick=numberItems}
+  const nb=$('gnumber');if(nb)nb.onclick=numberItems}}
 async function numberItems(){
   try{await post(`/api/features/${G.slug}/checklist/number`,{});
     gadd('sys','Checklist items numbered.');
@@ -375,6 +837,6 @@ async function applyProp(){
     gadd('sys','Checklist updated.');await loadLibrary();if(cur===G.slug)await openFeature(cur,'checklist.md')}
   catch(e){gadd('sys','Apply failed: '+e.message)}}
 $('grev').onclick=async()=>{if(!G)return;
-  try{PROP=await post(`/api/grill/${G.slug}/${G.sid}/proposal`,{});showProp()}catch(e){gadd('sys',e.message)}};
+  try{PROP=await post(`/api/grill/${G.slug}/${G.sid}/proposal`,{});showProp()}catch(e){PROP={error:e.message};showProp()}};
 loadLibrary().catch(e=>toast(e.message));
 </script></body></html>

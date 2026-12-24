@@ -53,7 +53,7 @@ class Base(unittest.TestCase):
 
 class ItemSeedTests(Base):
     def seed(self, node):
-        return grill.build_seed(self.slug, self.root, Path(self.root) / "norepos", self.proto, node=node)
+        return grill.build_seed(self.slug, self.root, Path(self.root) / "norepos", self.proto, node=node)[0]
 
     def test_an_item_seed_carries_the_item_its_neighbours_and_the_job(self):
         seed = self.seed("FF-2")
@@ -86,9 +86,48 @@ class StartAndStreamTests(Base):
     def test_the_first_turn_of_an_item_session_sends_the_item_seed(self):
         grill.start(self.slug, "FF-2", root=self.root)
         sent = []
-        grill._urlopen = lambda req, timeout=None: (sent.append(json.loads(req.data.decode())) or io.BytesIO(b"data: {}\n\n"))
+        def fake_open(req, timeout=None):
+            if req.data is None:                  # a GET (the session's transcript): nothing to record
+                return io.BytesIO(json.dumps({"transcript": []}).encode())
+            sent.append(json.loads(req.data.decode()))
+            return io.BytesIO(b"data: {}\n\n")
+        grill._urlopen = fake_open
         list(grill.stream_turn(self.slug, "chat-1-abc", None, self.root, Path(self.root) / "norepos"))
         self.assertIn("checklist item FF-2", sent[0]["message"])
+
+
+class DependencyErrorTests(unittest.TestCase):
+    """Tests for dependency validation errors in grill_proposal endpoint."""
+
+    def test_bad_dependency_returns_400_with_json_error(self):
+        """A proposal with deps=['FF-1b'] returns 400 and names the bad dep."""
+        from server.app import create_app
+        from server.core import grill, store
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        slug = store.create_feature("Thing", "build a thing", root)
+        store.write_file(slug, "checklist.md", CHECKLIST, root)
+        fake = FakeChat()
+        saved = grill._urlopen
+        grill._urlopen = fake
+        self.addCleanup(lambda: setattr(grill, "_urlopen", saved))
+
+        app = create_app(root=root)
+        client = app.test_client()
+
+        grill.start(slug, "FF-2", root=root)
+        fake.transcript = [
+            {"role": "assistant", "text": '```checklist-diff\n{"ops": [{"op": "add", "title": "Docs", "deps": ["FF-1b"]}]}\n```'},
+        ]
+        resp = client.post(f"/api/grill/{slug}/chat-1-abc/proposal")
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.content_type, "application/json")
+        body = resp.get_json()
+        self.assertIn("error", body)
+        self.assertIn("FF-1b", body["error"])
+        self.assertIn("dependencies must be whole items like FF-1", body["error"])
 
 
 class ProposalTests(Base):
@@ -109,6 +148,24 @@ class ProposalTests(Base):
                 with self.assertRaisesRegex(grill.GrillError, msg):
                     grill.extract_proposal(text)
 
+    def test_a_trailing_comma_in_the_newest_block_is_repaired(self):
+        text = '```checklist-diff\n{"ops": [{"op": "add", "title": "Docs"},]}\n```'
+        result = grill.extract_proposal(text)
+        self.assertEqual(result["ops"][0]["title"], "Docs")
+        self.assertIn("repair", result["warning"])
+
+    def test_a_broken_newest_block_falls_back_to_the_older_one_with_a_warning(self):
+        text = BLOCK.replace("Docs", "Old") + "\ntext\n" + "```checklist-diff\n{not json}\n```"
+        result = grill.extract_proposal(text)
+        self.assertEqual(result["ops"][0]["title"], "Old")
+        self.assertIn("index 1", result["warning"])
+        self.assertIn("block 0", result["warning"])
+
+    def test_when_no_block_parses_it_raises(self):
+        text = "```checklist-diff\n{not json}\n```\n```checklist-diff\n[1,2]\n```"
+        with self.assertRaisesRegex(grill.GrillError, "none parses"):
+            grill.extract_proposal(text)
+
     def test_the_newest_proposal_in_a_conversation_is_used(self):
         grill.start(self.slug, "feature", root=self.root)
         self.fake.transcript = [
@@ -120,6 +177,26 @@ class ProposalTests(Base):
         ]
         self.assertEqual(grill.proposal_from_session(self.slug, "chat-1-abc", self.root)["ops"][0]["title"], "New")
 
+    def _item_session(self, ops, node="FF-2"):
+        grill.start(self.slug, node, root=self.root)
+        self.fake.transcript = [{"role": "assistant", "text": "```checklist-diff\n" + json.dumps({"ops": ops}) + "\n```"}]
+        return grill.proposal_from_session(self.slug, "chat-1-abc", self.root)
+
+    def test_an_item_grill_that_adds_a_copy_of_its_item_proposes_a_change_of_it(self):
+        p = self._item_session([{"op": "add", "title": "  build the CORE ", "body": ["Better text."], "deps": ["FF-1"]}])
+        op = p["ops"][0]
+        self.assertEqual((op["op"], op["id"], op["body"], op["deps"]), ("change", "FF-2", ["Better text."], ["FF-1"]))
+        self.assertIn("FF-2", p["warning"])
+
+    def test_an_item_grill_add_with_another_title_stays_an_add(self):
+        p = self._item_session([{"op": "add", "title": "Docs"}])
+        self.assertEqual(p["ops"], [{"op": "add", "title": "Docs"}])
+        self.assertNotIn("warning", p)
+
+    def test_a_feature_grill_add_with_an_items_title_is_left_alone(self):
+        p = self._item_session([{"op": "add", "title": "Build the core"}], node="feature")
+        self.assertEqual(p["ops"][0]["op"], "add")
+
     def test_no_proposal_yet_and_unknown_sessions(self):
         grill.start(self.slug, "feature", root=self.root)
         self.fake.transcript = [{"role": "assistant", "text": "Q1 - what?"}]
@@ -127,6 +204,20 @@ class ProposalTests(Base):
             grill.proposal_from_session(self.slug, "chat-1-abc", self.root)
         with self.assertRaisesRegex(grill.GrillError, "no such grill session"):
             grill.proposal_from_session(self.slug, "chat-9-zzz", self.root)
+
+    def test_a_reply_with_ops_under_another_tag_names_the_tag_problem(self):
+        grill.start(self.slug, "feature", root=self.root)
+        for tag in ("json", ""):
+            self.fake.transcript = [{"role": "assistant", "text": "Plan:\n```" + tag + "\n{\"ops\": [{\"op\": \"add\", \"title\": \"X\"}]}\n```"}]
+            with self.assertRaisesRegex(grill.GrillError, "page reads only blocks tagged checklist-diff"):
+                grill.proposal_from_session(self.slug, "chat-1-abc", self.root)
+
+    def test_a_block_with_another_tag_and_no_ops_keeps_the_old_message(self):
+        grill.start(self.slug, "feature", root=self.root)
+        for body in ('{"ops": []}', '{"name": "x"}', "not json", "[1]"):
+            self.fake.transcript = [{"role": "assistant", "text": "```json\n" + body + "\n```"}]
+            with self.assertRaisesRegex(grill.GrillError, "no checklist-diff proposal in this conversation yet"):
+                grill.proposal_from_session(self.slug, "chat-1-abc", self.root)
 
     def test_the_protocol_documents_the_block_and_the_rules(self):
         text = grill.PROTOCOL_PATH.read_text(encoding="utf-8")

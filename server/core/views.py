@@ -21,11 +21,15 @@ def column(item: dict) -> str:
     return "In flight" if item["meta"].get("task") else "Not filed"
 
 
-def board(root: Path | None = None) -> dict:
+def board(root: Path | None = None, tags: str | None = None) -> dict:
     """{'columns': {name: [card, ...]}}; a card is {slug, feature, id, title, repo, premium, cloud, took}."""
     status.sync_all(root)
     cols = {c: [] for c in COLUMNS}
-    for f in sorted(store.list_features(root), key=lambda f: -f["updated"]):
+    features = sorted(store.list_features(root), key=lambda f: -f["updated"])
+    if tags:
+        selected = [t.strip() for t in tags.split(",") if t.strip()]
+        features = [f for f in features if store.tag_matches(f.get("tags") or [], selected)]
+    for f in features:
         for it in checklist.items(checklist.parse(store.read_file(f["slug"], "checklist.md", root))):
             m = it["meta"]
             cols[column(it)].append({"slug": f["slug"], "feature": f["title"], "id": it["id"], "title": it["title"], "repo": f["repo"],
@@ -33,16 +37,60 @@ def board(root: Path | None = None) -> dict:
     return {"columns": cols}
 
 
-def by_repo(root: Path | None = None) -> list[dict]:
+def by_repo(root: Path | None = None, tags: str | None = None) -> list[dict]:
     """Features grouped by repo, with each group's ticked and total items; features with no repo come last."""
     status.sync_all(root)
+    features = store.list_features(root)
+    if tags:
+        selected = [t.strip() for t in tags.split(",") if t.strip()]
+        features = [f for f in features if store.tag_matches(f.get("tags") or [], selected)]
     groups: dict[str, dict] = {}
-    for f in store.list_features(root):
+    for f in features:
         g = groups.setdefault(f["repo"], {"repo": f["repo"], "features": [], "ticked": 0, "total": 0})
         g["features"].append({k: f[k] for k in ("slug", "title", "status", "ticked", "total")})
         g["ticked"] += f["ticked"]
         g["total"] += f["total"]
     return sorted(groups.values(), key=lambda g: (g["repo"] == "", g["repo"]))
+
+
+def by_tag(root: Path | None = None, tags: str | None = None) -> dict:
+    """Group features by tag. Multi-tag features appear in each group. Untagged features in a last group with tag ''."""
+    status.sync_all(root)
+    features = store.list_features(root)
+
+    if tags:
+        selected_tags = [t.strip() for t in tags.split(",") if t.strip()]
+    else:
+        # Collect all tags from features, sorted, deduplicated
+        all_tags: set[str] = set()
+        for f in features:
+            for t in f.get("tags") or []:
+                all_tags.add(t)
+        selected_tags = sorted(all_tags)
+
+    groups: list[dict] = []
+    for tag in selected_tags:
+        tag_features = [f for f in features if tag in (f.get("tags") or [])]
+        ticked = sum(1 for f in tag_features if f.get("ticked"))
+        groups.append({
+            "tag": tag,
+            "features": tag_features,
+            "ticked": ticked,
+            "total": len(tag_features),
+        })
+
+    # Untagged features in a last group
+    untagged = [f for f in features if not (f.get("tags") or [])]
+    if untagged:
+        ticked = sum(1 for f in untagged if f.get("ticked"))
+        groups.append({
+            "tag": "",
+            "features": untagged,
+            "ticked": ticked,
+            "total": len(untagged),
+        })
+
+    return {"groups": groups}
 
 
 def _depths(items: list[dict]) -> dict[str, int]:

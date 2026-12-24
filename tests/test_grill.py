@@ -46,6 +46,10 @@ class GrillTestBase(unittest.TestCase):
         self._saved = grill._urlopen
         grill._urlopen = self.fake
         self.addCleanup(lambda: setattr(grill, "_urlopen", self._saved))
+        for name in ("index_path", "skill_path"):   # no principles on these tests' machine: plain read-only bodies
+            old = getattr(grill.principles_mod, name)
+            setattr(grill.principles_mod, name, lambda: Path(tmp.name) / "none" / "x.md")
+            self.addCleanup(setattr, grill.principles_mod, name, old)
 
     def make_repo(self, name, readme=None, context=None, git_dir=True):
         d = self.repos / name
@@ -107,7 +111,7 @@ class RepoTests(GrillTestBase):
 class SeedTests(GrillTestBase):
     def test_no_repo_chosen_asks_for_the_repo_first_and_lists_repos(self):
         self.make_repo("alpha", readme="# Alpha\n\nMakes alphas.\n")
-        seed = grill.build_seed(self.feature(), self.root, self.repos, self.proto)
+        seed = grill.build_seed(self.feature(), self.root, self.repos, self.proto)[0]
         self.assertIn("PROTOCOL TEXT", seed)
         self.assertIn("READ-ONLY", seed)
         self.assertIn("No target repo is chosen yet", seed)
@@ -120,9 +124,11 @@ class SeedTests(GrillTestBase):
         (d / "src").mkdir()
         (d / "src" / "main.py").write_text("x = 1", encoding="utf-8")
         slug = self.feature("repo: alpha\nbuild a thing")
-        seed = grill.build_seed(slug, self.root, self.repos, self.proto)
+        seed = grill.build_seed(slug, self.root, self.repos, self.proto)[0]
         self.assertIn(str(d), seed)
-        self.assertIn("NEVER-WRITE-RULE", seed)
+        self.assertIn("CONTEXT.md (", seed)                     # the doc is listed with its size and first heading
+        self.assertIn("Read CONTEXT.md when you need its rules", seed)
+        self.assertNotIn("NEVER-WRITE-RULE", seed)              # body text is never put into the seed
         self.assertIn("src/main.py", seed)
         self.assertNotIn("No target repo is chosen yet", seed)
         self.assertNotIn("MUST be the repo", seed)
@@ -130,23 +136,22 @@ class SeedTests(GrillTestBase):
     def test_a_new_repo_name_is_called_new(self):
         self.make_repo("alpha", readme="# A\n\nx\n")
         slug = self.feature("repo: brand-new\nbuild a thing")
-        seed = grill.build_seed(slug, self.root, self.repos, self.proto)
+        seed = grill.build_seed(slug, self.root, self.repos, self.proto)[0]
         self.assertIn("NEW repo `brand-new`", seed)
 
     def test_long_context_files_are_truncated(self):
-        d = self.make_repo("alpha", context="x" * (grill.FILE_CAP * 2))
-        slug = self.feature("repo: alpha\n")
-        seed = grill.build_seed(slug, self.root, self.repos, self.proto)
+        self.make_repo("alpha")
+        slug = self.feature("repo: alpha\n" + "x" * (grill.FILE_CAP * 2))
+        seed = grill.build_seed(slug, self.root, self.repos, self.proto)[0]
         self.assertIn("[...truncated...]", seed)
         self.assertLess(len(seed), grill.CONTEXT_CAP + 6000)
 
 
 class SessionTests(GrillTestBase):
-    def test_start_opens_a_read_only_claude_session_and_saves_meta(self):
+    def test_start_opens_a_read_only_local_session_and_saves_meta(self):
         slug = self.feature()
         meta = grill.start(slug, root=self.root)
-        self.assertEqual(self.fake.calls[0], ("POST", "/api/chat/new", {"provider": "claude", "readOnly": True}))
-        self.assertEqual(self.fake.calls[1], ("POST", "/api/chat/chat-1-abc/swap", {"provider": "claude", "account": "claude-main"}))
+        self.assertEqual(self.fake.calls[0], ("POST", "/api/chat/new", {"provider": "local", "readOnly": True, "grill": True}))
         self.assertEqual((meta["id"], meta["feature"], meta["node"]), ("chat-1-abc", slug, "feature"))
         self.assertEqual(grill.load_meta(slug, "chat-1-abc", self.root)["id"], "chat-1-abc")
         self.assertEqual([m["id"] for m in grill.list_sessions(slug, self.root)], ["chat-1-abc"])
@@ -210,6 +215,23 @@ class SaveTests(GrillTestBase):
         self.assertNotIn("swapped", text)
         self.assertIn("**Owner:**\n\nyes, alpha", text)
         self.assertEqual(text.count("**Grill:**"), 2)
+
+    def test_an_answer_labelled_as_an_operator_session_is_saved_as_the_operators_not_the_owners(self):
+        text = grill.format_transcript([
+            {"role": "user", "text": "SEED"},
+            {"role": "assistant", "text": "Q1 - scope?"},
+            {"role": "user", "text": "(Operator session, not the owner.) all plugins"},
+            {"role": "assistant", "text": "Q2 - trigger?"},
+            {"role": "user", "text": "on merge"},
+        ])
+        self.assertIn("**Operator (not the owner):**\n\n(Operator session, not the owner.) all plugins", text)
+        self.assertIn("**Owner:**\n\non merge", text)
+        self.assertEqual(text.count("**Owner:**"), 1)
+
+    def test_the_protocol_tells_the_grill_to_name_who_answered(self):
+        text = grill.PROTOCOL_PATH.read_text(encoding="utf-8")
+        self.assertIn("Operator (not the owner)", text)
+        self.assertIn("(Operator session", text)
 
     def test_save_appends_a_session_block_without_the_placeholder(self):
         slug = self.feature()

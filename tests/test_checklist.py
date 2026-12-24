@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from server.core import checklist as cl, store
@@ -17,6 +18,18 @@ FIXTURE = """# Checklist: Fixture
 - [ ] FF-3 Third <!-- deps: FF-2 -->
 - [ ] FF-4 Fourth <!-- deps: FF-3 -->
 """
+
+
+def setUpModule():
+    # These tests are about how the ops work. The rule that a new item carries a 'Failure states:' line (P-4) has its own tests
+    # in tests/test_failure_states.py, which do not patch it.
+    global _gate
+    _gate = mock.patch.object(cl, "_require_failure_states", lambda before, after: None)
+    _gate.start()
+
+
+def tearDownModule():
+    _gate.stop()
 
 
 class Base(unittest.TestCase):
@@ -47,7 +60,7 @@ class ParseRenderTests(Base):
         self.assertEqual(cl.render(cl.parse(FIXTURE)), FIXTURE)
 
     def test_the_real_checklist_round_trips(self):
-        real = (Path(__file__).resolve().parents[1] / "features" / "feature-forge" / "checklist.md").read_text(encoding="utf-8")
+        real = (Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "feature-forge-checklist.md").read_text(encoding="utf-8")
         self.assertEqual(cl.render(cl.parse(real)), real)
 
     def test_body_lines_belong_to_their_item(self):
@@ -129,9 +142,20 @@ class PieceOpTests(Base):
     def pieces_of(self, item_id):
         return cl.pieces(self.by_id()[item_id])
 
-    def test_add_with_pieces_labels_them_from_the_new_item_number(self):
-        self.apply({"op": "add", "title": "Fifth", "body": "why", "deps": ["FF-4"],
-                    "pieces": ["First task", {"title": "Second task", "body": "Edit core.py.\nAcceptance: tests pass."}]})
+    def add_with_pieces(self, title, pieces, **extra):
+        """An add op may not carry pieces (a new item is created first); the pieces follow in a change op for the new item."""
+        self.apply(dict({"op": "add", "title": title}, **extra))
+        new_id = sorted(self.by_id(), key=lambda i: int(i.split("-")[1]))[-1]
+        self.apply({"op": "change", "id": new_id, "pieces": pieces})
+        return new_id
+
+    def test_an_add_op_that_carries_pieces_is_refused(self):
+        self.assertIn("add ops must not carry pieces", self.refused({"op": "add", "title": "Fifth", "pieces": ["A"]}))
+        self.assertEqual(self.text(), FIXTURE)
+
+    def test_pieces_added_by_a_change_op_are_labelled_from_the_item_number(self):
+        self.add_with_pieces("Fifth", ["First task", {"title": "Second task", "body": "Edit core.py.\nAcceptance: tests pass."}],
+                             body="why", deps=["FF-4"])
         ps = self.pieces_of("FF-5")
         self.assertEqual([(p["id"], p["title"], p["ticked"]) for p in ps], [("5a", "First task", False), ("5b", "Second task", False)])
         self.assertEqual(ps[1]["body"], "Edit core.py.\nAcceptance: tests pass.")
@@ -140,12 +164,12 @@ class PieceOpTests(Base):
         self.assertIn("  - [ ] 5b Second task\n    Edit core.py.\n    Acceptance: tests pass.", self.text())
 
     def test_the_rendered_result_round_trips_and_is_stable(self):
-        self.apply({"op": "add", "title": "Fifth", "pieces": [{"title": "A", "body": "text"}, "B"]})
+        self.add_with_pieces("Fifth", [{"title": "A", "body": "text"}, "B"])
         text = self.text()
         self.assertEqual(cl.render(cl.parse(text)), text)
 
     def test_change_appends_pieces_with_the_next_free_labels_and_leaves_existing_ones(self):
-        self.apply({"op": "add", "title": "Fifth", "pieces": ["A", "B"]})
+        self.add_with_pieces("Fifth", ["A", "B"])
         before = [dict(p) for p in self.pieces_of("FF-5")]
         self.apply({"op": "change", "id": "FF-5", "pieces": [{"title": "C", "body": "later"}]})
         ps = self.pieces_of("FF-5")
@@ -153,10 +177,10 @@ class PieceOpTests(Base):
         self.assertEqual(ps[:2], before)
         self.assertEqual(ps[2]["body"], "later")
 
-    def test_labels_skip_taken_ones(self):
+    def test_new_labels_continue_after_the_highest_taken_one(self):
         store.write_file(self.slug, "checklist.md", FIXTURE + "  - [x] 4a Old <!-- merged: abc1234 -->\n  - [ ] 4c Odd\n", self.root)
         self.apply({"op": "change", "id": "FF-4", "pieces": ["New one", "New two"]})
-        self.assertEqual([p["id"] for p in self.pieces_of("FF-4")], ["4a", "4c", "4b", "4d"])
+        self.assertEqual([p["id"] for p in self.pieces_of("FF-4")], ["4a", "4c", "4d", "4e"])
 
     def test_a_filed_item_can_gain_pieces_and_is_marked_changed(self):
         self.apply({"op": "change", "id": "FF-1", "pieces": ["Late task"]})
@@ -171,14 +195,14 @@ class PieceOpTests(Base):
         self.assertEqual(self.pieces_of("FF-6"), [])
 
     def test_bad_pieces_are_refused_and_nothing_is_written(self):
-        for bad in ([], "title", [{"body": "no title"}], [""], ["a --> b"], [{"title": "ok", "body": "x --> y"}], [{"title": "ok", "body": "z" * 2001}],
+        for bad in ("title", [{"body": "no title"}], [""], ["a --> b"], [{"title": "ok", "body": "x --> y"}], [{"title": "ok", "body": "z" * 2001}],
                     [5], ["x"] * 27):
             with self.subTest(pieces=bad if len(str(bad)) < 40 else "long"):
-                self.refused({"op": "add", "title": "T", "pieces": bad})
+                self.refused({"op": "change", "id": "FF-4", "pieces": bad})
         self.assertEqual(self.text(), FIXTURE)
 
     def test_26_pieces_fit_and_the_next_one_does_not(self):
-        self.apply({"op": "add", "title": "Big", "pieces": [f"p{n}" for n in range(26)]})
+        self.add_with_pieces("Big", [f"p{n}" for n in range(26)])
         self.assertEqual(len(self.pieces_of("FF-5")), 26)
         self.assertIn("at most 26", self.refused({"op": "change", "id": "FF-5", "pieces": ["one too many"]}))
 
@@ -236,10 +260,15 @@ class AddTests(Base):
         self.assertTrue(text.startswith(FIXTURE.rstrip("\n")))
 
     def test_add_validation(self):
-        for bad in [{"title": ""}, {"title": "x" * 200}, {"title": "a --> b"}, {"title": "ok", "deps": ["FF-99"]},
-                    {"title": "ok", "deps": ["nope"]}, {"title": "ok", "body": "x --> y"}]:
+        for bad in [{"title": ""}, {"title": "x" * 200}, {"title": "a --> b"}, {"title": "ok", "body": "x --> y"}]:
             with self.subTest(op=bad):
                 self.refused(dict(bad, op="add"))
+        # a dependency that is missing or not a whole item is refused by the proposal resolver, with an error that names it
+        for deps, word in ((["FF-99"], "FF-99"), (["nope"], "nope")):
+            with self.subTest(deps=deps):
+                with self.assertRaises(ValueError) as ctx:
+                    self.apply({"op": "add", "title": "ok", "deps": deps})
+                self.assertIn(word, str(ctx.exception))
         self.assertEqual(self.text(), FIXTURE)
 
 
@@ -362,6 +391,82 @@ class ApplyTests(Base):
         items = store.parse_checklist(self.slug, self.root)
         self.assertEqual([i["id"] for i in items], ["FF-1", "FF-2", "FF-3", "FF-4", "FF-5"])
         self.assertEqual(store.derive_status(items), "Building")
+
+
+class BlankLineInBodyTests(unittest.TestCase):
+    """A blank line inside an item's body is a paragraph break, not the end of the body (HUB0134; 2026-12-06 the pieces after it were detached)."""
+    TEXT = ("# Checklist: Blank\n\n"
+            "- [ ] FF-1 Entry <!-- premium: false -->\n"
+            "  First paragraph.\n\n"
+            "  Acceptance: the second paragraph reaches the task.\n\n"
+            "  - [ ] 1a First piece <!-- task: adhoc-1a -->\n"
+            "  - [ ] 1b Second piece <!-- task: adhoc-1b -->\n"
+            "- [ ] FF-2 Next <!-- deps: FF-1 -->\n"
+            "  Body of the next.\n")
+
+    def test_every_paragraph_and_every_piece_stays_in_the_item(self):
+        entries = cl.parse(self.TEXT)
+        item = cl.items(entries)[0]
+        self.assertEqual(item["body"][:4], ["First paragraph.", "", "Acceptance: the second paragraph reaches the task.", ""])
+        self.assertEqual([p["id"] for p in cl.pieces(item)], ["1a", "1b"])
+        self.assertEqual([p["meta"]["task"] for p in cl.pieces(item)], ["adhoc-1a", "adhoc-1b"])
+        self.assertEqual([i["id"] for i in cl.items(entries)], ["FF-1", "FF-2"])
+
+    def test_render_gives_the_same_text_back_with_no_trailing_spaces(self):
+        out = cl.render(cl.parse(self.TEXT))
+        self.assertEqual(out, self.TEXT)
+        self.assertFalse(any(line != line.rstrip() for line in out.split("\n")))
+
+    def test_a_blank_line_before_the_next_item_or_at_the_end_is_not_part_of_the_body(self):
+        item = cl.items(cl.parse(self.TEXT))
+        self.assertEqual(item[1]["body"], ["Body of the next."])
+        spaced = "- [ ] FF-1 A\n  text\n\n- [ ] FF-2 B\n  text b\n\n"
+        self.assertEqual([i["body"] for i in cl.items(cl.parse(spaced))], [["text"], ["text b"]])
+
+    def test_the_task_links_of_a_checklist_with_blank_body_lines_are_all_seen(self):
+        from server.core import checklist_guard
+        self.assertEqual(checklist_guard.task_links(self.TEXT), {"FF-1/1a": "adhoc-1a", "FF-1/1b": "adhoc-1b"})
+        self.assertEqual(checklist_guard.lost_task_links(self.TEXT, self.TEXT.replace("adhoc-1b", "adhoc-9")), ["FF-1/1b"])
+
+class OrderWarningTests(unittest.TestCase):
+    """The review screen warns when a proposed add says 'after FF-n' but carries no deps, or when several added items have no deps at all."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "f").mkdir()
+        (self.root / "f" / "checklist.md").write_text(FIXTURE)
+
+    def preview(self, ops):
+        return cl.preview("f", {"ops": ops}, self.root)
+
+    def test_text_that_says_after_with_no_deps_gets_a_warning_that_names_the_item(self):
+        r = self.preview([{"op": "add", "title": "Second step", "body": "Runs after FF-2 has merged.", "deps": []}])
+        self.assertTrue(r[0]["ok"])
+        self.assertIn("after FF-2", r[0]["warning"])
+        self.assertIn("no deps", r[0]["warning"])
+
+    def test_the_same_text_with_a_dep_gets_no_warning(self):
+        r = self.preview([{"op": "add", "title": "Second step", "body": "Runs after FF-2 has merged.", "deps": ["FF-2"]}])
+        self.assertNotIn("warning", r[0])
+
+    def test_text_without_an_ordering_phrase_gets_no_warning(self):
+        r = self.preview([{"op": "add", "title": "One", "body": "Standalone work."}])
+        self.assertNotIn("warning", r[0])
+
+    def test_two_added_items_with_no_deps_warn_on_the_last_and_one_dep_clears_it(self):
+        r = self.preview([{"op": "add", "title": "A", "body": "x"}, {"op": "add", "title": "B", "body": "y"}])
+        self.assertNotIn("warning", r[0])
+        self.assertIn("all 2 added items have empty deps", r[1]["warning"])
+        r = self.preview([{"op": "add", "title": "A", "body": "x"}, {"op": "add", "title": "B", "body": "y", "deps": ["FF-2"]}])
+        self.assertNotIn("warning", r[1])
+
+    def test_a_refused_op_carries_no_warning_and_a_warning_never_blocks_apply(self):
+        r = self.preview([{"op": "remove", "id": "FF-99"}])
+        self.assertFalse(r[0]["ok"])
+        self.assertNotIn("warning", r[0])
+        out = cl.apply("f", {"ops": [{"op": "add", "title": "S", "body": "after FF-3 goes in", "deps": []}]}, None, self.root)
+        self.assertTrue(out["results"][0]["ok"])
 
 
 if __name__ == "__main__":

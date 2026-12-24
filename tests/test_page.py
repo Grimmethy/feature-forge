@@ -44,9 +44,27 @@ class PageTests(unittest.TestCase):
                 self.assertIn(needle, SCRIPT)
 
     def test_no_timers_and_no_blocking_dialogs(self):
-        for banned in ("setInterval", "setTimeout", "confirm(", "alert(", "prompt("):
+        for banned in ("setInterval", "confirm(", "alert(", "prompt("):
             with self.subTest(banned=banned):
                 self.assertNotIn(banned, SCRIPT)
+        # the one setTimeout is the 300 ms debounce of the similar-features lookup while typing: it fires once per pause, it is not a poll
+        self.assertEqual(SCRIPT.count("setTimeout"), 1)
+        self.assertIn("simTimer=setTimeout(fetchSimilar,300)", SCRIPT)
+
+    def test_the_critical_buttons_use_the_dashboard_critical_client_and_its_routes(self):
+        """Row 2451 of the 2026-12-14 friction run: the buttons posted /api/critical/set, which neither this server nor the dashboard has (405).
+        The dashboard's routes are POST /api/critical {type, id, by} and POST /api/critical/clear {by}; web/critical-client.js talks to them."""
+        self.assertNotIn("/api/critical/set", SCRIPT)
+        self.assertIn("createCriticalClient('')", SCRIPT)
+        self.assertIn(".setCritical(slug,", SCRIPT)
+        self.assertIn(".clearCritical(", SCRIPT)
+        self.assertIn('<script src="critical-client.js"></script>', PAGE)
+
+    def test_a_held_item_shows_its_hold_and_a_release_button_that_posts_to_the_release_route(self):
+        self.assertIn("data-held=", SCRIPT)
+        self.assertIn("data-release=", SCRIPT)
+        self.assertIn("/release`", SCRIPT)
+        self.assertIn("if(i.held&&!i.locked)h+=`<button class=\"primary\" data-release=", SCRIPT)
 
     def test_the_stream_reader_handles_chunks_and_errors(self):
         self.assertIn("ev.type==='chunk'", SCRIPT)
@@ -100,10 +118,31 @@ class PageTests(unittest.TestCase):
                 self.assertIn(needle, SCRIPT)
         self.assertLess(SCRIPT.index("/api/repos/plan?name="), SCRIPT.index("/api/repos/create"))
 
+    def test_the_create_repo_box_offers_private_or_public_and_sends_the_choice_with_plan_and_create(self):
+        self.assertIn('<select id="rcvis"><option value="private" selected>Private (default)</option><option value="public">Public</option></select>', SCRIPT)
+        self.assertIn("&visibility=${encodeURIComponent(vis())}", SCRIPT)          # the plan asks for the chosen visibility
+        self.assertIn("{name,confirm:true,visibility:vis()}", SCRIPT)             # and so does the create call
+        self.assertIn("repoCreateBox(now.name,now.visibility)", SCRIPT)           # request.md's visibility line pre-selects, nothing more
+        self.assertIn("if(preset==='public')$('rcvis').value='public'", SCRIPT)
+        self.assertIn("$('rcvis').onchange=()=>{if($('rcgo'))showPlan()}", SCRIPT)  # changing it after the steps are shown re-reads them
+
     def test_create_now_cannot_be_pressed_twice_and_done_steps_are_marked(self):
         self.assertIn("$('rcgo').disabled=true", SCRIPT)                 # disabled while the request runs
         self.assertIn("$('rcgo').disabled=false", SCRIPT)                # and usable again after an error
         self.assertIn("(already done)", SCRIPT)
+
+    def test_a_409_for_an_unregistered_repo_names_the_repo_instead_of_the_email_text(self):
+        # The File handler must not hardcode "Already registered" for any 409.
+        # For code 'not-registered' it must call repoCreateBox(j.repo) using the
+        # response body, which renders the steps and a "Create now" button.
+        self.assertNotIn("Already registered. Use a different email.", SCRIPT)
+        self.assertIn("j.code==='not-registered'", SCRIPT)
+        self.assertIn("repoCreateBox(j.repo)", SCRIPT)
+        self.assertIn("does not exist yet", SCRIPT)
+        self.assertIn("Create now", SCRIPT)
+        self.assertIn("rcplan", SCRIPT)
+        self.assertIn("rcgo", SCRIPT)
+        self.assertIn("repoCreateBox", SCRIPT)
 
     def test_sub_pieces_are_drawn_under_each_checklist_row(self):
         for needle in ("piecesHtml", "data-piece", "i.pieceDone", "i.pieceTotal", "pieces</span>", "tag merged", "tag need", "needs: "):

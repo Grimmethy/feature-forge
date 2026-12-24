@@ -1,0 +1,162 @@
+"""file-next: keep a managed feature fed. Decides which unfiled checklist unit the manager files next, so the pipeline never runs dry of managed work.
+
+Owner 2026-12-05: 'If we don't have the system file automatically it suddenly isn't an automatic system.' Filing was only ever a button (filing.file_item); nothing
+called it for the next piece, so 160 pieces of managed features sat unfiled while the lanes took brain-dump tasks. This module is the missing trigger. It is pure
+decision code: manager.py runs it from tick() (an event wake-up, never a timer) and acts through filing.file_item.
+
+Rule: every entry in scope is fed, in the owner's saved order (features/order.json, the same file the server reads through store.read_order, so the order
+the owner sees is the order the filer follows). Per entry: when it has NO filed, unticked task that is still moving (every filed unit is done or archived, or
+none is filed yet), the next unit is the first unfiled item (or, for an item with pieces, its first unfiled piece) whose dependencies are all filed. An entry
+with no checklist items (a placeholder) gets nothing. One unit per decision, one decision per tick; a unit waits for what it depends on. A missing or
+unreadable order.json feeds nothing and order_problem() says why (manager.tick records it). Tests may point FEATUREFORGE_MANAGED_FEATURES (or
+OVERSEER_MANAGED_FEATURES) at a plain slug list instead.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+
+from . import checklist, filing, grill, store
+
+OUTCOME = "file-next"
+FINISHED_LABELS = ("done", "archived")
+
+
+def _override(env) -> str:
+    return (env.get("FEATUREFORGE_MANAGED_FEATURES") or env.get("OVERSEER_MANAGED_FEATURES") or "").strip()
+
+
+def order_problem(root: Path | None = None, env=None) -> str | None:
+    """Why the saved order cannot feed anything (missing, unreadable, not a list, empty), or None when it is usable. Never raises.
+    An env override list (tests) has no order.json to complain about."""
+    env = os.environ if env is None else env
+    if _override(env):
+        return None
+    path = (Path(root) if root is not None else store.DEFAULT_ROOT) / store.ORDER_FILE
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return f"{path} is missing: nothing is fed"
+    except (OSError, ValueError) as e:
+        return f"{path} is unreadable ({type(e).__name__}): nothing is fed"
+    if not isinstance(data, list):
+        return f"{path} is not a list of slugs: nothing is fed"
+    if not any(isinstance(x, str) and x for x in data):
+        return f"{path} names no entries: nothing is fed"
+    return None
+
+
+def managed_slugs(env=None, root: Path | None = None) -> list[str]:
+    """The slugs to feed, in order: features/order.json (store.read_order, the file the server uses), or the env override list when one is set
+    (tests). A missing or unreadable file means none (see order_problem). Never raises."""
+    env = os.environ if env is None else env
+    over = _override(env)
+    if over:
+        try:
+            text = Path(os.path.expanduser(over)).read_text(encoding="utf-8")
+        except OSError:
+            return []
+        return [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    try:
+        return store.read_order(root)
+    except Exception:
+        return []
+
+
+def built_by_merged_task(slug: str, item_id: str, root: Path | None = None) -> str | None:
+    """The id of a MERGED task in the feature's repo pipeline that already built this item, or None. A hand carry that built several items is filed under one
+    item (or none), so another item it names would be filed again: owner 2026-12-15 (FF-3 of work-queue-order-file, built and merged by one carry with FF-2).
+    A merged done record counts when its file name carries the item id as a word (carry titles name their items) and its text names the item id
+    and the feature (its slug, or its title up to the first colon). Cheap: only file names are listed, only the few that carry the id are read. Never raises."""
+    try:
+        entries = checklist.parse(store.read_file(slug, "checklist.md", root))
+        item = next((i for i in checklist.items(entries) if i["id"] == item_id), {"body": []})
+        repo = filing.unit_repo(slug, item, None, root)
+        pipeline = Path(filing.project_for(repo)["pipelineDir"])
+        title = store.list_features(root)
+        title = next((f["title"] for f in title if f["slug"] == slug), "")
+        names = [p for p in (pipeline / "queue" / "done").glob("*.json") if re.search(rf"(?:^|-){re.escape(item_id.lower())}(?:-|$)", p.stem)]
+    except Exception:
+        return None
+    phrase = title.split(":")[0].strip().lower()
+    word = re.compile(rf"\b{re.escape(item_id)}\b", re.I)
+    for p in names:
+        try:
+            rec = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(rec, dict) or not rec.get("mergedAt"):
+            continue
+        ctx = rec.get("promptContext") if isinstance(rec.get("promptContext"), dict) else {}
+        text = (str(rec.get("title") or "") + "\n" + str(ctx.get("rawText") or "")).lower()
+        if word.search(text) and ((phrase and phrase in text) or slug in text):
+            return str(rec.get("id") or p.stem)
+    return None
+
+
+def next_unit(slug: str, root: Path | None = None) -> dict | None:
+    """The next fileable unit of one feature: {'item', 'piece' (label or None), 'key', 'title'}, or None when nothing can be filed now.
+    Among the units whose dependencies are filed, the earliest open milestone comes first (checklist.milestone; held 'later'/'out' items stay held);
+    file order breaks ties. Only this feature is reordered: the order across features (decide) is the owner's order file, unchanged."""
+    try:
+        if not grill.target_repo(slug, root)["name"]:
+            return None                                  # filing needs a repo; the owner chooses it
+        entries = checklist.parse(store.read_file(slug, "checklist.md", root))
+    except (store.StoreError, filing.FilingError):
+        return None
+    items = checklist.items(entries)
+    by_id = {i["id"]: i for i in items}
+    ready = []                                            # (milestone rank, file position, item, unit): every unit that could be filed now
+    for pos, it in enumerate(items):
+        if it["ticked"] or checklist.is_held(it):
+            continue
+        ps = checklist.pieces(it)
+        if ps:
+            unfiled = [p for p in ps if not p["ticked"] and not p["meta"].get("task")]
+            if not unfiled:
+                continue
+            unit = {"item": it["id"], "piece": unfiled[0]["id"], "key": f"{it['id']}/{unfiled[0]['id']}", "title": unfiled[0]["title"]}
+        else:
+            if checklist.is_locked(it):
+                continue
+            unit = {"item": it["id"], "piece": None, "key": it["id"], "title": it["title"]}
+        try:
+            filing._item_dep_tasks(by_id, it["id"], it)   # raises while a dependency is not filed yet
+        except filing.FilingError:
+            continue
+        if filing.open_foreign_prereqs(slug, by_id, it, unfiled[0] if ps else None, root):
+            continue                                      # a prerequisite in another repo is not merged: the task would not wait for it, so hold the item
+        ready.append((_milestone_rank(it), pos, it, unit))
+    ready.sort(key=lambda r: (r[0], r[1]))                # earliest open milestone first inside this feature; file order breaks ties
+    for _rank, _pos, it, unit in ready:
+        if unit["piece"] is None and built_by_merged_task(slug, it["id"], root):
+            continue                                      # already built by a merged carry: never file it again; the owner or the check-off ticks it
+        return unit
+    return None
+
+
+def _milestone_rank(item: dict) -> int:
+    """Where an item sorts inside its feature: its milestone number; an item with no milestone (field or body line) sorts after every numbered one,
+    because the code does not call it milestone 1 (checklist.milestone gives None and the checklist page lists it under 'No milestone')."""
+    ms = checklist.milestone(item)
+    return ms["n"] if ms else 10 ** 9
+
+
+def decide(candidates: list[dict], root: Path | None = None, env=None, seen=frozenset()) -> dict | None:
+    """The first managed feature that needs its next unit, as a manager decision {'outcome','slug','key','reason'}, or None.
+    `candidates` is manager.candidates(): every filed, unticked unit with its queue label. `seen` holds the (slug, item, task, outcome) keys decided inside the dedup window:
+    a unit already decided is skipped so the NEXT managed feature is considered (one stuck unit must never starve the others)."""
+    moving = {c["slug"] for c in candidates if c.get("label") not in FINISHED_LABELS}
+    try:
+        known = {f["slug"] for f in store.list_features(root)}
+    except store.StoreError:
+        return None
+    for slug in managed_slugs(env, root):
+        if slug not in known or slug in moving:
+            continue
+        unit = next_unit(slug, root)
+        if unit and (slug, unit["key"], "", OUTCOME) not in seen:
+            return {"outcome": OUTCOME, "slug": slug, "key": unit["key"], "reason": f"nothing is in flight; next unfiled: {unit['key']} {unit['title'][:70]}"}
+    return None

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Review Proposal</title>
+    <style>
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+        .messages {
+            list-style: none;
+            padding: 0;
+        }
+        .message {
+            padding: 12px;
+            margin-bottom: 8px;
+            border-radius: 4px;
+            border-left: 4px solid #ddd;
+        }
+        .message.error {
+            background: #fee;
+            border-left-color: #c00;
+            color: #c00;
+        }
+        .message.success {
+            background: #efe;
+            border-left-color: #0c0;
+            color: #0a0;
+        }
+        .message.warning {
+            background: #ffa;
+            border-left-color: #fa0;
+            color: #a60;
+        }
+        .empty-state {
+            text-align: center;
+            color: #666;
+            padding: 40px 20px;
+        }
+        .empty-state svg {
+            width: 48px;
+            height: 48px;
+            margin-bottom: 12px;
+            opacity: 0.5;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Review Proposal</h1>
+        
+        {% if messages %}
+            <ul class="messages">
+                {% for msg in messages %}
+                    <li class="message {{ msg.type }}">
+                        {{ msg.text }}
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <div class="empty-state">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <p>No validation messages</p>
+                <p style="font-size: 14px; margin-top: 8px;">The proposal is ready to apply</p>
+            </div>
+        {% endif %}
+    </div>
+</body>
+</html>
