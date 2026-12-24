@@ -146,6 +146,12 @@ class StallTest(unittest.TestCase):
         s = self.stall_of("f13")
         self.assertEqual((s["colour"], s["line"]), ("yellow", "nothing filed yet"))
 
+    def test_open_items_with_no_repo_say_no_repo_chosen(self):
+        self.feature("f14", ["- [ ] FF-1 No repo yet"])
+        idx = stall.build_index(self.projects)
+        self.assertEqual(stall.feature_stall("f14", self.root, idx, NOW, repo="", open_items=1)["line"], "no repo chosen")
+        self.assertEqual(stall.feature_stall("f14", self.root, idx, NOW, repo="", open_items=0)["line"], "nothing filed yet")
+
     def test_index_reads_each_pipeline_once_even_when_registered_twice(self):
         self.record("pending", "adhoc-r-1796000000019", NOW)
         twice = self.projects + [dict(self.projects[0], label="alias")]
