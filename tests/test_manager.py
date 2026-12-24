@@ -400,6 +400,47 @@ class WatchAndDueTests(Base):
         self.assertIn(str(self.root / ".manager-disabled"), paths)
         self.assertEqual(paths, sorted(set(paths)))
 
+    def test_watch_paths_lists_only_filed_task_files_among_thousands_of_done_records(self):
+        self.put("pending", "t-pend", {"status": "pending"})
+        for i in range(3000):
+            self.put("done", f"unrelated-{i:04d}", {"id": f"unrelated-{i:04d}", "status": "done"})
+        paths = manager.watch_paths(self.root)
+        self.assertIn(str(self.pipe / "queue" / "pending" / "t-pend.json"), paths)
+        self.assertIn(str(self.root / self.slug / "checklist.md"), paths)
+        self.assertIn(str(self.root / ".manager-disabled"), paths)
+        self.assertEqual([p for p in paths if "/queue/done/" in p], [])
+        self.assertEqual(len([p for p in paths if p.endswith(".json")]), 1)
+
+    def test_a_filed_id_with_no_exact_file_adds_no_path(self):
+        paths = manager.watch_paths(self.root)
+        self.assertEqual([p for p in paths if p.endswith(".json")], [])
+
+    def test_touching_a_filed_task_file_changes_the_signature_and_an_unrelated_done_record_does_not(self):
+        self.put("pending", "t-pend", {"status": "pending"})
+        filed_file = self.pipe / "queue" / "pending" / "t-pend.json"
+        unrelated = self.pipe / "queue" / "done" / "unrelated.json"
+        unrelated.write_text(json.dumps({"id": "unrelated", "status": "done"}))
+
+        def mtime_cache():
+            # the same cache the drain builds from watch_paths and refreshes per tick
+            out = {}
+            for p in manager.watch_paths(self.root):
+                try:
+                    out[p] = os.stat(p).st_mtime_ns
+                except OSError:
+                    out[p] = None
+            return out
+
+        before = mtime_cache()
+        os.utime(unrelated, ns=(1, 1))
+        self.assertEqual(mtime_cache(), before)
+        new = os.stat(filed_file).st_mtime_ns + 5_000_000_000
+        os.utime(filed_file, ns=(new, new))
+        after = mtime_cache()
+        self.assertNotEqual(after, before)
+        changed = [p for p in after if after[p] != before.get(p)]
+        self.assertEqual(changed, [str(filed_file)])
+
     def test_watch_paths_writes_nothing(self):
         before = self.snapshot()
         manager.watch_paths(self.root)
