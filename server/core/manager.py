@@ -520,9 +520,6 @@ def drain(root: Path | None = None, max_ticks: int = DRAIN_MAX, now: datetime | 
     return {"result": "drained", "ticks": ticks, "handled": handled, "outcomes": outcomes, "stopped": stopped}
 
 
-QUEUES = ("adhoc", "pending", "blocked", "needs-clarification", "done")
-
-
 def watch_paths(root: Path | None = None) -> list[str]:
     """Files the manager reads: each checklist.md, the specific task files in each filed repo's queues, the disabled marker. Pure read.
     
@@ -532,6 +529,7 @@ def watch_paths(root: Path | None = None) -> list[str]:
     """
     r = _root(root)
     paths: set[str] = {str(r / ".manager-disabled")}
+    folders: dict[Path, list[Path]] = {}
     for f in store.list_features(root):
         slug = f["slug"]
         paths.add(str(r / slug / "checklist.md"))
@@ -543,13 +541,25 @@ def watch_paths(root: Path | None = None) -> list[str]:
             pipeline = Path(project["pipelineDir"])
         except (store.StoreError, filing.FilingError):
             continue
-        for q in QUEUES:
-            queue_dir = pipeline / "queue" / q
-            if not queue_dir.is_dir():
+        try:
+            entries = checklist.parse(store.read_file(slug, "checklist.md", root))
+        except store.StoreError:
+            continue
+        for it in checklist.items(entries):
+            if it["ticked"]:
                 continue
-            for task_file in queue_dir.iterdir():
-                if task_file.is_file():
-                    paths.add(str(task_file))
+            units = [(it["meta"], filing.unit_repo(slug, it, None, root))] if it["meta"].get("task") else []
+            units += [(p["meta"], filing.unit_repo(slug, it, p, root))
+                      for p in checklist.pieces(it) if not p["ticked"] and p["meta"].get("task")]
+            for meta, named in units:
+                name = f"{meta['task']}.json"
+                for where in dict.fromkeys((filing.filed_repo(slug, meta, root), named)):
+                    q = Path(_pipeline_for(where, repo, str(pipeline))) / "queue"
+                    if q not in folders:
+                        # The folders status.find_task looks in, listed once per pipeline; no task file is listed, no resolve_task fallback.
+                        folders[q] = [q / s for s in status.QUEUE_STATES] + [q / "done" / "_archived_no_action"]
+                        folders[q] += [*(q / "done" / "_archived").glob("*/"), *(q / "drafting").rglob("*/")]
+                    paths.update(str(d / name) for d in dict.fromkeys(folders[q]) if (d / name).is_file())
     return sorted(paths)
 
 
