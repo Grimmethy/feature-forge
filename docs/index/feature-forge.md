@@ -31,8 +31,8 @@
 - [[doc/index/feature-forge-tools|tools/]] -- 1 file
 - [[doc/index/feature-forge-tools-grillbot|tools/grillbot/]] -- 4 files
 - [[doc/index/feature-forge-ui|ui/]] -- 1 file
-- [[doc/index/feature-forge-web|web/]] -- 13 files
-- [[doc/index/feature-forge-web-tests|web/tests/]] -- 18 files
+- [[doc/index/feature-forge-web|web/]] -- 14 files
+- [[doc/index/feature-forge-web-tests|web/tests/]] -- 20 files
 - [[doc/index/feature-forge-web-vendor|web/vendor/]] -- 1 file
 - [[doc/index/feature-forge-web-vendor-work-queue|web/vendor/work-queue/]] -- 8 files
 <!-- wiki-index:end -->

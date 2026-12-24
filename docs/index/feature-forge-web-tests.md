@@ -21,6 +21,11 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `web/tests/grill-save.test.js` -- Tests the Grill panel save handler by extracting it from index.html and running it in a sandbox.
 - `web/tests/grill-state.test.js` -- Node test suite verifying HTML attributes and JavaScript functions for a grill panel interface.
 
+## rank
+
+- `web/tests/rank-changes-wired.test.js` -- Three node tests asserting index.html loads rank-changes.js before an inline script and places a chip container above #filters.
+- `web/tests/rank-changes.test.js` -- Tests esc, fetchRankChanges, undoRankChange, rankChangesChipHtml, and rankChangesListHtml with a fake fetch.
+
 ## repo
 
 - `web/tests/repo-button-busy.test.js` -- Tests the repo button behavior during repo chooser loading and error states.
