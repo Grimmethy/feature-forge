@@ -15,6 +15,7 @@ coordinating, with subTasks) ticks only when every one of its pieces is finished
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 from datetime import datetime, timezone
@@ -22,6 +23,8 @@ from pathlib import Path
 
 from . import checklist, filing, grill, store
 from .archive_rules import owner_drop, sha_candidates, is_merged_sha, prefix_matches
+
+LOG = logging.getLogger(__name__)
 
 QUEUE_STATES = ("adhoc", "pending", "drafting", "review", "approved", "blocked", "needs-clarification", "awaiting-confirm",
                 "coordinating", "done")
@@ -387,6 +390,7 @@ def sync(slug: str, root: Path | None = None, dry_run: bool = False, replaced_in
     try:
         projects = filing.all_projects()
     except filing.FilingError as e:                      # no readable project registry: mark every task as registry_unreadable
+        LOG.warning("status sync for %s: project registry unreadable (%s); marking %d item(s) registry_unreadable", slug, e, len(units))
         for key, it, piece, meta in units:
             out["states"][key] = {"state": "missing", "status": "", "reason": "registry_unreadable"}
         return out
