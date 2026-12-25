@@ -10,6 +10,7 @@ No timers and no polling: every response is computed when asked.
 """
 from __future__ import annotations
 
+from datetime import datetime
 import json
 import logging
 import os
