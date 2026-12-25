@@ -338,27 +338,13 @@ def _item_dep_tasks(by_id: dict, item_id: str, it: dict) -> list[str]:
     return out
 
 
-def _file_pieces(slug, entries, it, item_id, piece_id, accept_lint, root, project, dep_tasks, dep_repos: dict | None = None) -> dict:
-    ps = checklist.pieces(it)
-    todo = [p for p in ps if not p["ticked"] and not p["meta"].get("task")]
-    if piece_id is not None:
-        target = next((p for p in ps if p["id"] == piece_id), None)
-        if target is None:
-            raise FilingError(f"no such piece {piece_id} in {item_id}")
-        if target not in todo:
-            raise FilingError(f"{piece_id} is already {'done' if target['ticked'] else 'filed as ' + target['meta']['task']}")
-        earlier = [p for p in todo if ps.index(p) < ps.index(target)]
-        if earlier:
-            raise FilingError(f"file {earlier[0]['id']} first: {piece_id} comes after it")
-        todo = [target]
-    if not todo:
-        raise FilingError(f"{item_id} has no unfiled pieces")
+def _lint_for_filing(slug, todo, accept_lint, root, project) -> tuple[list, list[str]]:
+    """Lint every piece before any write. Returns (pieces to file, warnings). Writes nothing."""
     from .piece_repo_lint import lint_inline_repo_title
     _inline = lint_inline_repo_title(todo)
     if _inline:
         raise FilingError("; ".join(_inline))
-    # Lint every piece before any write. A piece that fails is marked blocked and skipped;
-    # pieces that pass continue unchanged.
+    # A piece that fails the lint is marked blocked and skipped; pieces that pass continue unchanged.
     blocked: set[str] = set()
     warnings: list[str] = []
     for p in todo:
@@ -382,7 +368,40 @@ def _file_pieces(slug, entries, it, item_id, piece_id, accept_lint, root, projec
             + " or ".join(w for w in warnings if any(w.startswith(b + ": ") for b in blocked))
             + "; reword to use a trigger, or accept the warning"
         )
-    todo = [p for p in todo if p["id"] not in blocked]
+    return [p for p in todo if p["id"] not in blocked], warnings
+
+
+def _parallel_conflicts(p, todo, _deps_map) -> list[str]:
+    """Warnings for each earlier piece that names the same file as this one and is not its dependency."""
+    out: list[str] = []
+    p_files = parallel_files.files_of("\n".join(p["body"]) if isinstance(p.get("body"), list) else (p["body"] or ""))
+    for prev in todo[:todo.index(p)]:
+        prev_files = parallel_files.files_of("\n".join(prev["body"]) if isinstance(prev.get("body"), list) else (prev["body"] or ""))
+        if not p_files or not prev_files:
+            continue
+        if parallel_files.depends_transitively(p["id"], prev["id"], _deps_map):
+            continue
+        for shared in sorted(p_files & prev_files):
+            out.append(f"{p['id']} and {prev['id']} both name {shared}; they can run in parallel and may conflict")
+    return out
+
+
+def _file_pieces(slug, entries, it, item_id, piece_id, accept_lint, root, project, dep_tasks, dep_repos: dict | None = None) -> dict:
+    ps = checklist.pieces(it)
+    todo = [p for p in ps if not p["ticked"] and not p["meta"].get("task")]
+    if piece_id is not None:
+        target = next((p for p in ps if p["id"] == piece_id), None)
+        if target is None:
+            raise FilingError(f"no such piece {piece_id} in {item_id}")
+        if target not in todo:
+            raise FilingError(f"{piece_id} is already {'done' if target['ticked'] else 'filed as ' + target['meta']['task']}")
+        earlier = [p for p in todo if ps.index(p) < ps.index(target)]
+        if earlier:
+            raise FilingError(f"file {earlier[0]['id']} first: {piece_id} comes after it")
+        todo = [target]
+    if not todo:
+        raise FilingError(f"{item_id} has no unfiled pieces")
+    todo, warnings = _lint_for_filing(slug, todo, accept_lint, root, project)
     # Route each piece to its target repo. Pieces with no override inherit
     # the feature repo; pieces whose target differs from the feature repo get
     # that repo's header line prepended into the queued text.
@@ -436,15 +455,7 @@ def _file_pieces(slug, entries, it, item_id, piece_id, accept_lint, root, projec
                 deps = []                                           # earlier pieces were done by hand: nothing to wait for
             else:
                 deps = list(dep_tasks)                              # the first piece waits for what the step waits for
-        p_files = parallel_files.files_of("\n".join(p["body"]) if isinstance(p.get("body"), list) else (p["body"] or ""))
-        for prev in todo[:todo.index(p)]:
-            prev_files = parallel_files.files_of("\n".join(prev["body"]) if isinstance(prev.get("body"), list) else (prev["body"] or ""))
-            if not p_files or not prev_files:
-                continue
-            if parallel_files.depends_transitively(p["id"], prev["id"], _deps_map):
-                continue
-            for shared in sorted(p_files & prev_files):
-                warnings.append(f"{p['id']} and {prev['id']} both name {shared}; they can run in parallel and may conflict")
+        warnings.extend(_parallel_conflicts(p, todo, _deps_map))
         _target = next(r for r in routed if r["piece"]["id"] == p["id"])
         _repo_of = {**(dep_repos or {}), **{q["meta"]["task"]: q["meta"].get("repo") for q in checklist.pieces(it) if q["meta"].get("task")}}
         from .foreign_deps import filter_foreign_deps
