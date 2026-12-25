@@ -46,3 +46,16 @@ test('in a page, index.js throws, names the missing script and sets nothing', ()
     assert.strictEqual(ctx.WorkQueue, undefined);
   }
 });
+
+// One per part: with that part's script absent, index.js must throw and name the script.
+const PART_SCRIPT = { rows: 'row-model.js', renderer: 'list-renderer.js', paging: 'list-paging.js', view: 'list-view.js' };
+const PART_GLOBAL = { rows: 'WorkQueueRows', renderer: 'WorkQueueRenderer', paging: 'WorkQueueListPaging', view: 'ListView' };
+for (const [key, script] of Object.entries(PART_SCRIPT)) {
+  const id = { rows: 'I1', renderer: 'I2', paging: 'I3', view: 'I4' }[key];
+  test(`kills ${id}: ${key} part missing throws`, () => {
+    const ctx = browser(SCRIPTS);
+    ctx[PART_GLOBAL[key]] = undefined;
+    assert.throws(() => vm.runInContext(read('index.js'), ctx), new RegExp('work-queue module not loaded: ' + script.replace('.', '\\.')));
+    assert.strictEqual(ctx.WorkQueue, undefined);
+  });
+}
