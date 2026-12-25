@@ -20,7 +20,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import checklist, filing, grill, store
+from . import checklist, delivering_ref, filing, grill, store
 from .archive_rules import owner_drop, sha_candidates, is_merged_sha, prefix_matches
 
 QUEUE_STATES = ("adhoc", "pending", "drafting", "review", "approved", "blocked", "needs-clarification", "awaiting-confirm",
@@ -243,7 +243,7 @@ def _classify(state: str, rec: dict, pipeline: str):
 
 
 # A task id as the pipeline writes it: an adhoc task (adhoc-<words>-<13 digits>) or a hub piece (HUB0123-02-<words>).
-TASK_ID_RE = re.compile(r"\b(adhoc-[a-z0-9][a-z0-9-]*-\d{13}|HUB\d{3,}-\d{2}[a-z0-9-]*)\b")
+TASK_ID_RE = re.compile(r"\b(adhoc-[a-z0-9][a-z0-9-]*-\d{13}(?:-\d{1,2})?|HUB\d{3,}-\d{2}[a-z0-9-]*)\b")
 REPLACED = "replaced"
 
 
@@ -260,12 +260,81 @@ def replaced_ids(rec: dict, own_id: str) -> list[str]:
     return out
 
 
+_NO_TASK = 'matches no task'
+
+
+def _short_key(task_id):
+    refs = delivering_ref.parse_short_refs(task_id)
+    return (refs[0].number, refs[0].step) if refs else None
+
+
+def _linked_lines(rec):
+    '''The text after 'linked: replaced-by' on each history line of a pending-merge record (none for any other record).'''
+    if rec.get('terminalDisposition') != 'pending-merge':
+        return []
+    out = []
+    for h in rec.get('history') or []:
+        text = str((h.get('detail') if isinstance(h, dict) else h) or '')
+        at = text.find('linked: replaced-by')
+        if at >= 0:
+            out.append(text[at + len('linked: replaced-by'):])
+    return out
+
+
+def replaced_links(rec, own_id, index=None, projects=None, preferred=None):
+    '''replaced_ids plus the tasks that SHORT references name (a 13-digit number, optionally with a chain step) in the archive reason and in
+    'linked: replaced-by' history lines of a pending-merge record. Each short reference is looked up in index (delivering_ref.build_index).
+    Returns (ids, unclear): unclear holds (reference, why) for each reference that does not give exactly one task. why is 'matches no task',
+    'matches N records', 'linked to unmerged task', 'merge state unknown' or 'unparsed'. Without an index: replaced_ids and no unclear.'''
+    ids = replaced_ids(rec, own_id)
+    unclear = []
+    if index is None:
+        return ids, unclear
+    manual = rec.get('manualArchive') if isinstance(rec.get('manualArchive'), dict) else {}
+    refs = [(ref, False) for ref in delivering_ref.parse_short_refs(manual.get('reason') or '')]
+    for line in _linked_lines(rec):
+        parsed = delivering_ref.parse_short_refs(line)
+        if not parsed:
+            unclear.append((line.strip()[:80], 'unparsed'))
+        refs.extend((ref, True) for ref in parsed)
+    known = {_short_key(t) for t in ids} | {_short_key(own_id)}
+    for ref, linked in refs:
+        key = (ref.number, ref.step)
+        if key in known:
+            continue
+        known.add(key)
+        label = ref.number if ref.step is None else '%s-%s' % (ref.number, ref.step)
+        matches = index.lookup(ref.number, ref.step)
+        if not matches:
+            unclear.append((label, _NO_TASK))
+        elif len(matches) > 1:
+            unclear.append((label, 'matches %d records' % len(matches)))
+        elif not linked:
+            ids.append(matches[0].task_id)
+        elif projects is None:
+            unclear.append((label, 'merge state unknown'))
+        else:
+            state, r, project = _find_in_projects(projects, preferred, matches[0].task_id, exact=True)
+            if state is None:
+                unclear.append((label, _NO_TASK))
+                continue
+            _l, _x, stamp, category = _classify(state, r or {}, project['pipelineDir'])
+            finished = stamp is not None and category in ('merged', 'hub')
+            merged = bool((r or {}).get('mergedAt'))
+            res = delivering_ref.resolve_delivering_ref(ref, index, lambda _r: finished, lambda _r: merged)
+            if res.outcome in ('resolved', 'linked_merged', 'chain_step'):
+                ids.append(matches[0].task_id)
+            else:
+                unclear.append((label, 'linked to unmerged task'))
+    return ids, unclear
+
+
 # How many replacement steps the check-off follows (A replaced by B, B replaced by C, ...). Real chains are 2-3 steps (a hub retired and
 # re-filed, the re-file then carried by hand); the cap only stops a runaway, cycles are already stopped by the visited set.
 REPLACEMENT_DEPTH = 8
 
 
-def _replacement(rec: dict, own_id: str, projects: list[dict], preferred: str | None, extra_ids=(), index=None):
+def _replacement(rec: dict, own_id: str, projects: list[dict], preferred: str | None, extra_ids=(), index=None, short_index=None):
     """What the tasks that REPLACED an archived task say, or None when no replacing task can be found.
 
     The link is the archive reason (replaced_ids) plus `extra_ids` (the sweep adds merged tasks whose own text says they replace this one). An id that
@@ -279,7 +348,11 @@ def _replacement(rec: dict, own_id: str, projects: list[dict], preferred: str | 
     index = index or {}
     seen = {own_id}
     found, done, open_, stamps = [], [], [], []
-    frontier = [(tid, 1) for tid in list(replaced_ids(rec, own_id)) + [t for t in extra_ids if t != own_id]]
+    if short_index is None:
+        seed, unclear = list(replaced_ids(rec, own_id)), []
+    else:
+        seed, unclear = replaced_links(rec, own_id, short_index, projects, preferred)
+    frontier = [(tid, 1) for tid in list(seed) + [t for t in extra_ids if t != own_id]]
     while frontier:
         tid, depth = frontier.pop(0)
         if tid in seen:
@@ -303,10 +376,17 @@ def _replacement(rec: dict, own_id: str, projects: list[dict], preferred: str | 
             continue                                       # replaced only by a task already on this chain: retired along with it, no leaf
         found.append(tid)
         open_.append(tid)
+    for label, why in unclear:
+        if why != _NO_TASK:                                  # ambiguous, unmerged or unparsed: stays open, never ticks
+            found.append(label)
+            open_.append(label)
     if not found:
         return None
     real = [s for s in stamps if s != "noop"]            # a hub whose pieces all finished without a merge time stamps 'noop'
-    return {"ids": found, "done": done, "open": open_, "stamp": (max(real) if real else "noop") if stamps and not open_ else None}
+    result = {"ids": found, "done": done, "open": open_, "stamp": (max(real) if real else "noop") if stamps and not open_ else None}
+    if short_index is not None:
+        result["unclear"] = unclear
+    return result
 
 
 def _archive_rule(decisions: dict, git_cache: dict, slug: str, item_id: str, rec: dict, task_id: str, project: dict,
@@ -391,6 +471,7 @@ def sync(slug: str, root: Path | None = None, dry_run: bool = False, replaced_in
             out["states"][key] = {"state": "missing", "status": "", "reason": "registry_unreadable"}
         return out
     registered_labels = {p.get("label") for p in projects}
+    short_index = delivering_ref.build_index(projects)     # built once per sync: short references (number[-step]) for replaced_links
     rows = []
     decisions: dict = {}                                # (feature, item) -> owner/sha/prefix decision, made once per sync
     git_cache: dict = {}
@@ -412,7 +493,7 @@ def sync(slug: str, root: Path | None = None, dry_run: bool = False, replaced_in
         repl = None
         rule = None
         if tick_stamp is None:
-            repl = _replacement(rec or {}, meta["task"], projects, preferred, (replaced_index or {}).get(meta["task"], ()), replaced_index)
+            repl = _replacement(rec or {}, meta["task"], projects, preferred, (replaced_index or {}).get(meta["task"], ()), replaced_index, short_index)
             if repl is None:
                 rule = _archive_rule(decisions, git_cache, slug, key, rec or {}, meta["task"], project, projects, preferred,
                                      (replaced_index or {}).get(meta["task"], ()))
