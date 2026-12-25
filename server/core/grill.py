@@ -270,13 +270,24 @@ def build_seed(slug: str, root: Path | None = None, repos: Path | None = None, p
             adopt_pending.append(question)
         elif parsed and parsed.get("status") in ("done", "nothing-found"):
             # a result the owner already answered (adopt-cases.jsonl) is not asked again
+            # a result is asked only if open_questions still lists it: answered and held results are not in that list
             answered = adopt_cases.answered_keys(fdir)
+            still_open = set(adopt_cases.open_questions(fdir))
+            decided = []
             for result in adopt_cases.adopt_results(parsed):
-                if (result.get("url") or result.get("name")) in answered:
-                    continue
+                key = result.get("url") or result.get("name")
                 question = adopt_pending_mod.adopt_question(result)
+                case = answered.get(key)
+                if case and case.get("decidedBy") == "system":
+                    reason = (case.get("decisionReason") or "").strip() or "no reason recorded"
+                    decided.append(f"- {result.get('name')}: {case.get('answer')} ({reason})")
+                    continue
+                if question not in still_open:
+                    continue
                 add("prior-art adopt-or-build questions", question)
                 adopt_pending.append(question)
+            if decided:
+                add("prior-art decisions made by the system", "\n".join(decided))
     # Write adopt-pending file if at least one question was added
     if adopt_pending:
         adopt_pending_mod.mark_pending(fdir, adopt_pending)
