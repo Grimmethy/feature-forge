@@ -368,15 +368,23 @@ refreshCrit(slug);
     +(tree.some(t=>t.path==='prior-art.md')?'':'<div class="f" data-p="prior-art.md"><span>prior-art.md</span><small>not searched</small></div>');
   await openFile(path||(tree.find(t=>t.path==='checklist.md')?'checklist.md':tree[0]&&tree[0].path))
 }
+let openSeq=0;
 async function openFile(path){
+  openSeq+=1;
   if(!cur||!path)return;curPath=path;clearMain();
   $('path').textContent=`${cur}/${path}`;$('bView').className='on';$('bEdit').className='';$('bSave').style.display='none';
   document.querySelectorAll('#tree .f').forEach(e=>e.classList.toggle('on',e.dataset.p===path));
   if(path==='checklist.md'){
-    try{const r=await post(`/api/features/${cur}/sync`,{});taskStates=r.states||{};if(r.ticked&&r.ticked.length){toast('Merged: '+r.ticked.join(', '));loadLibrary().catch(()=>{})}}catch(e){taskStates={}}
-    try{drawChecklist(await api(`/api/features/${cur}/checklist`));$('view').insertAdjacentHTML('beforeend',checklistAddForm());wireChecklistAdd()}
-    catch(e){$('view').innerHTML=`<p class="warn">The checklist could not be drawn: ${esc(e&&e.message||String(e))}. Press Refresh, or open the file in Edit.</p>`}   // never an empty pane
-    const slugNow=cur;api(`/api/features/${slugNow}/prior-art`).then(p=>{if(cur===slugNow&&curPath==='checklist.md')$('view').insertAdjacentHTML('afterbegin',priorArtView.summaryHtml(p))}).catch(()=>{});return}
+    const seq=openSeq;
+    const slugNow=cur;
+    const stillOpen=()=>seq===openSeq&&cur===slugNow&&curPath==='checklist.md';
+    const setLine=t=>{const n=$('ck-refresh');if(!n)return;if(t===null)n.remove();else n.textContent=t};
+    try{const items=await api(`/api/features/${slugNow}/checklist`);if(!stillOpen())return;drawChecklist(items);$('view').insertAdjacentHTML('afterbegin',`<small id="ck-refresh" role="status" style="display:block;overflow-wrap:anywhere">Refreshing task states...</small>`);$('view').insertAdjacentHTML('beforeend',checklistAddForm());wireChecklistAdd();
+      post(`/api/features/${slugNow}/sync`,{}).then(async r=>{taskStates=r.states||{};if(r.ticked&&r.ticked.length){toast('Merged: '+r.ticked.join(', '));loadLibrary().catch(()=>{})}
+        const fresh=await api(`/api/features/${slugNow}/checklist`);if(!stillOpen())return;msItems=fresh;msDraw();setLine(null)})
+      .catch(()=>{if(stillOpen())setLine('Task states may be old.')})}
+    catch(e){if(!stillOpen())return;$('view').innerHTML=`<p class="warn">The checklist could not be drawn: ${esc(e&&e.message||String(e))}. Press Refresh, or open the file in Edit.</p>`;return}   // never an empty pane
+    api(`/api/features/${slugNow}/prior-art`).then(p=>{if(cur===slugNow&&curPath==='checklist.md')$('view').insertAdjacentHTML('afterbegin',priorArtView.summaryHtml(p))}).catch(()=>{});return}
   if(path==='prior-art.md'){const slug=cur,p=await api(`/api/features/${slug}/prior-art`);if(cur!==slug||curPath!==path)return;
     showPanel(p);if(p.run&&(p.run.state==='running'||p.run.state==='queued'))watchSearches(slug,true);return}
   const r=await api(`/api/features/${cur}/render?path=${encodeURIComponent(path)}`);$('view').innerHTML=r.html;
