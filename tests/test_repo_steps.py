@@ -59,6 +59,33 @@ class RepoStepsRouteTests(unittest.TestCase):
         self.assertEqual(j["status"], "complete")
         self.assertTrue(all(s["done"] for s in j["steps"]))
 
+    def test_pipeline_folder_without_marker_is_not_done(self):
+        pipeline = self.repos / "tool-pipeline"
+        pipeline.mkdir()
+        (pipeline / "README.md").write_text("hi", encoding="utf-8")
+        j = self._get("tool", True, False).get_json()
+        self.assertEqual(j["status"], "steps-remain")
+        done = {s["id"]: s["done"] for s in j["steps"]}
+        self.assertEqual(done, {"register": False, "pipeline": False})
+
+    def test_steps_are_derived_on_every_request(self):
+        first = self._get("tool", True, False).get_json()
+        self.assertEqual(first["status"], "steps-remain")
+        pipeline = self.repos / "tool-pipeline"
+        pipeline.mkdir()
+        (pipeline / "task-domains.json").write_text("{}", encoding="utf-8")
+        second = self._get("tool", True, True).get_json()
+        self.assertEqual(second["status"], "complete")
+
+    def test_pipeline_present_does_not_mark_register_done(self):
+        pipeline = self.repos / "tool-pipeline"
+        pipeline.mkdir()
+        (pipeline / "task-domains.json").write_text("{}", encoding="utf-8")
+        j = self._get("tool", True, False).get_json()
+        self.assertEqual(j["status"], "steps-remain")
+        done = {s["id"]: s["done"] for s in j["steps"]}
+        self.assertEqual(done, {"register": False, "pipeline": True})
+
     def test_no_repo_chosen_has_no_steps(self):
         j = self._get(None, False, False).get_json()
         self.assertEqual(j["status"], "no-repo")
@@ -84,6 +111,10 @@ class RepoStepsPageTests(unittest.TestCase):
 
     def test_failure_shows_the_reload_message(self):
         self.assertIn("Steps unavailable, reload", PAGE)
+
+    def test_create_control_is_inside_the_steps_remain_gate(self):
+        self.assertRegex(PAGE, r"now\.status==='steps-remain'\)?\{rcSteps=now\.steps;repoCreateBox\(now\.name")
+        self.assertIn('id="rcplan" class="primary">Create repo', PAGE)
 
     def test_step_list_is_one_column_at_375px(self):
         self.assertRegex(PAGE, r"@media \(max-width:\s*375px\)\s*\{\s*\.dsteps\s*\{[^}]*grid-template-columns:\s*1fr")
