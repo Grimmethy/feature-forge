@@ -207,6 +207,21 @@ class WriteOverrideTests(unittest.TestCase):
         finally:
             tmp.cleanup()
 
+    def test_corrupt_file_not_overwritten(self):
+        tmp, feature = _tmp_feature()
+        try:
+            os.makedirs(feature, exist_ok=True)
+            path = os.path.join(feature, "license-overrides.json")
+            corrupt = b"{not valid json"
+            with open(path, "wb") as fh:
+                fh.write(corrupt)
+            with self.assertRaises(ValueError):
+                write_override(feature, "https://x/new", "allow-use", "r")
+            with open(path, "rb") as fh:
+                self.assertEqual(fh.read(), corrupt)
+        finally:
+            tmp.cleanup()
+
     def test_failed_write_leaves_old_file_intact(self):
         """A read-only feature dir must not destroy an existing overrides file."""
         tmp, feature = _tmp_feature()
