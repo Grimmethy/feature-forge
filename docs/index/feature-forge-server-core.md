@@ -74,7 +74,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `server/core/test_proposal_resolve.py` -- Tests for the proposal resolution logic that assigns ids and resolves dependencies.
 - `server/core/test_proposal_titles.py` -- Tests for normalising proposal titles including prefix stripping and length validation.
 - `server/core/test_readiness_checks.py` -- Tests the readiness warnings function for content pieces.
-- `server/core/test_status.py` -- Tests that sync marks units missing and logs the cause when the filing registry raises an error.
+- `server/core/test_status.py` -- The file contains Python unit tests for a status synchronization function with mocked dependencies and assertions on outputs.
 
 ## other
 
