@@ -28,8 +28,8 @@ from .readiness_checks import _readiness_warnings
 
 AM_CORE = Path(os.environ.get("FEATUREFORGE_AM_CORE", "/media/model-cache/github/agent-manager"))
 AM_URL = os.environ.get("FEATUREFORGE_AM_URL", "http://localhost:7420")
-STANDARD_CLAUSE = ("Prefer a trigger over a poll or timer: wake on the event that changes the state (a file change, a task-state "
-                   "event, a deadline trigger) and add no setInterval, no repeating timer and no sleep loop.")
+STANDARD_CLAUSE = ("Prefer a trigger over a poll or timer. If this change has to wait for something, wake on the event that changes the state (a file change, a task-state "
+                   "event, a deadline trigger). If it waits for nothing, add no trigger, no watcher and no wake-up piece. Add no setInterval, no repeating timer and no sleep loop.")
 PLAN_CAP = 3500
 POLL_PATTERNS = (
     (r"\bset(Interval|Timeout)\b", "setInterval or setTimeout"),
