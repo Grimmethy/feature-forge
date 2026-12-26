@@ -117,6 +117,8 @@ class TickEffectiveModeTests(unittest.TestCase):
             return SimpleNamespace(returncode=0, stdout="queued adhoc task: /q/adhoc/t-new.json\n", stderr="")
 
         def opener(req, timeout=None):
+            if req.full_url.endswith("/api/critical"):                 # read by every wake-up; empty unless a test says otherwise
+                return io.BytesIO(b'{"items": []}')
             self.posts.append(req.full_url)
             return io.BytesIO(b"{}")
         saved = (filing.runner, filing._urlopen, os.environ.get("FEATUREFORGE_PROJECTS"), os.environ.get("FEATUREFORGE_MANAGER_MODE"))

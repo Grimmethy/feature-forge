@@ -80,6 +80,8 @@ class Base(unittest.TestCase):
             return SimpleNamespace(returncode=0, stdout="queued adhoc task: /q/adhoc/t-new.json\n", stderr="")
 
         def opener(req, timeout=None):
+            if req.full_url.endswith("/api/critical"):                 # read by every wake-up; empty unless a test says otherwise
+                return io.BytesIO(b'{"items": []}')
             self.posts.append(req.full_url)
             return io.BytesIO(b"{}")
         saved = (filing.runner, filing._urlopen, os.environ.get("FEATUREFORGE_PROJECTS"), os.environ.get("FEATUREFORGE_MANAGER_MODE"))
@@ -847,7 +849,7 @@ class ScanSessionTickTests(Base):
         from server.core import file_next, resolve_task
         seen, decided = [], []
 
-        def fake_decide(cands, root=None, env=None, seen=frozenset()):
+        def fake_decide(cands, root=None, env=None, seen=frozenset(), critical=()):
             decided.append(resolve_task._SCAN is not None)
             return {"slug": self.slug, "key": "FF-1", "outcome": "file-next", "reason": "next item"}
 
