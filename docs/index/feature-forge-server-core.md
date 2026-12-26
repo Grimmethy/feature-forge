@@ -6,6 +6,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 ## adopt
 
 - `server/core/adopt_cases.py` -- It defines functions to read, query, and record adopt-or-build decisions from JSONL files.
+- `server/core/adopt_decide.py` -- It defines functions to classify prior-art rows and record adopt-or-build decisions in JSONL files.
 - `server/core/adopt_pending.py` -- Manages a marker file tracking which feature adoption questions await owner responses.
 
 ## checklist
@@ -17,14 +18,14 @@ Back to the [[doc/index/feature-forge|repo map]].
 
 ## grill
 
-- `server/core/grill.py` -- Manages interview sessions with an AI model to gather feature requirements.
+- `server/core/grill.py` -- It defines grill sessions that build seed prompts, open read-only chat sessions, relay streams, and save transcripts to interview.md.
 - `server/core/grill_model.py` -- Selects the LLM provider for a Grill session based on local and cloud availability.
 - `server/core/grill_rounds.py` -- Parses grill round files, reads unanswered questions, and writes owner answers.
-- `server/core/grill_seed.py` -- Generates a repo documentation section and depth-limited file tree for a grill seed prompt.
+- `server/core/grill_seed.py` -- It defines helpers to read repo docs, build a depth-limited file tree, and load reviewer lessons.
 
 ## manager
 
-- `server/core/manager.py` -- A Python module defining a feature task watcher with eight outcomes, mode resolution, and a closed action list.
+- `server/core/manager.py` -- The file defines a feature manager with eight outcomes, mode resolution, and action restrictions.
 - `server/core/manager_friction.py` -- Generates, drafts, validates and deduplicates friction task records for the feature manager.
 - `server/core/manager_ledger.py` -- It defines a Python module for appending and reading JSONL feature ledger rows with validation and atomic writes.
 
@@ -55,7 +56,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 
 ## repo
 
-- `server/core/repo_create.py` -- Creates new feature repos with git init, GitHub push, registry entry, pipeline setup, and wiki indexing.
+- `server/core/repo_create.py` -- The file defines a RepoCreate class with methods for creating new repositories, including plan, create, and various helper functions for validation and path management.
 - `server/core/repo_line.py` -- Reads the first 'repo:' line from text and returns its first token if known.
 
 ## test
@@ -66,23 +67,26 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `server/core/test_checklist_add_item.py` -- Tests for checklist item creation including unit, integration, and route-level validation.
 - `server/core/test_checklist_deps.py` -- Unit tests for the checklist dependency normalization and validation functions.
 - `server/core/test_checklist_pieces.py` -- Tests for checklist piece splitting, joining, and label generation.
+- `server/core/test_delivering_ref.py` -- Unit tests for server.core.delivering_ref using in-memory fakes and a temp dir for build_index.
 - `server/core/test_derive_steps.py` -- Tests derive_steps with various boolean inputs and verifies step ordering and keys.
-- `server/core/test_grill_seed.py` -- Tests for grill_seed module's docs_section and tree_lines helpers.
+- `server/core/test_grill_seed.py` -- A Python test file containing unittest cases for grill_seed module helpers.
 - `server/core/test_proposal_labels.py` -- Tests for proposal label normalization and checklist application.
 - `server/core/test_proposal_resolve.py` -- Tests for the proposal resolution logic that assigns ids and resolves dependencies.
 - `server/core/test_proposal_titles.py` -- Tests for normalising proposal titles including prefix stripping and length validation.
 - `server/core/test_readiness_checks.py` -- Tests the readiness warnings function for content pieces.
+- `server/core/test_status.py` -- Tests that sync marks units missing and logs the cause when the filing registry raises an error.
 
 ## other
 
 - `server/core/archive_rules.py` -- Pure helpers for archive rules including owner drop detection and git ancestor checks.
 - `server/core/checkoff.py` -- Sweeps every feature to tick items that are done but were never logged.
 - `server/core/courtesy_star.py` -- Stars GitHub repos used or adapted by the FF-5 system.
+- `server/core/delivering_ref.py` -- Resolves a short delivering reference to one task record using only the standard library.
 - `server/core/derive_steps.py` -- Returns a list of remaining setup steps based on three boolean flags.
 - `server/core/failure_states.py` -- Parses and validates a failure states line for a checklist item.
 - `server/core/feature_search_runner.py` -- Manages prior-art feature search runs via file-based state and a process queue.
-- `server/core/file_next.py` -- A Python module that decides which unfiled checklist unit to file next for a managed feature.
-- `server/core/filing.py` -- A Python module that lints checklist items for polling language and files them as adhoc tasks in an Agent Manager pipeline.
+- `server/core/file_next.py` -- The file defines functions to decide which unfiled checklist unit to file next based on a saved order and dependency rules.
+- `server/core/filing.py` -- The file defines a FilingError class, an AdoptConflict exception, a NotRegisteredError exception, and a projects_path function.
 - `server/core/foreign_deps.py` -- Filters out cross-repo task dependencies to prevent infinite waits in pipeline execution.
 - `server/core/goal_tags.py` -- The file defines functions and classes for reading and writing goal tags in feature request files.
 - `server/core/license_overrides.py` -- It defines functions to read, write, and remove license override records stored in JSON files.
@@ -93,12 +97,13 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `server/core/proposals.py` -- Helpers for recording proposal dismissals in a JSONL log to prevent re-reading dismissed proposals.
 - `server/core/readiness_checks.py` -- Readiness checks that return warnings for pieces before filing.
 - `server/core/refile.py` -- It defines refile_lost and helpers to create new tasks for lost work items and pieces.
+- `server/core/refusal_retry.py` -- Defines refusal-retry outcome constants, reason codes, a dedup window, and helpers to check redecision blocks and clear owner notes.
 - `server/core/resolve_task.py` -- Resolves partial task IDs to full IDs by searching pipeline queues and archives.
 - `server/core/reuse.py` -- Reuses existing entries and tasks to avoid duplicating work before filing new ones.
 - `server/core/search_utils.py` -- Extracts and deduplicates search tokens from text, handling backtick-quoted phrases and stripping punctuation.
-- `server/core/stall.py` -- Computes stall colours for features based on queue state and activity age.
+- `server/core/stall.py` -- The file defines stall color logic for board features with constants, helper functions, and an index builder.
 - `server/core/startup_sync.py` -- Runs a one-time sync in a background thread after the server starts listening.
-- `server/core/status.py` -- A Python module defining status sync logic with task lookup, project search, and stamp parsing functions.
+- `server/core/status.py` -- A Python module that syncs checklist items by reading Agent Manager task queues and writing merge status.
 - `server/core/store.py` -- A Python module implementing a Markdown-based feature store with atomic file operations and status tracking.
 - `server/core/views.py` -- Read-only views for a library board, repo roll-up, and dependency graph.
 <!-- wiki-index:end -->
