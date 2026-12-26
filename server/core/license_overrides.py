@@ -68,6 +68,24 @@ def read_overrides(feature_dir: str | Path) -> dict:
     return clean
 
 
+def _read_existing_for_write(feature_dir: str | Path) -> dict:
+    """Return the raw override mapping that a write must preserve.
+
+    Unlike read_overrides, a file that exists but cannot be parsed, or whose top level is not a dict, raises ValueError instead of being treated as empty. Writing back an empty view would silently discard every other owner override, so the caller must stop and leave the file alone.
+    """
+    path = overrides_path(feature_dir)
+    if not path.exists():
+        return {}
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except ValueError as exc:
+        raise ValueError(f"refusing to overwrite unparseable overrides file {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"refusing to overwrite overrides file {path}: top level is not an object")
+    return data
+
+
 def write_override(
     feature_dir: str | Path,
     url: str,
@@ -95,7 +113,7 @@ def write_override(
     if not isinstance(at, str) or not at.strip():
         raise ValueError("at must be a non-empty ISO-8601 string")
 
-    data = read_overrides(feature_dir)
+    data = _read_existing_for_write(feature_dir)
     data[url] = {"label": label, "at": at, "reason": reason.strip()}
 
     feature = Path(feature_dir)
