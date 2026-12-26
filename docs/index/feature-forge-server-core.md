@@ -25,9 +25,14 @@ Back to the [[doc/index/feature-forge|repo map]].
 
 ## manager
 
-- `server/core/manager.py` -- The file defines a feature manager with eight outcomes, mode resolution, and action restrictions.
+- `server/core/manager.py` -- A Python module defining a feature task watcher with eight outcomes, three modes, and a closed action list.
 - `server/core/manager_friction.py` -- Generates, drafts, validates and deduplicates friction task records for the feature manager.
 - `server/core/manager_ledger.py` -- It defines a Python module for appending and reading JSONL feature ledger rows with validation and atomic writes.
+
+## order
+
+- `server/core/order_moves.py` -- Records feature order changes to a JSONL file with slug, ranks, actor, and timestamp.
+- `server/core/order_sync.py` -- Manages feature priority order by removing completed items and re-adding reopened ones.
 
 ## piece
 
@@ -51,7 +56,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 
 ## rank
 
-- `server/core/rank_changes.py` -- Python code defining today_moves and undo_move functions for rank changes with a JSONL moves file.
+- `server/core/rank_changes.py` -- Reads rank move history and undoes feature rank changes with pinning.
 - `server/core/rank_push.py` -- Sends non-done feature ranks to the dashboard API and records the push result.
 
 ## repo
@@ -85,12 +90,11 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `server/core/derive_steps.py` -- Returns a list of remaining setup steps based on three boolean flags.
 - `server/core/failure_states.py` -- Parses and validates a failure states line for a checklist item.
 - `server/core/feature_search_runner.py` -- Manages prior-art feature search runs via file-based state and a process queue.
-- `server/core/file_next.py` -- The file defines functions to decide which unfiled checklist unit to file next based on a saved order and dependency rules.
+- `server/core/file_next.py` -- A Python module with docstrings explaining a feature filing trigger and imports for JSON, datetime, and pathlib.
 - `server/core/filing.py` -- The file defines a FilingError class, an AdoptConflict exception, a NotRegisteredError exception, and a projects_path function.
 - `server/core/foreign_deps.py` -- Filters out cross-repo task dependencies to prevent infinite waits in pipeline execution.
 - `server/core/goal_tags.py` -- The file defines functions and classes for reading and writing goal tags in feature request files.
 - `server/core/license_overrides.py` -- It defines functions to read, write, and remove license override records stored in JSON files.
-- `server/core/order_sync.py` -- Manages feature priority order by removing completed items and re-adding reopened ones.
 - `server/core/parallel_files.py` -- Pure helpers for parsing file lists and checking transitive dependencies between pieces.
 - `server/core/pins.py` -- Manages pinned feature positions in a JSON file to keep them at fixed order slots.
 - `server/core/principles.py` -- Loads owner principles from a shared index or skill file for a seed.

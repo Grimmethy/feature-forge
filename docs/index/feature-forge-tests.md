@@ -58,6 +58,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/test_features_route.py` -- Tests for the features reorder API endpoint in the Flask server.
 - `tests/test_file_next.py` -- A Python unittest module testing file_next.py and the manager's file-next outcome.
 - `tests/test_file_next_carry_hold.py` -- Tests that file-next holds filing until a replacing carry merges, then files the next item, using mocked dependencies.
+- `tests/test_file_next_critical.py` -- Tests critical feature prioritization logic for file-next functionality.
 - `tests/test_file_next_ownership.py` -- It defines four unit tests verifying file_next.next_unit behavior for FF-6 ownership and passed-over notes.
 - `tests/test_file_with_deps.py` -- Tests for filing checklist items with dependency chains.
 - `tests/test_filing.py` -- A Python test file containing unittest cases for a filing module's lint, task text, queue, dashboard, dependency order, and flag behavior.
@@ -80,9 +81,9 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/test_grillbot_rules.py` -- Tests for grillbot rules loading, validation, and prompt rendering.
 - `tests/test_inline_scripts_parse.py` -- Validates inline JavaScript syntax in HTML using node --check.
 - `tests/test_license_overrides.py` -- A Python unittest file testing read, write, and validation behavior of license override functions.
-- `tests/test_manager.py` -- It contains Python unittest code testing manager.py with decision tables, queue ticks, and a fake queue script.
+- `tests/test_manager.py` -- The file contains Python unittest test cases for a server manager module including decision logic and queue processing tests.
 - `tests/test_manager_drain.py` -- A Python test file containing unit tests for manager drain performance with bounded reads and unfiled task isolation.
-- `tests/test_manager_effective_mode.py` -- Tests for the manager's effective_mode function and its integration with tick.
+- `tests/test_manager_effective_mode.py` -- A Python test file containing unit and integration tests for the effective_mode function with environment variable overrides.
 - `tests/test_manager_friction.py` -- Tests for the friction template, validator, draft, and duplicate check.
 - `tests/test_manager_ledger.py` -- Tests for the per-feature manager ledger module.
 - `tests/test_manager_modes_map.py` -- Tests for the manager's modes map in tick JSON output.
@@ -93,6 +94,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/test_mixed_states_fixture.py` -- Tests computeProgress against a mixed-states fixture
 - `tests/test_no_nested_feature_forge.py` -- Verifies no tracked files exist under feature-forge/ and the archived copies remain.
 - `tests/test_not_registered_api.py` -- Tests for the not-registered API behavior including 409 handling and repository registration flags.
+- `tests/test_order_moves.py` -- Tests order move recording, route handling, and undo functionality.
 - `tests/test_order_routes.py` -- Tests for order feature routes using Flask test client with mocked network calls.
 - `tests/test_page.py` -- Static checks of web/index.html verifying wiring, no timers, and no blocking dialogs.
 - `tests/test_parallel_files.py` -- Tests for files_of parsing and depends_transitively reachability in parallel_files.
