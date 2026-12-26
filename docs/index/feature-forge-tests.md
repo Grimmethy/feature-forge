@@ -32,9 +32,14 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/filing_baseline_capture.py` -- Runs lint, record_text and file_item over five fixtures to capture baseline output.
 - `tests/filing_fixture_ids.py` -- Test fixture providing valid filing identifier combinations for throwaway scripts.
 
+## grill
+
+- `tests/grill-model-label.test.js` -- Tests the renderModelLabel function for various lane and refusal scenarios.
+- `tests/grill-proposal-labels.test.js` -- Tests for a function that inserts line breaks before known labels in a string.
+
 ## test
 
-- `tests/test_adopt_decide.py` -- Tests record_decision appending a system case and held keys removing open_questions.
+- `tests/test_adopt_decide.py` -- The file contains Python unit tests for adopt-or-build decision logic including record_decision, held keys, open_questions, decide, and courtesy_star.
 - `tests/test_adopt_task.py` -- Tests the adopt endpoint that links an unfiled checklist item to an existing task.
 - `tests/test_app.py` -- Tests the Flask app routes using a temporary features folder and a mocked URL opener.
 - `tests/test_checklist.py` -- Tests for the checklist module's parsing, rendering, and operations.
@@ -52,6 +57,8 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/test_feature_search_route.py` -- Tests the feature search route, run lifecycle, and event stream using a fake search script.
 - `tests/test_features_route.py` -- Tests for the features reorder API endpoint in the Flask server.
 - `tests/test_file_next.py` -- A Python unittest module testing file_next.py and the manager's file-next outcome.
+- `tests/test_file_next_carry_hold.py` -- Tests that file-next holds filing until a replacing carry merges, then files the next item, using mocked dependencies.
+- `tests/test_file_next_ownership.py` -- It defines four unit tests verifying file_next.next_unit behavior for FF-6 ownership and passed-over notes.
 - `tests/test_file_with_deps.py` -- Tests for filing checklist items with dependency chains.
 - `tests/test_filing.py` -- A Python test file containing unittest cases for a filing module's lint, task text, queue, dashboard, dependency order, and flag behavior.
 - `tests/test_filing_routes.py` -- Tests for the server's filing API routes using Flask's test client.
@@ -73,7 +80,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/test_grillbot_rules.py` -- Tests for grillbot rules loading, validation, and prompt rendering.
 - `tests/test_inline_scripts_parse.py` -- Validates inline JavaScript syntax in HTML using node --check.
 - `tests/test_license_overrides.py` -- A Python unittest file testing read, write, and validation behavior of license override functions.
-- `tests/test_manager.py` -- It contains Python unittest code testing server/core/manager.py with a decision table and queue tick logic.
+- `tests/test_manager.py` -- It contains Python unittest code testing manager.py with decision tables, queue ticks, and a fake queue script.
 - `tests/test_manager_drain.py` -- A Python test file containing unit tests for manager drain performance with bounded reads and unfiled task isolation.
 - `tests/test_manager_effective_mode.py` -- Tests for the manager's effective_mode function and its integration with tick.
 - `tests/test_manager_friction.py` -- Tests for the friction template, validator, draft, and duplicate check.
@@ -98,14 +105,16 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/test_progress_compute_return_shape.py` -- Tests the return shape and values of the computeProgress function.
 - `tests/test_progress_merge_first.py` -- Tests for progress computation with merge-first logic and state precedence rules.
 - `tests/test_proposals.py` -- Unit tests for proposal dismissal logic and checklist module integration.
+- `tests/test_proposals_routes.py` -- Tests that proposal routes list proposals, dismiss them with timestamps, and key dismissals by repo and ID.
 - `tests/test_rank_changes.py` -- Pytest tests for rank changes routes using a temp features folder and mocked rank push.
 - `tests/test_rank_push.py` -- Tests for pushing owner feature order to Agent Manager without network.
 - `tests/test_rank_push_on_create.py` -- Tests that create_feature pushes the order to Agent Manager and that a failed push never fails the create.
 - `tests/test_refile.py` -- The file contains Python unittests for the refile_lost function with a checklist fixture and a fake queue.
-- `tests/test_repo_create.py` -- Tests for the repo creation module using a fake command runner and temp folders.
+- `tests/test_repo_create.py` -- A Python unittest file testing the server core repo creation module with a fake command runner and temporary directories.
 - `tests/test_repo_create_routes.py` -- Tests for Flask repo creation routes with mocked dependencies.
 - `tests/test_repo_line_routing.py` -- It contains Python unittests for piece_repo.named_repo and filing.file_item routing by a Repo line.
 - `tests/test_repo_picker_skip.py` -- Tests that the repo picker lists agent-manager-pipeline-ops but skips scratch folders.
+- `tests/test_repo_steps.py` -- A Python test file with two test classes covering a repo steps API endpoint and HTML page content.
 - `tests/test_research_kind.py` -- Tests verify create_feature accepts kind research, defaults to feature, and rejects unknown kinds before folder creation.
 - `tests/test_resolve_scan_session.py` -- Tests the scan session optimization that caches queue folder listings across multiple task resolution lookups.
 - `tests/test_resolve_task.py` -- Tests for task ID resolution with exact, prefix, and title matching.
@@ -114,10 +123,11 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/test_sidebar_loading.py` -- Tests verifying sidebar loading state and error handling in the web interface.
 - `tests/test_sidebar_loading_browser.py` -- Runs a Node script to verify sidebar loading behavior in a browser.
 - `tests/test_similar_link_colour.py` -- Verifies similar feature links meet WCAG 4.5:1 contrast on dark and light themes.
-- `tests/test_stall.py` -- Tests for server stall logic and the stall field of the features API.
+- `tests/test_stall.py` -- A Python test file for server stall logic and the GET /api/features stall field.
 - `tests/test_startup_sync.py` -- Tests for background startup sync behavior and health endpoints.
 - `tests/test_static_serving.py` -- Tests static file serving including JS, CSS, traversal prevention, and index.html handling.
 - `tests/test_status.py` -- The file contains Python unittest code testing server status synchronization logic with sample checklist data and test fixtures.
+- `tests/test_status_replaced_links.py` -- Tests that replaced_links and _replacement handle short references, chain steps, and ambiguous matches.
 - `tests/test_status_routes.py` -- Tests the feature sync API route using Flask test client and temp project queue.
 - `tests/test_store.py` -- Tests for server/core/store.py covering feature creation, duplicate handling, and path safety.
 - `tests/test_sync_all.py` -- Tests the sync_all feature for ticking merged tasks on board and library load.
@@ -135,7 +145,6 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/checkoff-view.test.js` -- Tests for the done-note logic and HTML sweep rendering in the checkoff view module.
 - `tests/conftest.py` -- Provides shared pytest fixtures that stub model selection and block network access.
 - `tests/file_handler_error.test.js` -- Tests the displayError function for handling various HTTP response scenarios.
-- `tests/grill-model-label.test.js` -- Tests the renderModelLabel function for various lane and refusal scenarios.
 - `tests/lost-work.test.js` -- Tests for the lost work tag, state text, and refile button rendering functions.
 - `tests/page-script-syntax.test.js` -- Tests that web/index.html inline scripts and all web/ JS files parse without syntax errors.
 - `tests/prior-art-view.test.js` -- Tests the prior-art-view module's HTML rendering functions.

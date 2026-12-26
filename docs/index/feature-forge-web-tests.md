@@ -34,13 +34,16 @@ Back to the [[doc/index/feature-forge|repo map]].
 ## work
 
 - `web/tests/work-queue-adapter.test.js` -- Tests the work-queue adapter's five functions for fetching, sorting, and reordering features.
-- `web/tests/work-queue-vendor.test.js` -- Tests the pinned work-queue vendor copy for completeness and correct browser and module behavior.
+- `web/tests/work-queue-list-paging.test.js` -- Tests five helper functions from a vendored list-paging module with direct assertions on their outputs.
+- `web/tests/work-queue-vendor.test.js` -- Tests a vendored work-queue module's completeness, index.js exports, and missing-script error behavior.
 
 ## other
 
-- `web/tests/add-item-focus.test.js` -- Tests the add-item handler's focus and value transfer during page redraw.
+- `web/tests/add-item-focus.test.js` -- Tests for a function that handles adding items to a checklist with form focus.
 - `web/tests/create-busy.test.js` -- Tests the new feature form create button disabling and duplicate prevention.
 - `web/tests/critical-controls.test.js` -- Tests for critical-state client behavior and HTML wiring.
+- `web/tests/edit-pane-opens-at-top.test.js` -- Tests for a function that opens an editor at the top of a long file.
+- `web/tests/feature-card-tap.test.js` -- Tests that openRow reports a missing entry host and rethrows a failed openFeature error to its caller in the work-queue adapter.
 - `web/tests/milestone-filter.test.js` -- Tests the milestone filter module and verifies its HTML output and integration with the page.
 - `web/tests/new-feature-form.test.js` -- Tests for the similar-features list and duplicate-feature prompt in the new feature form.
 <!-- wiki-index:end -->
