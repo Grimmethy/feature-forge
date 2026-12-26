@@ -156,6 +156,25 @@ def repo_index(root: Path | None = None) -> list[dict]:
     return out
 
 
+def master_repo_candidates(root: Path | None = None) -> list[dict]:
+    """Directories directly under the repos root that have a repos.yaml regular file at their top: {name, path}, sorted by name. A missing or unreadable root gives []."""
+    base = Path(root) if root is not None else repos_root()
+    try:
+        children = list(base.iterdir())
+    except OSError:
+        return []
+    out = []
+    for d in children:
+        if d.name.startswith(".") or SKIP_REPO.search(d.name):
+            continue
+        try:
+            if d.is_dir() and (d / "repos.yaml").is_file():
+                out.append({"name": d.name, "path": str(d)})
+        except OSError:
+            continue
+    return sorted(out, key=lambda r: r["name"])
+
+
 def target_repo(slug: str, root: Path | None = None, repos: Path | None = None) -> dict:
     """The repo named by a 'repo: <name>' line in request.md: {name, path, exists}; name is '' when none is chosen yet."""
     text = store.read_file(slug, "request.md", root)
