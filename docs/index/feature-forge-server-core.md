@@ -53,6 +53,11 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `server/core/rank_changes.py` -- Python code defining today_moves and undo_move functions for rank changes with a JSONL moves file.
 - `server/core/rank_push.py` -- Sends non-done feature ranks to the dashboard API and records the push result.
 
+## repo
+
+- `server/core/repo_create.py` -- Creates new feature repos with git init, GitHub push, registry entry, pipeline setup, and wiki indexing.
+- `server/core/repo_line.py` -- Reads the first 'repo:' line from text and returns its first token if known.
+
 ## test
 
 - `server/core/test_archive_rules.py` -- Tests for archive rules module using mocked git subprocess calls.
@@ -61,6 +66,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `server/core/test_checklist_add_item.py` -- Tests for checklist item creation including unit, integration, and route-level validation.
 - `server/core/test_checklist_deps.py` -- Unit tests for the checklist dependency normalization and validation functions.
 - `server/core/test_checklist_pieces.py` -- Tests for checklist piece splitting, joining, and label generation.
+- `server/core/test_derive_steps.py` -- Tests derive_steps with various boolean inputs and verifies step ordering and keys.
 - `server/core/test_grill_seed.py` -- Tests for grill_seed module's docs_section and tree_lines helpers.
 - `server/core/test_proposal_labels.py` -- Tests for proposal label normalization and checklist application.
 - `server/core/test_proposal_resolve.py` -- Tests for the proposal resolution logic that assigns ids and resolves dependencies.
@@ -72,6 +78,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `server/core/archive_rules.py` -- Pure helpers for archive rules including owner drop detection and git ancestor checks.
 - `server/core/checkoff.py` -- Sweeps every feature to tick items that are done but were never logged.
 - `server/core/courtesy_star.py` -- Stars GitHub repos used or adapted by the FF-5 system.
+- `server/core/derive_steps.py` -- Returns a list of remaining setup steps based on three boolean flags.
 - `server/core/failure_states.py` -- Parses and validates a failure states line for a checklist item.
 - `server/core/feature_search_runner.py` -- Manages prior-art feature search runs via file-based state and a process queue.
 - `server/core/file_next.py` -- A Python module that decides which unfiled checklist unit to file next for a managed feature.
@@ -86,7 +93,6 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `server/core/proposals.py` -- Helpers for recording proposal dismissals in a JSONL log to prevent re-reading dismissed proposals.
 - `server/core/readiness_checks.py` -- Readiness checks that return warnings for pieces before filing.
 - `server/core/refile.py` -- It defines refile_lost and helpers to create new tasks for lost work items and pieces.
-- `server/core/repo_create.py` -- Creates new feature repos with git init, GitHub push, registry entry, pipeline setup, and wiki indexing.
 - `server/core/resolve_task.py` -- Resolves partial task IDs to full IDs by searching pipeline queues and archives.
 - `server/core/reuse.py` -- Reuses existing entries and tasks to avoid duplicating work before filing new ones.
 - `server/core/search_utils.py` -- Extracts and deduplicates search tokens from text, handling backtick-quoted phrases and stripping punctuation.
