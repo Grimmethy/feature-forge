@@ -94,7 +94,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `server/core/filing.py` -- The file defines a FilingError class, an AdoptConflict exception, a NotRegisteredError exception, and a projects_path function.
 - `server/core/foreign_deps.py` -- Filters out cross-repo task dependencies to prevent infinite waits in pipeline execution.
 - `server/core/goal_tags.py` -- The file defines functions and classes for reading and writing goal tags in feature request files.
-- `server/core/license_overrides.py` -- It defines functions to read, write, and remove license override records stored in JSON files.
+- `server/core/license_overrides.py` -- A Python module providing functions to read, write, and remove license override records from a JSON file.
 - `server/core/parallel_files.py` -- Pure helpers for parsing file lists and checking transitive dependencies between pieces.
 - `server/core/pins.py` -- Manages pinned feature positions in a JSON file to keep them at fixed order slots.
 - `server/core/principles.py` -- Loads owner principles from a shared index or skill file for a seed.

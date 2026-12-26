@@ -80,7 +80,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/test_grillbot_prompt.py` -- Tests for the grillbot answer prompt builder function.
 - `tests/test_grillbot_rules.py` -- Tests for grillbot rules loading, validation, and prompt rendering.
 - `tests/test_inline_scripts_parse.py` -- Validates inline JavaScript syntax in HTML using node --check.
-- `tests/test_license_overrides.py` -- A Python unittest file testing read, write, and validation behavior of license override functions.
+- `tests/test_license_overrides.py` -- A Python unittest file testing read and write functions for license overrides JSON files.
 - `tests/test_manager.py` -- The file contains Python unittest test cases for a server manager module including decision logic and queue processing tests.
 - `tests/test_manager_drain.py` -- A Python test file containing unit tests for manager drain performance with bounded reads and unfiled task isolation.
 - `tests/test_manager_effective_mode.py` -- A Python test file containing unit and integration tests for the effective_mode function with environment variable overrides.
