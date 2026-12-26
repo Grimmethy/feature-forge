@@ -81,6 +81,13 @@ class ShortReferenceTests(Base):
             self.assertIsNone(r['stamp'])
             self.assertEqual(r['done'], [])
 
+    def test_a_linked_line_on_a_record_that_is_not_pending_merge_is_ignored(self):
+        self.put('done', FIN, dict(MERGED, id=FIN))
+        rec = {'terminalDisposition': 'abandoned', 'history': [{'stage': 'done', 'detail': 'linked: replaced-by 1796000000101'}]}
+        self.assertEqual(self.links(rec), ([], []))
+        r = self.replacing(rec)
+        self.assertTrue(r is None or (r['done'] == [] and r['stamp'] is None))
+
     def test_cause_4_two_records_with_the_same_number_do_not_tick(self):
         self.put('done', DUP_A, dict(MERGED, id=DUP_A))
         self.put('done', DUP_B, dict(MERGED, id=DUP_B))
