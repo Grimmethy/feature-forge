@@ -127,7 +127,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/test_startup_sync.py` -- Tests for background startup sync behavior and health endpoints.
 - `tests/test_static_serving.py` -- Tests static file serving including JS, CSS, traversal prevention, and index.html handling.
 - `tests/test_status.py` -- The file contains Python unittest code testing server status synchronization logic with sample checklist data and test fixtures.
-- `tests/test_status_replaced_links.py` -- Tests that replaced_links and _replacement handle short references, chain steps, and ambiguous matches.
+- `tests/test_status_replaced_links.py` -- The file contains Python unit tests for replaced_links and _replacement functions in server/core/status.py.
 - `tests/test_status_routes.py` -- Tests the feature sync API route using Flask test client and temp project queue.
 - `tests/test_store.py` -- Tests for server/core/store.py covering feature creation, duplicate handling, and path safety.
 - `tests/test_sync_all.py` -- Tests the sync_all feature for ticking merged tasks on board and library load.
