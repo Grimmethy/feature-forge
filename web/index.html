@@ -203,7 +203,7 @@ function renderSortList(){const s=featureOrder.splitPlaced(features,order);
     +`<div class="sortline" id="sortLine" data-drop="end">${s.placed.length?'':'No feature is ranked yet. '}Drag a feature above this line to rank it &middot; below it to unrank</div>`
     +s.unplaced.map(f=>cardHtml(f,0,true)).join('')}
 async function saveOrder(next){const before=order;order=next;renderSortList();
-  try{const r=await post('/api/features/order',{order:next});order=r.order;rankSync=r.rankSync;features=r.features;renderFilters()}
+  try{const r=await post('/api/features/order',{order:next,by:'screen'});order=r.order;rankSync=r.rankSync;features=r.features;renderFilters()}
   catch(e){order=before;toast('Order not saved: '+e.message)}
   renderList();renderRankSync()}
 const filteredRows=()=>features.filter(f=>titleFilter.matches(f,$('q').value)&&(filter==='All'||(stallView.filterNames().includes(filter)?stallView.matches(filter,f):filter==='Other'?!STATUSES.includes(f.status):f.status===filter)));
