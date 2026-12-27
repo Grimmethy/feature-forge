@@ -355,7 +355,8 @@ def create_app(root: Path | None = None) -> Flask:
         unfiled = [i for i in checklist.items(entries) if not i["ticked"] and not checklist.is_locked(i)]
         sized = dict(zip((i["id"] for i in unfiled), filing.size_warnings(
             slug, [{"title": i["title"], "body": "\n".join(i["body"])} for i in unfiled], froot())))
-        return jsonify([{"sizeLint": sized.get(i["id"], []),
+        live = [i for i in checklist.items(entries) if not i["supersededBy"]]
+        resp = jsonify([{"sizeLint": sized.get(i["id"], []), "supersededBy": i["supersededBy"],
                          "id": i["id"], "title": i["title"], "ticked": i["ticked"], "locked": checklist.is_locked(i), "held": checklist.is_held(i), "heldLine": checklist.held_line(i), "milestone": checklist.milestone(i),
                          "waitsFor": filing.waits_line(filing.open_foreign_prereqs(slug, {x["id"]: x for x in checklist.items(entries)}, i, None, froot())) if not i["ticked"] and not checklist.is_locked(i) else "",
                          "deps": checklist._deps(i), "body": "\n".join(checklist.plain_body(i)), "meta": i["meta"],
@@ -365,6 +366,9 @@ def create_app(root: Path | None = None) -> Flask:
                          "lint": filing.lint(i["title"] + "\n" + "\n".join(i["body"])),
                          "failureLint": [] if i["ticked"] or checklist.is_locked(i) else failure_states.lint(checklist.plain_body(i))}
                         for i in checklist.items(entries)])
+        # Corrected progress: superseded items are excluded from both n (ticked) and m (total).
+        resp.headers["X-Checklist-Progress"] = f"{sum(1 for i in live if i['ticked'])}/{len(live)}"
+        return resp
 
     runners: dict = {}
 
@@ -492,6 +496,11 @@ def create_app(root: Path | None = None) -> Flask:
         with_deps = (request.get_json(silent=True) or {}).get("withDeps")
         if with_deps is not None and not isinstance(with_deps, bool):
             return jsonify({"error": "withDeps must be true or false"}), 400
+        # A superseded item is never filed: refuse before any write and leave checklist.md untouched.
+        target = next((i for i in checklist.items(checklist.parse(store.read_file(slug, "checklist.md", froot())))
+                       if i["id"] == item_id), None)
+        if target and target["supersededBy"]:
+            return jsonify({"error": f"{item_id} is superseded by {target['supersededBy']} and cannot be filed"}), 409
         if with_deps:
             return jsonify(filing.file_item_with_deps(slug, item_id, bool(accept), froot(), piece))
         return jsonify(filing.file_item(slug, item_id, bool(accept), froot(), piece))
