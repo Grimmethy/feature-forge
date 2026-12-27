@@ -332,18 +332,17 @@ function wireChecklistAdd(){const f=$('checklist-add-form');if(!f)return;
     if(rawDeps.length)body.deps=rawDeps;
     try{const r=await fetch(`/api/features/${encodeURIComponent(cur)}/checklist/items`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
       const t=await r.text();
-      if(!r.ok){let j=null;try{j=JSON.parse(t)}catch{}err.textContent=(j&&(j.error||j.message))||r.statusText||'Request failed';return}
+      if(!r.ok){let j=null;try{j=JSON.parse(t)}catch{}err.textContent=(j&&(j.error||j.message))||('Not saved: '+(r.status||'no response'));return}
       const payload=typeof t==='string'?(()=>{try{return JSON.parse(t)}catch{return null}})():t;
       const newId=payload&&payload.id;
       const doneText=newId?`Added ${newId}`:'';if(newId){ok.textContent=doneText;}
       f.elements.title.value='';f.elements.body.value='';f.elements.deps.value='';f.elements.premium.checked=false;
-      await openFile('checklist.md');
-      // The page redraws the form after an add. Anything typed into the old form while that happened moves to the new one, and Title takes focus.
-      const nf=$('checklist-add-form');
-      if(nf&&nf!==f){for(const k of ['title','body','deps']){if(f.elements[k].value&&!nf.elements[k].value)nf.elements[k].value=f.elements[k].value}}
-      if(nf&&nf.elements.title.focus)nf.elements.title.focus();
+      // Only the checklist list is redrawn. The form keeps its nodes, so its values and focus stay where the user put them.
+      try{msItems=await api(`/api/features/${cur}/checklist`);msDraw()}
+      catch(e){err.textContent='Saved, but the list could not be redrawn: '+((e&&e.message)||String(e))}
+      if(f.elements.title.focus)f.elements.title.focus();
       const done=$('add-item-success');if(done&&doneText){done.textContent=doneText;if(done.scrollIntoView)done.scrollIntoView({block:'nearest'})}
-    }catch(e){err.textContent=e.message||'Network error'}
+    }catch(e){err.textContent='Not saved: network error'}
     finally{if(btn){btn.disabled=false;btn.textContent=btnLabel}}}}
 // The milestone filter (row 2412): the buttons and the rows they narrow; a tap redraws from the items already loaded, nothing is fetched.
 let msKey='all',msSlug='',msItems=[];
