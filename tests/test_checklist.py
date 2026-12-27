@@ -469,5 +469,33 @@ class OrderWarningTests(unittest.TestCase):
         self.assertTrue(out["results"][0]["ok"])
 
 
+class SupersededMarkerTests(unittest.TestCase):
+    def item(self, comment):
+        return cl.items(cl.parse("- [x] FF-7 Item <!-- " + comment + " -->"))[0]
+
+    def test_ff_id_sets_superseded_by(self):
+        self.assertEqual(self.item("manual: true superseded: FF-3")["supersededBy"], "FF-3")
+
+    def test_free_text_reason_stays_none(self):
+        self.assertIsNone(self.item("manual: true superseded: rewritten")["supersededBy"])
+
+    def test_ff_id_with_trailing_words_stays_none(self):
+        self.assertIsNone(self.item("manual: true superseded: FF-3 extra")["supersededBy"])
+
+    def test_missing_marker_gives_none(self):
+        self.assertIsNone(self.item("premium: true")["supersededBy"])
+
+    def test_every_parsed_item_carries_the_key(self):
+        for it in cl.items(cl.parse(FIXTURE)):
+            self.assertIn("supersededBy", it)
+
+    def test_key_is_not_rendered_into_the_comment(self):
+        text = "- [x] FF-7 Item <!-- manual: true superseded: FF-3 -->"
+        self.assertEqual(cl.render(cl.parse(text)), text)
+
+    def test_meta_order_is_unchanged(self):
+        self.assertEqual(cl.META_ORDER, ("task", "premium", "cloud", "milestone", "deps", "after", "filed", "carried", "manual", "merged", "changed", "pipeline"))
+
+
 if __name__ == "__main__":
     unittest.main()

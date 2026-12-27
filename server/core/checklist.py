@@ -35,6 +35,13 @@ TITLE_CAP = 120
 BODY_CAP = 6000
 OPS = ("add", "change", "split", "remove", "supersede")
 REASON_CAP = 120
+SUPERSEDED_FF_RE = re.compile(r"FF-\d+")
+
+
+def _superseded_by(meta: dict) -> str | None:
+    """'FF-3' when the item's superseded: value is exactly an FF id; None for a free-text reason or no marker."""
+    value = str(meta.get("superseded", "")).strip()
+    return value if SUPERSEDED_FF_RE.fullmatch(value) else None
 
 
 class ChecklistError(RuntimeError):
@@ -54,8 +61,10 @@ def parse(text: str) -> list[dict]:
     for n, line in enumerate(lines):
         m = store.ITEM_RE.match(line.rstrip())
         if m:
+            meta = store._parse_meta(m.group(4))
             entries.append({"kind": "item", "raw": line, "ticked": m.group(1) != " ", "id": m.group(2),
-                            "title": m.group(3).strip(), "meta": store._parse_meta(m.group(4)), "body": [], "dirty": False})
+                            "title": m.group(3).strip(), "meta": meta, "body": [], "dirty": False,
+                            "supersededBy": _superseded_by(meta)})
         elif entries and entries[-1]["kind"] == "item" and line.startswith("  ") and line.strip():
             entries[-1]["body"].append(line[2:])
         elif entries and entries[-1]["kind"] == "item" and not line.strip() and _indented_line_follows(lines, n):
