@@ -73,28 +73,28 @@ class PromptTighteningTests(GrillTestBase):
     def test_round1_prompt_includes_context_window_warning(self):
         """The round-1 prompt should mention the constrained context window."""
         slug = self.feature()
-        seed = grill.build_seed(slug, self.root, self.repos, self.proto)
+        seed, _stats = grill.build_seed(slug, self.root, self.repos, self.proto)
         self.assertIn("constrained context window", seed.lower())
         self.assertIn(str(grill.num_ctx), seed)
 
     def test_round1_prompt_includes_read_only_mentioned_files_rule(self):
         """The round-1 prompt should instruct the model to read only mentioned files."""
         slug = self.feature()
-        seed = grill.build_seed(slug, self.root, self.repos, self.proto)
+        seed, _stats = grill.build_seed(slug, self.root, self.repos, self.proto)
         self.assertIn("Only read files explicitly mentioned", seed)
         self.assertIn("Do not browse the repo", seed)
 
     def test_round1_prompt_includes_checklist_changing_questions_rule(self):
         """The round-1 prompt should instruct the model to ask only checklist-changing questions."""
         slug = self.feature()
-        seed = grill.build_seed(slug, self.root, self.repos, self.proto)
+        seed, _stats = grill.build_seed(slug, self.root, self.repos, self.proto)
         self.assertIn("Only ask questions whose answers would change the checklist", seed)
         self.assertIn("Skip cosmetic questions", seed)
 
     def test_round1_prompt_includes_cosmetic_questions_list(self):
         """The round-1 prompt should list cosmetic questions to skip."""
         slug = self.feature()
-        seed = grill.build_seed(slug, self.root, self.repos, self.proto)
+        seed, _stats = grill.build_seed(slug, self.root, self.repos, self.proto)
         # The prompt should mention cosmetic questions as examples to skip
         self.assertIn("chart type", seed)
         self.assertIn("color scheme", seed)
@@ -103,7 +103,7 @@ class PromptTighteningTests(GrillTestBase):
     def test_round1_prompt_includes_efficiency_instruction(self):
         """The round-1 prompt should instruct the model to be efficient."""
         slug = self.feature()
-        seed = grill.build_seed(slug, self.root, self.repos, self.proto)
+        seed, _stats = grill.build_seed(slug, self.root, self.repos, self.proto)
         self.assertIn("be efficient", seed.lower())
         self.assertIn("only ask what you cannot determine", seed)
 
@@ -135,7 +135,7 @@ class UnregisteredRepoTests(GrillTestBase):
         slug = self.feature("repo: cadforge")
         self.make_repo("cadforge", readme="# CAD Forge", context="Context: CAD")
         
-        seed = grill.build_seed(slug, self.root, self.repos, self.proto)
+        seed, _stats = grill.build_seed(slug, self.root, self.repos, self.proto)
         self.assertIn("target repo `cadforge`", seed)
         self.assertIn("# CAD Forge", seed)
         self.assertIn("CONTEXT.md", seed)
@@ -152,7 +152,7 @@ class UnregisteredRepoTests(GrillTestBase):
         (unregistered / "README.md").write_text("# BOM Forge", encoding="utf-8")
         
         try:
-            seed = grill.build_seed(slug, self.root, external_repos, self.proto)
+            seed, _stats = grill.build_seed(slug, self.root, external_repos, self.proto)
             # The prompt should explain the refusal, not claim readability
             self.assertIn("not readable from this session", seed)
             self.assertIn("NOT that the repo is missing", seed)
