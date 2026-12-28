@@ -649,6 +649,13 @@ def _file_item_locked(slug: str, item_id: str, accept_lint: bool = False, root: 
                 dep_repos[_q["meta"]["task"]] = filed_repo(slug, _q["meta"], root)
     if has_pieces:
         return _file_pieces(slug, entries, it, item_id, piece, accept_lint, root, project, dep_tasks, dep_repos)
+    from .switch_on_lint import problems as switch_on_problems
+    try:
+        switch_problems = switch_on_problems(it["body"])
+    except Exception as e:
+        raise FilingError(f"the switch-on check failed for {item_id}: {e}")
+    if switch_problems:
+        raise FilingError("; ".join(switch_problems))
     warnings = lint(it["title"] + "\n" + "\n".join(it["body"]))
     if warnings and not accept_lint:
         raise FilingError("polling language in this item (" + ", ".join(warnings) + "): reword it to use a trigger, or accept the warning")
