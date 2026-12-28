@@ -41,7 +41,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 
 - `tests/test_adopt_decide.py` -- The file contains Python unit tests for adopt-or-build decision logic including record_decision, held keys, open_questions, decide, and courtesy_star.
 - `tests/test_adopt_task.py` -- Tests the adopt endpoint that links an unfiled checklist item to an existing task.
-- `tests/test_app.py` -- Tests the Flask app routes using a temporary features folder and a mocked URL opener.
+- `tests/test_app.py` -- Tests server/app.py routes via Flask test client on a temp features folder using plain unittest.
 - `tests/test_checklist.py` -- Tests for the checklist module's parsing, rendering, and operations.
 - `tests/test_checklist_deps.py` -- Tests for the normalize_deps function in the checklist dependencies module.
 - `tests/test_checklist_items_route.py` -- Tests the checklist items add API route via Flask test client.
@@ -80,7 +80,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/test_grillbot_prompt.py` -- Tests for the grillbot answer prompt builder function.
 - `tests/test_grillbot_rules.py` -- Tests for grillbot rules loading, validation, and prompt rendering.
 - `tests/test_inline_scripts_parse.py` -- Validates inline JavaScript syntax in HTML using node --check.
-- `tests/test_license_overrides.py` -- A Python unittest file testing read and write functions for license overrides JSON files.
+- `tests/test_license_overrides.py` -- A Python unittest file testing read, write, and validation logic for license overrides using temporary directories.
 - `tests/test_manager.py` -- The file contains Python unittest test cases for a server manager module including decision logic and queue processing tests.
 - `tests/test_manager_drain.py` -- A Python test file containing unit tests for manager drain performance with bounded reads and unfiled task isolation.
 - `tests/test_manager_effective_mode.py` -- A Python test file containing unit and integration tests for the effective_mode function with environment variable overrides.
@@ -107,7 +107,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/test_progress_compute_return_shape.py` -- Tests the return shape and values of the computeProgress function.
 - `tests/test_progress_merge_first.py` -- Tests for progress computation with merge-first logic and state precedence rules.
 - `tests/test_proposals.py` -- Unit tests for proposal dismissal logic and checklist module integration.
-- `tests/test_proposals_routes.py` -- Tests that proposal routes list proposals, dismiss them with timestamps, and key dismissals by repo and ID.
+- `tests/test_proposals_routes.py` -- Unit tests asserting HTTP status codes, JSON responses, and JSONL record appending for proposal routes.
 - `tests/test_rank_changes.py` -- Pytest tests for rank changes routes using a temp features folder and mocked rank push.
 - `tests/test_rank_push.py` -- Tests for pushing owner feature order to Agent Manager without network.
 - `tests/test_rank_push_on_create.py` -- Tests that create_feature pushes the order to Agent Manager and that a failed push never fails the create.
