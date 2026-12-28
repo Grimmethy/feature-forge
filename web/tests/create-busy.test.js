@@ -10,7 +10,10 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const start = html.indexOf('let creating=false;');
 const end = html.indexOf('let simTimer=null');
 assert.ok(start > 0 && end > start, 'doCreate is in index.html');
-const source = html.slice(start, end);
+const gStart = html.indexOf('function gErrText(v){');
+const gEnd = html.indexOf('\nasync function gstream(', gStart);
+assert.ok(gStart > 0 && gEnd > gStart, 'gErrText is in index.html');
+const source = html.slice(gStart, gEnd) + '\n' + html.slice(start, end);
 
 function run(post) {
   const go = { disabled: false, textContent: 'Create' };
