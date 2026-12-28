@@ -801,7 +801,7 @@ $('gstart').onclick=async()=>{
     G={sid:m.id,slug:cur,node:gNode,info:m};$('gstart').parentElement.style.display='none';$('gin').style.display='flex';
     gadd('sys','Session started. Waiting for the first round...');await gstream(`/api/grill/${G.slug}/${G.sid}/begin`);
   }catch(e){let bj={};try{bj=JSON.parse(e&&e.body||'{}')}catch{};const rs=bj.reasons||(bj.local||bj.cloud?{local:bj.local,cloud:bj.cloud}:null);if(rs)gShowModel({refused:true,reasons:rs});gadd('sys','Could not start: '+e.message)}finally{$('gstart').disabled=false}};
-$('gsend').onclick=async()=>{const t=$('gtext').value.trim();if(!t||!G)return;gadd('me',t);if(await gstream(`/api/grill/${G.slug}/${G.sid}/message`,{message:t}))$('gtext').value=''};
+$('gsend').onclick=async()=>{const t=$('gtext').value.trim();if(!t||!G)return;const me=gadd('me',t);if(await gstream(`/api/grill/${G.slug}/${G.sid}/message`,{message:t}))$('gtext').value='';else if(me&&me.remove)me.remove()};
 $('gtext').addEventListener('keydown',e=>{if(!(e.ctrlKey&&e.key==='Enter'))return;
   if($('gsend').disabled){gadd('sys','The model is still replying. Your answer is kept in the box: press Ctrl+Enter again when the reply has finished.');return}
   $('gsend').click()});
