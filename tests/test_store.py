@@ -266,10 +266,6 @@ class SavedOrderTests(unittest.TestCase):
         self.assertEqual([p.name for p in self.root.iterdir() if p.name.startswith(".order-")], [])   # no temp file left behind
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class PlacedRanksTests(unittest.TestCase):
     def test_only_features_named_in_the_saved_order_have_a_rank_and_done_ones_are_skipped(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -284,3 +280,7 @@ class PlacedRanksTests(unittest.TestCase):
             self.assertEqual(store.list_features(root)[0]["status"], "Done")
             self.assertEqual(store.placed_ranks(root), {"apple": 1})                        # a Done feature has no rank and the ranks close up
             self.assertEqual(store.placed_ranks(root / "nowhere"), {})
+
+
+if __name__ == "__main__":
+    unittest.main()
