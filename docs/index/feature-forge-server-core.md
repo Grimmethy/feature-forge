@@ -93,7 +93,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `server/core/failure_states.py` -- Parses and validates a failure states line for a checklist item.
 - `server/core/feature_search_runner.py` -- Manages prior-art feature search runs via file-based state and a process queue.
 - `server/core/file_next.py` -- A Python module with docstrings explaining a feature filing trigger and imports for JSON, datetime, and pathlib.
-- `server/core/filing.py` -- The file defines a FilingError class, an AdoptConflict exception, a NotRegisteredError exception, and a projects_path function.
+- `server/core/filing.py` -- The file defines a FilingError class, an AdoptConflict exception, a NotRegisteredError exception, a projects_path function, a NEGATION regex, a _negated function, a size_warnings function, a lint function, a FILES_LINE regex, a _files_prose function, and a project_for function.
 - `server/core/foreign_deps.py` -- Filters out cross-repo task dependencies to prevent infinite waits in pipeline execution.
 - `server/core/goal_tags.py` -- The file defines functions and classes for reading and writing goal tags in feature request files.
 - `server/core/license_overrides.py` -- A Python module providing functions to read, write, and remove license override records from a JSON file.
