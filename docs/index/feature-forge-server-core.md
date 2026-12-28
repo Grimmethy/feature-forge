@@ -72,6 +72,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `server/core/test_checklist_add_item.py` -- Tests for checklist item creation including unit, integration, and route-level validation.
 - `server/core/test_checklist_deps.py` -- Unit tests for the checklist dependency normalization and validation functions.
 - `server/core/test_checklist_pieces.py` -- Tests for checklist piece splitting, joining, and label generation.
+- `server/core/test_decisions.py` -- Tests for server/core/decisions.py covering record_decision, carried_decisions, render_carried, and no-IO behavior.
 - `server/core/test_delivering_ref.py` -- Unit tests for server.core.delivering_ref using in-memory fakes and a temp dir for build_index.
 - `server/core/test_derive_steps.py` -- Tests derive_steps with various boolean inputs and verifies step ordering and keys.
 - `server/core/test_grill_seed.py` -- A Python test file containing unittest cases for grill_seed module helpers.
@@ -86,6 +87,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `server/core/archive_rules.py` -- Pure helpers for archive rules including owner drop detection and git ancestor checks.
 - `server/core/checkoff.py` -- Sweeps every feature to tick items that are done but were never logged.
 - `server/core/courtesy_star.py` -- Stars GitHub repos used or adapted by the FF-5 system.
+- `server/core/decisions.py` -- Pure module providing record_decision, carried_decisions, and render_carried helpers for carrying owner decisions across pieces.
 - `server/core/delivering_ref.py` -- Resolves a short delivering reference to one task record using only the standard library.
 - `server/core/derive_steps.py` -- Returns a list of remaining setup steps based on three boolean flags.
 - `server/core/failure_states.py` -- Parses and validates a failure states line for a checklist item.
