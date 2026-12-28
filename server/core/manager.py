@@ -184,12 +184,19 @@ def _rounds(record: dict | None) -> int:
 def _recent(root: Path | None, now: datetime) -> set:
     seen = set()
     try:
-        for line in _ledger(root).read_text(encoding="utf-8").splitlines():
+        lines = _ledger(root).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return seen
+    cutoff = now - timedelta(hours=DEDUP_HOURS)
+    for line in lines:
+        try:
             r = json.loads(line)
-            if r.get("kind") == "intent" and datetime.fromisoformat(r["at"]) > now - timedelta(hours=DEDUP_HOURS):
+            if not isinstance(r, dict):
+                continue
+            if r.get("kind") == "intent" and datetime.fromisoformat(r["at"]) > cutoff:
                 seen.add((r["slug"], r["item"], r["task"], r["outcome"]))
-    except (OSError, ValueError, KeyError):
-        pass
+        except (ValueError, KeyError, TypeError):
+            continue  # one corrupt line must not hide the intents after it
     return seen
 
 
