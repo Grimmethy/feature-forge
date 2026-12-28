@@ -157,6 +157,35 @@ class AppTests(unittest.TestCase):
         r = self.client.post("/api/features/order", json={"order": [5]})
         self.assertEqual(r.status_code, 400)
 
+    def test_reorder_post_pushes_ranks_and_reports_rank_sync(self):
+        from unittest import mock
+        from server.core import rank_push as rank_push_mod
+        alpha = self.make_alpha()
+        with mock.patch.object(rank_push_mod, "push", return_value={"ok": True}) as push:
+            r = self.client.post("/api/features/order", json={"order": [alpha]})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(push.call_count, 1)
+        self.assertIn("rankSync", r.get_json())
+
+    def test_reorder_route_is_registered_exactly_once_for_post(self):
+        rules = [r for r in self.client.application.url_map.iter_rules() if r.rule == "/api/features/order"]
+        post_rules = [r for r in rules if "POST" in r.methods]
+        self.assertEqual(len(post_rules), 1)
+
+    def test_reorder_partial_body_leaves_unlisted_features_unplaced(self):
+        from unittest import mock
+        from server.core import rank_push as rank_push_mod
+        alpha = self.make_alpha()
+        self.assertEqual(self.client.post("/api/features", json={"title": "Beta Thing", "request": "build beta"}).status_code, 201)
+        beta = "beta-thing"
+        with mock.patch.object(rank_push_mod, "push", return_value={"ok": True}):
+            r = self.client.post("/api/features/order", json={"order": [beta]})
+        self.assertEqual(r.status_code, 200)
+        data = r.get_json()
+        self.assertEqual(data["order"], [beta])
+        self.assertEqual(data["ranks"].get(beta), 1)
+        self.assertNotIn(alpha, data["ranks"])
+
 
 
     def test_case_variant_title_returns_409(self):
