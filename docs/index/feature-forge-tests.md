@@ -114,6 +114,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/test_refile.py` -- The file contains Python unittests for the refile_lost function with a checklist fixture and a fake queue.
 - `tests/test_repo_create.py` -- A Python unittest file testing the server core repo creation module with a fake command runner and temporary directories.
 - `tests/test_repo_create_routes.py` -- Tests for Flask repo creation routes with mocked dependencies.
+- `tests/test_repo_create_visibility.py` -- Tests for POST /api/repos/create visibility handling with fake command runner and registry.
 - `tests/test_repo_line_routing.py` -- It contains Python unittests for piece_repo.named_repo and filing.file_item routing by a Repo line.
 - `tests/test_repo_picker_skip.py` -- Tests that the repo picker lists agent-manager-pipeline-ops but skips scratch folders.
 - `tests/test_repo_steps.py` -- A Python test file with two test classes covering a repo steps API endpoint and HTML page content.

@@ -26,7 +26,7 @@
 - [[doc/index/feature-forge-src-grill|src/grill/]] -- 1 file
 - [[doc/index/feature-forge-src-pipeline|src/pipeline/]] -- 1 file
 - [[doc/index/feature-forge-task-logs|task-logs/]] -- 1 file
-- [[doc/index/feature-forge-tests|tests/]] -- 133 files
+- [[doc/index/feature-forge-tests|tests/]] -- 134 files
 - [[doc/index/feature-forge-tests-browser|tests/browser/]] -- 1 file
 - [[doc/index/feature-forge-tests-fixtures|tests/fixtures/]] -- 4 files
 - [[doc/index/feature-forge-tools|tools/]] -- 1 file
