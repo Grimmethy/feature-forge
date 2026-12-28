@@ -24,6 +24,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `web/tests/grill-error-text.test.js` -- Validates the Grill panel error text formatting and gstream integration.
 - `web/tests/grill-markers.test.js` -- Verifies the gStripMarkers function strips markers from grill panel replies.
 - `web/tests/grill-save.test.js` -- Tests the Grill panel save handler by extracting it from index.html and running it in a sandbox.
+- `web/tests/grill-send-failure.test.js` -- Tests that a failed Grill send leaves no user bubble and keeps text in the box, while a successful send shows one bubble and clears the box.
 - `web/tests/grill-state.test.js` -- Node test suite verifying HTML attributes and JavaScript functions for a grill panel interface.
 
 ## rank
