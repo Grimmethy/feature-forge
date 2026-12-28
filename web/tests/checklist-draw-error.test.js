@@ -12,10 +12,10 @@ assert.ok(start > 0 && end > start, 'openFile is in index.html');
 const source = html.slice(start, end);
 
 async function run({ draw, rows = [] }) {
-  const view = { innerHTML: '', insertAdjacentHTML(where, h) { this.innerHTML += h; } };
+  const view = { innerHTML: '', insertAdjacentHTML(where, h) { this.innerHTML = where === 'afterbegin' ? h + this.innerHTML : this.innerHTML + h; } };
   const els = new Proxy({ view }, { get: (t, k) => t[k] || (t[k] = { textContent: '', className: '', style: {}, innerHTML: '' }) });
   const sandbox = {
-    cur: 'alpha', curPath: '', taskStates: {}, $: (id) => els[id], clearMain() {}, toast() {}, loadLibrary: async () => {}, wireChecklistAdd() {},
+    cur: 'alpha', curPath: '', openSeq: 0, msItems: [], msDraw() {}, taskStates: {}, $: (id) => els[id], clearMain() {}, toast() {}, loadLibrary: async () => {}, wireChecklistAdd() {},
     post: async () => ({ states: {} }), api: async (u) => (u.endsWith('/checklist') ? rows : { }),
     drawChecklist: (items) => { view.innerHTML = draw(items); }, checklistAddForm: () => '<form id="f"></form>', esc: (x) => String(x),
     document: { querySelectorAll: () => [] }, priorArtView: { summaryHtml: () => '' },
