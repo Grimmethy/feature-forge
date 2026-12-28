@@ -91,3 +91,50 @@ test('controls refetch GET /api/critical after set or clear', () => {
   assert.ok(html.includes("fetch('/api/critical')"));
   assert.ok(html.includes('await refreshCrit(slug);'));
 });
+
+// Runtime checks: pull the real critical-slot functions out of index.html and run them against a mocked fetch.
+const FAIL_MSG = 'Could not load critical slot. Try again.';
+function loadCritRuntime(fetchImpl) {
+  const start = html.indexOf('let critState=');
+  const end = html.indexOf('async function critAct');
+  const src = html.slice(start, end);
+  const els = {};
+  const $ = (id) => (els[id] || (els[id] = { style: {}, textContent: '', dataset: {} }));
+  const api = new Function('$', 'fetch', src + '\nreturn { refreshCrit, renderCrit };')($, fetchImpl);
+  return { api, els };
+}
+
+test('a rejected /api/critical fetch shows the failure message and not the empty slot', async () => {
+  const { api, els } = loadCritRuntime(async () => { throw new Error('network down'); });
+  await api.refreshCrit('alpha');
+  assert.equal(els.critStatus.textContent, FAIL_MSG);
+  assert.equal(els.slotBadge.style.display, 'none');
+});
+
+test('a non-OK /api/critical status shows the failure message and not the empty slot', async () => {
+  const { api, els } = loadCritRuntime(async () => ({ ok: false, status: 500, json: async () => ({}) }));
+  await api.refreshCrit('alpha');
+  assert.equal(els.critStatus.textContent, FAIL_MSG);
+  assert.equal(els.slotBadge.style.display, 'none');
+});
+
+test('a 200 with a null body still shows the empty slot and no failure message', async () => {
+  const { api, els } = loadCritRuntime(async () => ({ ok: true, status: 200, json: async () => null }));
+  await api.refreshCrit('alpha');
+  assert.equal(els.critStatus.textContent, '');
+  assert.equal(els.slotBadge.style.display, 'none');
+});
+
+test('a good read after a failure clears the failure message and shows the slot', async () => {
+  let fail = true;
+  const { api, els } = loadCritRuntime(async () => {
+    if (fail) throw new Error('network down');
+    return { ok: true, status: 200, json: async () => ({ type: 'feature', id: 'alpha' }) };
+  });
+  await api.refreshCrit('alpha');
+  assert.equal(els.critStatus.textContent, FAIL_MSG);
+  fail = false;
+  await api.refreshCrit('alpha');
+  assert.equal(els.critStatus.textContent, '');
+  assert.equal(els.slotBadge.style.display, '');
+});
