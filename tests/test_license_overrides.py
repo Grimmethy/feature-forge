@@ -3,6 +3,7 @@
 All I/O targets a temporary directory; no real feature dir is touched.
 """
 
+import datetime
 import json
 import os
 import stat
@@ -195,6 +196,30 @@ class WriteOverrideTests(unittest.TestCase):
         finally:
             tmp.cleanup()
 
+    def test_at_is_timezone_aware_iso(self):
+        tmp, feature = _tmp_feature()
+        try:
+            write_override(feature, "https://x/y", "allow-use", "r")
+            at = read_overrides(feature)["https://x/y"]["at"]
+            parsed = datetime.datetime.fromisoformat(at)
+            self.assertIsNotNone(parsed.tzinfo)
+        finally:
+            tmp.cleanup()
+
+    def test_invalid_label_leaves_existing_file_untouched(self):
+        tmp, feature = _tmp_feature()
+        try:
+            write_override(feature, "https://x/keep", "allow-use", "keep")
+            path = os.path.join(feature, "license-overrides.json")
+            with open(path, "rb") as fh:
+                before = fh.read()
+            with self.assertRaises(ValueError):
+                write_override(feature, "https://x/new", "bogus", "r")
+            with open(path, "rb") as fh:
+                self.assertEqual(fh.read(), before)
+        finally:
+            tmp.cleanup()
+
     def test_timestamp_preserved_when_provided(self):
         tmp, feature = _tmp_feature()
         try:
@@ -204,6 +229,21 @@ class WriteOverrideTests(unittest.TestCase):
             )
             data = read_overrides(feature)
             self.assertEqual(data["https://x/y"]["at"], "2026-06-15T12:00:00+00:00")
+        finally:
+            tmp.cleanup()
+
+    def test_corrupt_file_not_overwritten(self):
+        tmp, feature = _tmp_feature()
+        try:
+            os.makedirs(feature, exist_ok=True)
+            path = os.path.join(feature, "license-overrides.json")
+            corrupt = b"{not valid json"
+            with open(path, "wb") as fh:
+                fh.write(corrupt)
+            with self.assertRaises(ValueError):
+                write_override(feature, "https://x/new", "allow-use", "r")
+            with open(path, "rb") as fh:
+                self.assertEqual(fh.read(), corrupt)
         finally:
             tmp.cleanup()
 

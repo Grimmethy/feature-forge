@@ -22,7 +22,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 
-from server.core import pins, rank_push, store
+from server.core import order_moves, pins, rank_push, store
 
 log = logging.getLogger(__name__)
 
@@ -110,6 +110,8 @@ def undo_move(root: Path | None, slug: str, old_rank: int | None = None,
     idx = max(0, min(idx, len(order)))
     order.insert(idx, slug)
     pins.add_pin(root, slug, position=idx, note=UNDO_NOTE)  # may raise PinError before any write
-    store.write_order(root, pins.apply_pins(order, root))
+    final = pins.apply_pins(order, root)
+    store.write_order(root, final)
+    order_moves.record(root, current, final, "screen")
     rank_push.push(root)
     return {"status": "success", "entry_id": slug, "note": UNDO_NOTE, "index": idx}

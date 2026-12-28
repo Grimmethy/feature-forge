@@ -205,7 +205,7 @@ function loadPage(similar) {
     api: async () => ({ features: similar }),
     post: async (url, body) => { posts.push({ url, body }); return { slug: 'created-slug' }; },
     loadLibrary: async () => {}, openFeature: async (s) => { opened.push(s); }, toast() {},
-    renderList() {}, showButtons() {}, clearMain() {},
+    renderList() {}, showButtons() {}, clearMain() {}, showDetail() {},
   };
   vm.createContext(ctx);
   const src = html.slice(html.indexOf('function newForm(){'), html.indexOf('async function runSearch(){'));

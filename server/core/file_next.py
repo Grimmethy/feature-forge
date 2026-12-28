@@ -10,12 +10,17 @@ none is filed yet), the next unit is the first unfiled item (or, for an item wit
 with no checklist items (a placeholder) gets nothing. One unit per decision, one decision per tick; a unit waits for what it depends on. A missing or
 unreadable order.json feeds nothing and order_problem() says why (manager.tick records it). Tests may point FEATUREFORGE_MANAGED_FEATURES (or
 OVERSEER_MANAGED_FEATURES) at a plain slug list instead.
+
+Critical features (owner 2026-12-26: 'These should just be built, they shouldn't be stopped arbitrarily'): an entry on the dashboard's critical list is fed
+before the rest, in list order; a 'Milestone n: later' or 'out' label does not hold its items; and every ready unit is filed, one per tick, also while
+another task of the entry is moving. Dependencies, a missing repo and an unmerged carry still hold a unit. The label itself is left as it is.
 """
 from __future__ import annotations
 
 import json
 import os
 import re
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -27,6 +32,17 @@ FINISHED_LABELS = ("done", "archived")
 
 def _override(env) -> str:
     return (env.get("FEATUREFORGE_MANAGED_FEATURES") or env.get("OVERSEER_MANAGED_FEATURES") or "").strip()
+
+
+def critical_slugs() -> list[str] | None:
+    """The feature slugs on the dashboard's critical list, in list order; None when the list cannot be read (the caller records that). Never raises."""
+    try:
+        with filing._urlopen(urllib.request.Request(filing.AM_URL.rstrip("/") + "/api/critical"), timeout=5) as r:
+            data = json.loads(r.read())
+        rows = data["items"]
+        return [i["id"] for i in rows if isinstance(i, dict) and i.get("type") == "feature" and isinstance(i.get("id"), str) and i["id"]]
+    except Exception:
+        return None
 
 
 def order_problem(root: Path | None = None, env=None) -> str | None:
@@ -122,10 +138,10 @@ def _note_passed_over(slug: str, item_id: str, passed: tuple, root: Path | None)
     manager._note(slug, item_id, f"passed over {stem} (featureSlug {fs or 'none'}): not a build of this feature; filed anyway", root, datetime.now(timezone.utc))
 
 
-def next_unit(slug: str, root: Path | None = None) -> dict | None:
+def next_unit(slug: str, root: Path | None = None, critical: bool = False, skip=frozenset()) -> dict | None:
     """The next fileable unit of one feature: {'item', 'piece' (label or None), 'key', 'title'}, or None when nothing can be filed now.
     Among the units whose dependencies are filed, the earliest open milestone comes first (checklist.milestone; held 'later'/'out' items stay held);
-    file order breaks ties. Only this feature is reordered: the order across features (decide) is the owner's order file, unchanged."""
+    file order breaks ties. critical=True: a held item is fileable too. skip: unit keys to pass over (already decided). Only this feature is reordered: the order across features (decide) is the owner's order file, unchanged."""
     try:
         if not grill.target_repo(slug, root)["name"]:
             return None                                  # filing needs a repo; the owner chooses it
@@ -136,11 +152,11 @@ def next_unit(slug: str, root: Path | None = None) -> dict | None:
     by_id = {i["id"]: i for i in items}
     ready = []                                            # (milestone rank, file position, item, unit): every unit that could be filed now
     for pos, it in enumerate(items):
-        if it["ticked"] or checklist.is_held(it):
+        if it["ticked"] or (checklist.is_held(it) and not critical):
             continue
         ps = checklist.pieces(it)
         if ps:
-            unfiled = [p for p in ps if not p["ticked"] and not p["meta"].get("task")]
+            unfiled = [p for p in ps if not p["ticked"] and not p["meta"].get("task") and f"{it['id']}/{p['id']}" not in skip]
             if not unfiled:
                 continue
             unit = {"item": it["id"], "piece": unfiled[0]["id"], "key": f"{it['id']}/{unfiled[0]['id']}", "title": unfiled[0]["title"]}
@@ -148,6 +164,8 @@ def next_unit(slug: str, root: Path | None = None) -> dict | None:
             if checklist.is_locked(it):
                 continue
             unit = {"item": it["id"], "piece": None, "key": it["id"], "title": it["title"]}
+        if unit["key"] in skip:
+            continue
         try:
             filing._item_dep_tasks(by_id, it["id"], it)   # raises while a dependency is not filed yet
         except filing.FilingError:
@@ -236,11 +254,13 @@ def _release_rows(slug: str, candidates: list[dict], root: Path | None) -> None:
                     pass
 
 
-def decide(candidates: list[dict], root: Path | None = None, env=None, seen=frozenset()) -> dict | None:
+def decide(candidates: list[dict], root: Path | None = None, env=None, seen=frozenset(), critical=()) -> dict | None:
     """The first managed feature that needs its next unit, as a manager decision {'outcome','slug','key','reason'}, or None.
     `candidates` is manager.candidates(): every filed, unticked unit with its queue label. `seen` holds the (slug, item, task, outcome) keys decided inside the dedup window:
-    a unit already decided is skipped so the NEXT managed feature is considered (one stuck unit must never starve the others)."""
-    moving = set()
+    a unit already decided is skipped so the NEXT managed feature is considered (one stuck unit must never starve the others).
+    `critical`: slugs on the critical list; they come first, are not held by a milestone label, and get every ready unit even while a task of theirs is moving."""
+    critical = list(critical or ())
+    moving, carried = set(), set()
     for c in candidates:
         if c.get("label") not in FINISHED_LABELS:
             moving.add(c["slug"])
@@ -248,16 +268,18 @@ def decide(candidates: list[dict], root: Path | None = None, env=None, seen=froz
             carry = _unmerged_carry(c, root)
             if carry:
                 moving.add(c["slug"])
+                carried.add(c["slug"])
                 _hold_row(c["slug"], c, carry, root)
     try:
         known = {f["slug"] for f in store.list_features(root)}
     except store.StoreError:
         return None
-    for slug in managed_slugs(env, root):
-        if slug not in known or slug in moving:
+    for slug in dict.fromkeys(critical + managed_slugs(env, root)):
+        crit = slug in critical
+        if slug not in known or slug in (carried if crit else moving):
             continue
-        unit = next_unit(slug, root)
+        unit = next_unit(slug, root, True, {k for s, k, _t, o in seen if s == slug and o == OUTCOME}) if crit else next_unit(slug, root)
         if unit and (slug, unit["key"], "", OUTCOME) not in seen:
             _release_rows(slug, candidates, root)
-            return {"outcome": OUTCOME, "slug": slug, "key": unit["key"], "reason": f"nothing is in flight; next unfiled: {unit['key']} {unit['title'][:70]}"}
+            return {"outcome": OUTCOME, "slug": slug, "key": unit["key"], "reason": f"{'critical feature' if crit else 'nothing is in flight'}; next unfiled: {unit['key']} {unit['title'][:70]}"}
     return None

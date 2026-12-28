@@ -124,6 +124,8 @@ body.detail #main{transform:none;visibility:visible}
 #grill{position:fixed;inset:0;z-index:30;width:100%;min-width:0;border-left:0}#gtext{font-size:16px}#gin .row2 button{flex:1}
 #toast{z-index:40;left:12px;right:12px}.pa-summary{min-height:40px}
 }
+@media (max-width:375px){.dsteps{display:grid;grid-template-columns:1fr}}
+.dsteps li.done{color:#666}
 </style></head><body>
 <div id="side">
   <header><button id="bMenu" aria-label="Menu" aria-expanded="false">&#9776;</button><b>Feature Forge</b><button id="bNew" class="primary" title="Describe a new feature">+ New</button><button id="bSort" title="Put features in priority order: drag a feature above the line to rank it" aria-pressed="false">Sort</button><button id="bRefresh" title="Reload the library">Refresh</button><div id="wqNote" class="warn" role="status" style="flex:1 1 100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" hidden>Work queue module not loaded — using legacy list.</div></header>
@@ -201,7 +203,7 @@ function renderSortList(){const s=featureOrder.splitPlaced(features,order);
     +`<div class="sortline" id="sortLine" data-drop="end">${s.placed.length?'':'No feature is ranked yet. '}Drag a feature above this line to rank it &middot; below it to unrank</div>`
     +s.unplaced.map(f=>cardHtml(f,0,true)).join('')}
 async function saveOrder(next){const before=order;order=next;renderSortList();
-  try{const r=await post('/api/features/order',{order:next});order=r.order;rankSync=r.rankSync;features=r.features;renderFilters()}
+  try{const r=await post('/api/features/order',{order:next,by:'screen'});order=r.order;rankSync=r.rankSync;features=r.features;renderFilters()}
   catch(e){order=before;toast('Order not saved: '+e.message)}
   renderList();renderRankSync()}
 const filteredRows=()=>features.filter(f=>titleFilter.matches(f,$('q').value)&&(filter==='All'||(stallView.filterNames().includes(filter)?stallView.matches(filter,f):filter==='Other'?!STATUSES.includes(f.status):f.status===filter)));
@@ -330,18 +332,17 @@ function wireChecklistAdd(){const f=$('checklist-add-form');if(!f)return;
     if(rawDeps.length)body.deps=rawDeps;
     try{const r=await fetch(`/api/features/${encodeURIComponent(cur)}/checklist/items`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
       const t=await r.text();
-      if(!r.ok){let j=null;try{j=JSON.parse(t)}catch{}err.textContent=(j&&(j.error||j.message))||r.statusText||'Request failed';return}
+      if(!r.ok){let j=null;try{j=JSON.parse(t)}catch{}err.textContent=(j&&(j.error||j.message))||('Not saved: '+(r.status||'no response'));return}
       const payload=typeof t==='string'?(()=>{try{return JSON.parse(t)}catch{return null}})():t;
       const newId=payload&&payload.id;
       const doneText=newId?`Added ${newId}`:'';if(newId){ok.textContent=doneText;}
       f.elements.title.value='';f.elements.body.value='';f.elements.deps.value='';f.elements.premium.checked=false;
-      await openFile('checklist.md');
-      // The page redraws the form after an add. Anything typed into the old form while that happened moves to the new one, and Title takes focus.
-      const nf=$('checklist-add-form');
-      if(nf&&nf!==f){for(const k of ['title','body','deps']){if(f.elements[k].value&&!nf.elements[k].value)nf.elements[k].value=f.elements[k].value}}
-      if(nf&&nf.elements.title.focus)nf.elements.title.focus();
+      // Only the checklist list is redrawn. The form keeps its nodes, so its values and focus stay where the user put them.
+      try{msItems=await api(`/api/features/${cur}/checklist`);msDraw()}
+      catch(e){err.textContent='Saved, but the list could not be redrawn: '+((e&&e.message)||String(e))}
+      if(f.elements.title.focus)f.elements.title.focus();
       const done=$('add-item-success');if(done&&doneText){done.textContent=doneText;if(done.scrollIntoView)done.scrollIntoView({block:'nearest'})}
-    }catch(e){err.textContent=e.message||'Network error'}
+    }catch(e){err.textContent='Not saved: network error'}
     finally{if(btn){btn.disabled=false;btn.textContent=btnLabel}}}}
 // The milestone filter (row 2412): the buttons and the rows they narrow; a tap redraws from the items already loaded, nothing is fetched.
 let msKey='all',msSlug='',msItems=[];
@@ -715,14 +716,16 @@ async function repoChooser(){
     <label>Existing repo<select id="rsel"><option value="">(none)</option>${repos.map(r=>`<option value="${esc(r.name)}"${r.name===now.name?' selected':''}${r.summary?' title="'+esc(r.summary)+'"':''}>${esc(r.name)}</option>`).join('')}</select></label>
     <label>or a new repo name<input id="rnew" placeholder="e.g. my-new-tool"></label>
     <div><button class="primary" type="submit">Use this repo</button></div></form>`;
-  if(now.name&&!now.exists)repoCreateBox(now.name,now.visibility);
+  if(now.name&&now.status==='steps-remain'){rcSteps=now.steps;repoCreateBox(now.name,now.visibility)}else if(now.name&&now.stepsError)$('view').insertAdjacentHTML('beforeend','<p><small>Steps unavailable, reload</small></p>');
   $('rf').onsubmit=async ev=>{ev.preventDefault();const name=$('rnew').value.trim()||$('rsel').value;if(!name){toast('Pick a repo or type a new name');return}
     try{await post(`/api/features/${cur}/repo`,{name});toast('Repo set: '+name);await refreshRepo();await openFile('request.md')}catch(e){toast(e.message)}}}
 /* Create repo: the first press shows the steps, the second press (Create now) does them. No dialog. */
 // After a good create the heading must not keep saying the repo does not exist (it looked like a failure and invited a second create).
 function rcDone(name){const h=$('rcreate')&&$('rcreate').querySelector('h3');if(h)h.textContent=name+' is created';const p=$('rcplan');if(p)p.style.display='none'}
+function dsteps(steps){return Array.isArray(steps)&&steps.length?'<ol class="dsteps">'+steps.map(s=>`<li class="${s.done?'done':'todo'}" data-step="${esc(s.id)}">${esc(s.label)}${s.done?' <small>(done)</small>':''}</li>`).join('')+'</ol>':''}
+let rcSteps=[];
 function repoCreateBox(name,preset){
-  $('view').insertAdjacentHTML('beforeend',`<div id="rcreate"><h3>${esc(name)} does not exist yet</h3><label>Who can see it on GitHub<select id="rcvis"><option value="private" selected>Private (default)</option><option value="public">Public</option></select></label><button id="rcplan" class="primary">Create repo</button><div id="rcsteps"></div></div>`);
+  $('view').insertAdjacentHTML('beforeend',`<div id="rcreate"><h3>${esc(name)} does not exist yet</h3><label>Who can see it on GitHub<select id="rcvis"><option value="private" selected>Private (default)</option><option value="public">Public</option></select></label>${dsteps(rcSteps)}<button id="rcplan" class="primary">Create repo</button><div id="rcsteps"></div></div>`);
   if(preset==='public')$('rcvis').value='public';
   const vis=()=>$('rcvis').value;
   const showPlan=async()=>{try{
@@ -806,7 +809,7 @@ $('gstart').onclick=async()=>{
     G={sid:m.id,slug:cur,node:gNode,info:m};$('gstart').parentElement.style.display='none';$('gin').style.display='flex';
     gadd('sys','Session started. Waiting for the first round...');await gstream(`/api/grill/${G.slug}/${G.sid}/begin`);
   }catch(e){let bj={};try{bj=JSON.parse(e&&e.body||'{}')}catch{};const rs=bj.reasons||(bj.local||bj.cloud?{local:bj.local,cloud:bj.cloud}:null);if(rs)gShowModel({refused:true,reasons:rs});gadd('sys','Could not start: '+e.message)}finally{$('gstart').disabled=false}};
-$('gsend').onclick=async()=>{const t=$('gtext').value.trim();if(!t||!G)return;gadd('me',t);if(await gstream(`/api/grill/${G.slug}/${G.sid}/message`,{message:t}))$('gtext').value=''};
+$('gsend').onclick=async()=>{const t=$('gtext').value.trim();if(!t||!G)return;const me=gadd('me',t);if(await gstream(`/api/grill/${G.slug}/${G.sid}/message`,{message:t}))$('gtext').value='';else if(me&&me.remove)me.remove()};
 $('gtext').addEventListener('keydown',e=>{if(!(e.ctrlKey&&e.key==='Enter'))return;
   if($('gsend').disabled){gadd('sys','The model is still replying. Your answer is kept in the box: press Ctrl+Enter again when the reply has finished.');return}
   $('gsend').click()});

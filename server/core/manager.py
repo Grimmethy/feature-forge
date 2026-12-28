@@ -184,12 +184,19 @@ def _rounds(record: dict | None) -> int:
 def _recent(root: Path | None, now: datetime) -> set:
     seen = set()
     try:
-        for line in _ledger(root).read_text(encoding="utf-8").splitlines():
+        lines = _ledger(root).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return seen
+    cutoff = now - timedelta(hours=DEDUP_HOURS)
+    for line in lines:
+        try:
             r = json.loads(line)
-            if r.get("kind") == "intent" and datetime.fromisoformat(r["at"]) > now - timedelta(hours=DEDUP_HOURS):
+            if not isinstance(r, dict):
+                continue
+            if r.get("kind") == "intent" and datetime.fromisoformat(r["at"]) > cutoff:
                 seen.add((r["slug"], r["item"], r["task"], r["outcome"]))
-    except (OSError, ValueError, KeyError):
-        pass
+        except (ValueError, KeyError, TypeError):
+            continue  # one corrupt line must not hide the intents after it
     return seen
 
 
@@ -354,7 +361,8 @@ def _pipeline_for(unit_repo: str, feature_repo: str, feature_pipeline: str) -> s
 def candidates(root: Path | None = None, _mtime_cache: dict[str, float] | None = None) -> list[dict]:
     """Every filed, unticked task with where it stands, oldest filing first: an item's own task and each piece's task (item 'FF-4/4c').
     
-    Accepts an optional mtime cache from drain() to skip re-reading unchanged files within a drain.
+    Accepts an optional mtime cache from drain() to skip re-reading unchanged files within a drain, and the critical list drain() read once
+    (None: read it here).
     """
     out = []
     for f in store.list_features(root):
@@ -395,7 +403,7 @@ def _modes_map(env: dict | os._Environ | None = None) -> dict[str, str]:
     return {outcome: effective_mode(outcome, env) for outcome in OUTCOMES}
 
 
-def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | None = None, decider=None, _mtime_cache: dict[str, float] | None = None, fps: set[str] | None = None) -> dict:
+def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | None = None, decider=None, _mtime_cache: dict[str, float] | None = None, fps: set[str] | None = None, critical: list[str] | None = None) -> dict:
     """One decision for one item. Returns {'result': 'idle'|'off'|'handled', ...}.
 
     The global mode (FEATUREFORGE_MANAGER_MODE) gates the whole manager: if it is
@@ -414,6 +422,8 @@ def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | 
         return {"result": "off", "modes": _modes_map(env)}
     decider = decider or decide
     seen = _recent(root, now)
+    if critical is None:
+        critical = _critical(root, now)
     if fps is None:
         fps = _fingerprints(root)
     index = {}
@@ -432,7 +442,7 @@ def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | 
     try:
         with resolve_task.scan_session():
             cands = candidates(root, _mtime_cache=_mtime_cache)
-            fd = file_next.decide(cands, root, seen=seen)                                # nothing to judge: keep a managed feature fed (file-next)
+            fd = file_next.decide(cands, root, seen=seen, critical=critical)                                # nothing to judge: keep a managed feature fed (file-next)
             if fd is not None:
                 eff = effective_mode(fd["outcome"], env)
                 if eff != "off":
@@ -488,6 +498,20 @@ def tick(root: Path | None = None, now: datetime | None = None, run_mode: str | 
 DRAIN_MAX = 50
 
 
+def _critical(root: Path | None, now: datetime) -> list[str]:
+    """The critical features, first in line for filing. A list that cannot be read is written to the ledger once per dedup window, and the saved
+    order alone decides."""
+    slugs = file_next.critical_slugs()
+    if slugs is None:
+        if ("", "critical", "", "critical-unavailable") not in _recent(root, now):
+            row = {"slug": "", "item": "critical", "task": "", "outcome": "critical-unavailable", "mode": "on",
+                   "reason": "GET /api/critical gave no usable list", "at": now.isoformat()}
+            _append(root, dict(row, kind="intent"))
+            _append(root, dict(row, kind="result", done="filing in the saved order"))
+        return []
+    return slugs
+
+
 def drain(root: Path | None = None, max_ticks: int = DRAIN_MAX, now: datetime | None = None, run_mode: str | None = None) -> dict:
     """Tick until nothing is left to decide, at most max_ticks times. One wake-up of the trigger runs this once: every filed item that needs a decision gets
     one, and the 24 hour dedup of tick() is what makes it end (an item decided in this drain is not decided again). No sleep and no timer: it returns as
@@ -502,6 +526,8 @@ def drain(root: Path | None = None, max_ticks: int = DRAIN_MAX, now: datetime | 
     ticks = 0
     _mtime_cache: dict[str, float] = {}
     fps = _fingerprints(root)
+    off = (run_mode or mode()) == "off" or (_root(root) / ".manager-disabled").exists()
+    critical = [] if off else _critical(root, now or datetime.now(timezone.utc))          # read once per drain, not once per tick
     watched = watch_paths(root)
     # Initialize cache with current mtimes
     for p in watched:
@@ -511,7 +537,7 @@ def drain(root: Path | None = None, max_ticks: int = DRAIN_MAX, now: datetime | 
             pass
     for _ in range(limit):
         ticks += 1
-        r = tick(root, now, run_mode, _mtime_cache=_mtime_cache, fps=fps)
+        r = tick(root, now, run_mode, _mtime_cache=_mtime_cache, fps=fps, critical=critical)
         if r.get("result") != "handled":
             stopped = "off" if r.get("result") == "off" else "idle"
             break
