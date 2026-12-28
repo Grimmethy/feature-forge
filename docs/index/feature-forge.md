@@ -17,7 +17,7 @@
 - [[doc/index/feature-forge-docs-index|docs/index/]] -- 1 file
 - [[doc/index/feature-forge-scripts|scripts/]] -- 2 files
 - [[doc/index/feature-forge-server|server/]] -- 3 files
-- [[doc/index/feature-forge-server-core|server/core/]] -- 72 files
+- [[doc/index/feature-forge-server-core|server/core/]] -- 74 files
 - [[doc/index/feature-forge-server-grill|server/grill/]] -- 1 file
 - [[doc/index/feature-forge-server-routes|server/routes/]] -- 2 files
 - [[doc/index/feature-forge-server-templates|server/templates/]] -- 1 file
