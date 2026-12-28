@@ -268,9 +268,9 @@ $('bMenu').onclick=()=>{const open=$('side').classList.toggle('menu');$('bMenu')
 $('bBack').onclick=showList;
 function clearMain(){$('view').style.maxWidth='';$('view').style.display='block';$('edit').style.display='none';editing=false}
 function showButtons(on){['bRepo','bGrill','bGraph','bView','bEdit','bSetCrit','bClearCrit'].forEach(b=>$(b).style.display=on?'':'none');$('bSave').style.display='none'}
-let critState=null;
-function renderCrit(slug){const c=critState;$('slotBadge').style.display=(c&&c.type==='feature'&&c.id===slug)?'':'none';}
-async function refreshCrit(slug){try{const r=await fetch('/api/critical');critState=await r.json();}catch(e){critState=null;}renderCrit(slug);}
+let critState=null,critError=false;
+function renderCrit(slug){const c=critState,ok=!critError&&!!c&&c.type==='feature'&&c.id===slug;$('slotBadge').style.display=ok?'':'none';const st=$('critStatus');if(critError){st.textContent='Could not load critical slot. Try again.';st.dataset.loadFail='1';}else if(st.dataset.loadFail){st.textContent='';delete st.dataset.loadFail;}}
+async function refreshCrit(slug){critError=false;try{const r=await fetch('/api/critical');if(!r.ok)throw new Error('HTTP '+r.status);critState=await r.json();}catch(e){critError=true;}renderCrit(slug);}
 async function critAct(slug,action){const st=$('critStatus');st.textContent='';try{const c=createCriticalClient('');const r=action==='set'?await c.setCritical(slug,'Feature Forge page'):await c.clearCritical('Feature Forge page');if(!r.ok){const b=r.body;st.textContent=(b&&typeof b==='object'&&(b.reason||b.error))||('Error '+r.status);}}catch(e){st.textContent='Error: '+e.message;}await refreshCrit(slug);}
 $('bSetCrit').onclick=()=>critAct(cur,'set');
 $('bClearCrit').onclick=()=>critAct(cur,'clear');
