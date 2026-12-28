@@ -107,13 +107,14 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `tests/test_progress_compute_return_shape.py` -- Tests the return shape and values of the computeProgress function.
 - `tests/test_progress_merge_first.py` -- Tests for progress computation with merge-first logic and state precedence rules.
 - `tests/test_proposals.py` -- Unit tests for proposal dismissal logic and checklist module integration.
-- `tests/test_proposals_routes.py` -- Tests that proposal routes list proposals, dismiss them with timestamps, and key dismissals by repo and ID.
+- `tests/test_proposals_routes.py` -- Unit tests asserting HTTP status codes, JSON responses, and JSONL record appending for proposal routes.
 - `tests/test_rank_changes.py` -- Pytest tests for rank changes routes using a temp features folder and mocked rank push.
 - `tests/test_rank_push.py` -- Tests for pushing owner feature order to Agent Manager without network.
 - `tests/test_rank_push_on_create.py` -- Tests that create_feature pushes the order to Agent Manager and that a failed push never fails the create.
 - `tests/test_refile.py` -- The file contains Python unittests for the refile_lost function with a checklist fixture and a fake queue.
 - `tests/test_repo_create.py` -- A Python unittest file testing the server core repo creation module with a fake command runner and temporary directories.
 - `tests/test_repo_create_routes.py` -- Tests for Flask repo creation routes with mocked dependencies.
+- `tests/test_repo_create_visibility.py` -- Tests for POST /api/repos/create visibility handling with fake command runner and registry.
 - `tests/test_repo_line_routing.py` -- It contains Python unittests for piece_repo.named_repo and filing.file_item routing by a Repo line.
 - `tests/test_repo_picker_skip.py` -- Tests that the repo picker lists agent-manager-pipeline-ops but skips scratch folders.
 - `tests/test_repo_steps.py` -- A Python test file with two test classes covering a repo steps API endpoint and HTML page content.

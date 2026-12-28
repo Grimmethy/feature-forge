@@ -3,6 +3,11 @@
 <!-- wiki-index:start -->
 Back to the [[doc/index/feature-forge|repo map]].
 
+## add
+
+- `web/tests/add-item-back-to-back.test.js` -- Tests two sequential item submissions with a mocked fetch, verifying titles, bodies, and UI state.
+- `web/tests/add-item-focus.test.js` -- It tests wireChecklistAdd behavior using extracted HTML source run in a Node VM with fakes.
+
 ## checklist
 
 - `web/tests/checklist-card-width.test.js` -- Verifies CSS rules for responsive layout of a checklist card in an HTML file.
@@ -39,7 +44,6 @@ Back to the [[doc/index/feature-forge|repo map]].
 
 ## other
 
-- `web/tests/add-item-focus.test.js` -- Tests for a function that handles adding items to a checklist with form focus.
 - `web/tests/create-busy.test.js` -- Tests the new feature form create button disabling and duplicate prevention.
 - `web/tests/critical-controls.test.js` -- Tests for critical-state client behavior and HTML wiring.
 - `web/tests/edit-pane-opens-at-top.test.js` -- Tests for a function that opens an editor at the top of a long file.
