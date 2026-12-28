@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -67,6 +68,45 @@ class ProposalRouteTests(unittest.TestCase):
         self.assertEqual(set(listed), {"alpha", "beta"})
         self.assertTrue(listed["alpha"]["proposals"][0]["dismissed"])
         self.assertFalse(listed["beta"]["proposals"][0]["dismissed"])
+
+    def ledger(self):
+        path = self.pdir / "dismissals.jsonl"
+        if not path.exists():
+            return []
+        return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+    def test_each_dismissal_appends_a_record(self):
+        self.write_scout("alpha", [self.proposal("1"), self.proposal("2", title="Second thing")])
+        self.assertEqual(self.client.post("/api/proposals/alpha/1/dismiss", json={"why": "It saves time"}).status_code, 200)
+        self.assertEqual(self.client.post("/api/proposals/alpha/2/dismiss", json={"why": "It saves time"}).status_code, 200)
+        self.assertEqual([r["id"] for r in self.ledger()], ["1", "2"])
+
+    def test_dismissed_at_is_a_recent_iso_timestamp(self):
+        self.write_scout("alpha", [self.proposal("42")])
+        self.client.post("/api/proposals/alpha/42/dismiss", json={"why": "It saves time"})
+        stamp = datetime.fromisoformat(self.ledger()[-1]["dismissedAt"])
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        age = abs((datetime.now(timezone.utc) - stamp).total_seconds())
+        self.assertLess(age, 300)
+
+    def test_list_responds_with_json_content_type(self):
+        self.write_scout("alpha", [self.proposal("42")])
+        r = self.client.get("/api/proposals")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.mimetype, "application/json")
+
+    def test_dismiss_unknown_id_returns_404_and_appends_nothing(self):
+        self.write_scout("alpha", [self.proposal("42")])
+        r = self.client.post("/api/proposals/alpha/999/dismiss", json={"why": "It saves time"})
+        self.assertEqual(r.status_code, 404)
+        self.assertEqual(self.ledger(), [])
+
+    def test_dismiss_empty_why_returns_400_and_appends_nothing(self):
+        self.write_scout("alpha", [self.proposal("42")])
+        r = self.client.post("/api/proposals/alpha/42/dismiss", json={"why": ""})
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(self.ledger(), [])
 
 
 if __name__ == "__main__":
