@@ -92,7 +92,30 @@ def lint(text: str) -> list[str]:
     for pat, label in POLL_PATTERNS:
         if any(not _negated(text, m.start()) for m in re.finditer(pat, text, re.I)):
             warnings.append(label)
+    part = _files_prose(text)
+    if part is not None:
+        warnings.append(f"Files line part '{part}' is not a path: put the description on its own line")
     return warnings
+
+
+# The Files line, read the same way as parseFiles in agent-manager src/next-step-check.js.
+FILES_LINE = re.compile(r"^Files:\s*(.+)$", re.M | re.I)
+
+
+def _files_prose(text: str) -> str | None:
+    """The first part of an item's Files line that is not a path (it has a space, or neither a slash nor a file ending), else None."""
+    m = FILES_LINE.search(text)
+    if not m:
+        return None
+    raw = m.group(1).strip()
+    if not raw or re.fullmatch(r"none[.,:;]*", raw, re.I):
+        return None
+    for seg in raw.split(","):
+        part = re.sub(r"\(.*?\)", "", seg).replace("`", "")
+        part = re.sub(r"[.,:;]+\s*$", "", part).strip()
+        if part and (" " in part or not ("/" in part or re.search(r"\.[A-Za-z0-9]+$", part))):
+            return part
+    return None
 
 
 def project_for(repo_name: str) -> dict:

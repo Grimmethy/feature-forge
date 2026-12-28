@@ -75,6 +75,19 @@ class LintTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertTrue(filing.lint(text), text)
 
+    def test_a_files_part_that_is_prose_warns_and_is_named(self):
+        r = filing.lint("Files: src/a.js, src/a.test.js. Pure function x")
+        self.assertTrue(any("src/a.test.js. Pure function x" in w for w in r), r)
+
+    def test_a_files_line_with_new_mark_and_paths_does_not_warn(self):
+        self.assertEqual(filing.lint("Files: src/a.js (new), src/b.py"), [])
+
+    def test_a_text_without_a_files_line_gives_no_files_warning(self):
+        self.assertEqual(filing.lint("Do the thing in core.py. Pure function x"), [])
+
+    def test_a_files_line_with_a_full_stop_after_the_last_path_does_not_warn(self):
+        self.assertEqual(filing.lint("Files: src/a.js, src/b.py."), [])
+
     def test_trigger_language_is_clean(self):
         self.assertEqual(filing.lint("wake on the task-state event and write the file"), [])
 
