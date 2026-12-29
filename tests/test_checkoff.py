@@ -704,8 +704,8 @@ def test_sha_ancestor_ticks_and_non_ancestor_stays_lost_work(archive_features):
             os.environ.pop("FEATUREFORGE_PROJECTS", None)
 
 
-def test_prefix_one_match_ticks_two_matches_undecided(archive_features):
-    """A prefix with one merged match is ticked and with two matches is undecided."""
+def test_a_shared_name_start_alone_never_ticks_an_item(archive_features):
+    """The reason names an id that matches no task; merged tasks that only start with the same word are no proof, so both items stay open as lost work."""
     tmp = archive_features
     pipe = tmp / "pipe"
     reg = tmp / "projects.json"
@@ -719,10 +719,9 @@ def test_prefix_one_match_ticks_two_matches_undecided(archive_features):
                           f"- [ ] FF-2 Prefix two matches <!-- task: {two_task} deps: -->\n")
         store.write_file(slug, "checklist.md", checklist_text, tmp / "features")
         r = status.sync(slug, tmp / "features")
-        assert "FF-1" in r["ticked"], f"FF-1 should tick, states: {r['states'].get('FF-1')}"
-        assert r["states"]["FF-1"]["rule"] == "prefix"
-        assert "FF-2" not in r["ticked"], f"FF-2 should not tick, states: {r['states'].get('FF-2')}"
-        assert r["states"]["FF-2"]["state"] == "undecided"
+        for item in ("FF-1", "FF-2"):
+            assert item not in r["ticked"], f"{item} should not tick, states: {r['states'].get(item)}"
+            assert r["states"][item]["state"] == status.LOST_WORK
     finally:
         if saved:
             os.environ["FEATUREFORGE_PROJECTS"] = saved
@@ -777,24 +776,22 @@ def test_sweep_dry_run_summary_has_per_rule_counts(archive_features):
         assert "rule_summary" in result
         assert "owner" in result["rule_summary"], f"expected owner in rule_summary, got: {result['rule_summary'].keys()}"
         assert "sha" in result["rule_summary"], f"expected sha in rule_summary"
-        assert "prefix" in result["rule_summary"], f"expected prefix in rule_summary"
+        assert "prefix" not in result["rule_summary"], "a shared name start alone must not count as a rule"
         assert result["rule_summary"]["owner"]["count"] == 1
         assert result["rule_summary"]["sha"]["count"] == 1
-        assert result["rule_summary"]["prefix"]["count"] == 1
         # Check ticks
         ticked_items = {row["item"] for row in result["ticked"]}
         assert "FF-1" in ticked_items, f"FF-1 should be ticked, ticked: {ticked_items}"
         assert "FF-2" in ticked_items, f"FF-2 should be ticked"
-        assert "FF-3" in ticked_items, f"FF-3 should be ticked"
+        assert "FF-3" not in ticked_items, f"FF-3 should not be ticked"
         assert "FF-4" not in ticked_items, f"FF-4 should not be ticked"
         # Check rule field on ticked items
         ticked_by_item = {row["item"]: row for row in result["ticked"]}
         assert ticked_by_item["FF-1"].get("rule") == "owner"
         assert ticked_by_item["FF-2"].get("rule") == "sha"
-        assert ticked_by_item["FF-3"].get("rule") == "prefix"
-        # Check undecided includes FF-4
+        # Check undecided includes FF-3 and FF-4
         undecided_items = {row["item"] for row in result["undecided"]}
-        assert "FF-4" in undecided_items, f"FF-4 should be undecided, undecided: {undecided_items}"
+        assert {"FF-3", "FF-4"} <= undecided_items, f"FF-3 and FF-4 should be undecided, undecided: {undecided_items}"
     finally:
         if saved:
             os.environ["FEATUREFORGE_PROJECTS"] = saved
