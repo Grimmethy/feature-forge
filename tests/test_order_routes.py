@@ -30,11 +30,11 @@ class OrderRouteTests(unittest.TestCase):
         for title in ("Cherry", "Apple", "Banana"):
             store.create_feature(title, "x", self.root)
         self.client = appmod.create_app(self.root).test_client()
-        self.posts, self.fail = [], False
+        self.posts, self.push_fails = [], False
 
         def fake_open(req, timeout=None):
             self.posts.append((req.full_url, json.loads(req.data.decode())))
-            if self.fail:
+            if self.push_fails:
                 raise OSError("connection refused")
             return io.BytesIO(b'{"ok": true}')
         saved = filing._urlopen
@@ -56,7 +56,7 @@ class OrderRouteTests(unittest.TestCase):
         self.assertEqual(got["rankSync"]["synced"], True)
         self.assertEqual(len(self.posts), 1)
         self.assertTrue(self.posts[0][0].endswith("/api/feature-rank"))
-        self.assertEqual(self.posts[0][1], {"cherry": 1, "apple": 2})
+        self.assertEqual(self.posts[0][1], {"cherry": 1, "apple": 2, "banana": None})  # the unplaced banana is sent with rank null
         self.assertEqual(store.read_order(self.root), ["cherry", "apple"])
         self.assertEqual(self.client.get("/api/features/order").get_json()["order"], ["cherry", "apple"])
 
@@ -65,8 +65,9 @@ class OrderRouteTests(unittest.TestCase):
         self.client.post("/api/features/order", json={"order": ["banana"]})
         self.assertEqual(store.read_order(self.root), ["banana"])
         got = self.client.post("/api/features/order", json={"order": []}).get_json()
-        self.assertEqual((got["order"], got["ranks"], got["rankSync"]["synced"]), ([], {}, False))
-        self.assertEqual(len(self.posts), 2, "an empty map is not sent")
+        self.assertEqual((got["order"], got["ranks"], got["rankSync"]["synced"]), ([], {}, True))
+        self.assertEqual(len(self.posts), 3, "an empty order still sends every open feature")
+        self.assertEqual(self.posts[-1][1], {"cherry": None, "apple": None, "banana": None})
 
     def test_a_refused_order_saves_nothing_and_pushes_nothing(self):
         store.write_order(self.root, ["apple"])
@@ -79,7 +80,7 @@ class OrderRouteTests(unittest.TestCase):
         self.assertEqual(self.posts, [])
 
     def test_a_failed_push_never_blocks_the_save_and_retry_now_clears_it(self):
-        self.fail = True
+        self.push_fails = True
         resp = self.client.post("/api/features/order", json={"order": ["banana", "cherry"]})
         got = resp.get_json()
         self.assertEqual(resp.status_code, 200)
@@ -87,10 +88,10 @@ class OrderRouteTests(unittest.TestCase):
         self.assertEqual(got["rankSync"]["synced"], False)
         self.assertIn("connection refused", got["rankSync"]["error"])
         self.assertEqual(self.client.get("/api/features/order").get_json()["rankSync"]["synced"], False)
-        self.fail = False
+        self.push_fails = False
         again = self.client.post("/api/features/order/push").get_json()
-        self.assertEqual((again["rankSync"]["synced"], again["rankSync"]["count"], again["rankSync"]["error"]), (True, 2, None))
-        self.assertEqual(self.posts[-1][1], {"banana": 1, "cherry": 2})
+        self.assertEqual((again["rankSync"]["synced"], again["rankSync"]["count"], again["rankSync"]["error"]), (True, 3, None))
+        self.assertEqual(self.posts[-1][1], {"banana": 1, "cherry": 2, "apple": None})
         self.assertEqual(rank_push.state(self.root)["synced"], True)
 
 
