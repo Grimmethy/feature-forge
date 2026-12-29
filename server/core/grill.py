@@ -707,6 +707,36 @@ def proposal_from_session(slug: str, sid: str, root: Path | None = None) -> dict
     raise GrillError("no checklist-diff proposal in this conversation yet")
 
 
+def proposal_rounds_from_session(slug: str, sid: str, root: Path | None = None) -> dict:
+    """Every checklist-diff proposal in this grill session, one entry per round, in forward order. A round whose block fails to parse adds a warning naming that round; the other rounds are kept. Operations are keyed by (round, position), never merged by title, and FF ids run forward over all rounds."""
+    meta = load_meta(slug, sid, root)
+    node = str(meta.get("node") or "feature")
+    rounds: list[dict] = []
+    warnings: list[dict] = []
+    round_no = 0
+    next_id = 0
+    for e in transcript(sid):
+        if e.get("role") != "assistant" or e.get("marker"):
+            continue
+        round_no += 1
+        text = e.get("display_text") or e.get("text") or ""
+        if not PROPOSAL_RE.search(text):
+            continue
+        try:
+            proposal = retarget_item_proposal(extract_proposal(text), slug, node, root)
+        except GrillError as err:
+            warnings.append({"round": round_no, "message": f"round {round_no} was not read: {err}"})
+            continue
+        if proposal.get("warning"):
+            warnings.append({"round": round_no, "message": str(proposal["warning"])})
+        operations = []
+        for position, op in enumerate(proposal["ops"], start=1):
+            next_id += 1
+            operations.append({"id": f"FF-{next_id}", "round": round_no, "position": position, "title": op.get("title") if isinstance(op, dict) else None, "kind": op.get("op") if isinstance(op, dict) else None})
+        rounds.append({"round": round_no, "operations": operations})
+    return {"rounds": rounds, "warnings": warnings}
+
+
 OTHER_FENCE_RE = re.compile(r"```([A-Za-z0-9_-]*)[ \t]*\n(.*?)\n[ \t]*```", re.S)
 
 
