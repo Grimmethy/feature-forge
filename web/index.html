@@ -137,6 +137,7 @@ body.detail #main{transform:none;visibility:visible}
   <div id="filters"></div>
   <div id="searchAll"><button id="bSearchAll" title="Run the prior-art search for every feature the list shows, one after another">Search all filtered</button><div id="searchAllLine" role="status"></div></div>
   <div id="list"><div id="feature-list-status" class="card" role="status" aria-live="polite"><small>Loading features...</small></div></div>
+<div id="pinForm" class="pinForm" hidden><label>Place <input id="pfPlace" type="number" min="1" step="1"></label> <label>Note <input id="pfNote" type="text"></label><div id="pfTaken"></div><div id="pfErr" role="alert"></div><button id="pfSave" type="button">Save</button> <button id="pfCancel" type="button">Cancel</button></div>
 </div>
 <div id="main">
   <div id="top"><button id="bBack" title="Back to the feature list">&#8249; List</button><span class="path" id="path">Pick a feature, or create one.</span><span id="file-msg" class="warn" style="display:none;margin-left:8px;font-size:13px"></span>
@@ -208,9 +209,18 @@ async function saveOrder(next){const before=order;order=next;renderSortList();
   renderList();renderRankSync()}
 const filteredRows=()=>features.filter(f=>titleFilter.matches(f,$('q').value)&&(filter==='All'||(stallView.filterNames().includes(filter)?stallView.matches(filter,f):filter==='Other'?!STATUSES.includes(f.status):f.status===filter)));
 // Pins: a Set of slugs currently pinned, populated from GET /api/pins.
-let pinnedSlugs=new Set(),pinsUnreadable=false;
-async function loadPins(){try{const r=await api('/api/pins');if(r.unreadable){pinsUnreadable=true;$('pinsStatus').className='unreadable';$('pinsStatus').textContent='⚠ Pins unreadable';return;}pinsUnreadable=false;$('pinsStatus').className='';$('pinsStatus').textContent='';pinnedSlugs=new Set(Object.keys(r.pins||{}));}catch(e){pinsUnreadable=false;pinnedSlugs=new Set();}}
-document.addEventListener('click',e=>{const b=e.target.closest('[data-pin]');if(!b)return;e.preventDefault();const slug=b.dataset.pin;if(pinnedSlugs.has(slug)){fetch(`/api/pins/${slug}/unpin`,{method:'POST'});pinnedSlugs.delete(slug);b.classList.remove('on');b.textContent='📍';b.title='Pin this feature';}else{const pos=prompt('Pin position (0-based):','0');if(pos===null)return;fetch('/api/pins',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug,position:parseInt(pos,10)||0})}).then(r=>{if(!r.ok)return r.json().then(d=>{throw new Error(d.error||'Pin failed');});pinnedSlugs.add(slug);b.classList.add('on');b.textContent='📌';b.title='Unpin this feature';}).catch(err=>{toast('Pin failed: '+err.message);});}});
+let pinnedSlugs=new Set(),pinPlaces=new Map(),pinsUnreadable=false;
+async function loadPins(){try{const r=await api('/api/pins');if(r.unreadable){pinsUnreadable=true;$('pinsStatus').className='unreadable';$('pinsStatus').textContent='⚠ Pins unreadable';return;}pinsUnreadable=false;$('pinsStatus').className='';$('pinsStatus').textContent='';pinnedSlugs=new Set(Object.keys(r.pins||{}));pinPlaces=new Map(Object.values(r.pins||{}).map(p=>[p.slug,p.position]));}catch(e){pinsUnreadable=false;pinnedSlugs=new Set();}}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-pin]');if(!b)return;e.preventDefault();const slug=b.dataset.pin;if(pinnedSlugs.has(slug)){fetch(`/api/pins/${slug}/unpin`,{method:'POST'});pinnedSlugs.delete(slug);b.classList.remove('on');b.textContent='📍';b.title='Pin this feature';}else openPinForm(b,slug);});
+// Pin form (the card's pin button opens it; no native dialog). Taken places are 0-based positions in pinPlaces.
+function takenPlaces(){return [...pinPlaces.values()].map(p=>p+1).sort((a,b)=>a-b);}
+function pinCheckPlace(v,takenPos){const s=String(v).trim(),n=Number(s);if(s===''||!Number.isInteger(n)||n<1)return 'Place must be a whole number, 1 or more (1 is the top).';if(takenPos.includes(n-1))return 'Place '+n+' is already taken.';return null;}
+let pinEl=null;
+function pinEls(){if(!pinEl)pinEl={form:$('pinForm'),place:$('pfPlace'),note:$('pfNote'),taken:$('pfTaken'),err:$('pfErr')};return pinEl;}
+function openPinForm(b,slug){const E=pinEls();b.closest('.card').appendChild(E.form);E.form.dataset.slug=slug;E.form.hidden=false;E.place.value='';E.note.value='';E.err.textContent='';const t=takenPlaces();E.taken.textContent='Taken places: '+(t.length?t.join(', '):'none');}
+function closePinForm(){const E=pinEls();E.form.hidden=true;E.err.textContent='';}
+async function savePin(){const E=pinEls(),slug=E.form.dataset.slug,place=E.place.value;const msg=pinCheckPlace(place,[...pinPlaces.values()]);if(msg){E.err.textContent=msg;return;}const pos=Number(place)-1;let r;try{r=await fetch('/api/pins',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug,position:pos,note:E.note.value})});}catch(e){E.err.textContent='Pin failed: '+e.message;return;}const d=await r.json().catch(()=>({}));if(!r.ok){E.err.textContent=d.error||'Pin failed';return;}pinnedSlugs.add(slug);pinPlaces.set(slug,pos);const next=order.filter(s=>s!==slug);next.splice(pos,0,slug);await saveOrder(next);closePinForm();}
+document.addEventListener('click',e=>{const t=e.target;if(t.id==='pfSave'){e.preventDefault();return savePin();}if(t.id==='pfCancel'){e.preventDefault();closePinForm();}});
 function renderList(){
   disarmSearchAll();
   if(sorting)return renderSortList();
