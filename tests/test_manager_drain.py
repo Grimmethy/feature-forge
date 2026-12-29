@@ -15,7 +15,7 @@ from unittest.mock import patch
 # Add parent to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from server.core import manager, store, filing, grill
+from server.core import manager, store, filing, grill, file_next
 
 
 class DrainPerformanceBase(TestCase):
@@ -25,6 +25,9 @@ class DrainPerformanceBase(TestCase):
         self.tmp = tempfile.mkdtemp()
         self.root = Path(self.tmp)
         self._setup_fixture()
+        critical = patch.object(file_next, "critical_slugs", return_value=[])
+        critical.start()
+        self.addCleanup(critical.stop)
     
     def _setup_fixture(self):
         """Set up fixture with 200 features and 5,000 done/ records."""
@@ -253,6 +256,9 @@ class RepeatDecisionTests(TestCase):
         self.addCleanup(post.stop)
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.addCleanup(shutil.rmtree, str(self.managed_dir), True)
+        critical = patch.object(file_next, "critical_slugs", return_value=[])
+        critical.start()
+        self.addCleanup(critical.stop)
 
     def feature(self, slug, items):
         d = self.root / slug
