@@ -1,9 +1,11 @@
 """Tests for the view routes in server/app.py through Flask's test client. Plain unittest; skipped where flask or markdown is not
 installed."""
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 try:
@@ -18,7 +20,13 @@ class ViewRouteTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = Path(tmp.name) / "features"
+        self.root.mkdir()
+        registry = Path(tmp.name) / "projects.json"   # an empty registry: the views must not read this machine's real task queues
+        registry.write_text("[]", encoding="utf-8")
+        patcher = mock.patch.dict(os.environ, {"FEATUREFORGE_PROJECTS": str(registry)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.client = appmod.create_app(self.root).test_client()
         self.slug = store.create_feature("One", "x\nrepo: alpha", self.root)
         store.write_file(self.slug, "checklist.md", "# Checklist: One\n\n- [ ] FF-1 a <!-- deps: -->\n- [ ] FF-2 b <!-- task: t deps: FF-1 -->\n", self.root)
