@@ -49,6 +49,14 @@ class BlocksRedecisionTests(unittest.TestCase):
 
 
 class ClearOwnerNoteTests(unittest.TestCase):
+    def test_prefix_key_does_not_remove_longer_key_line(self):
+        text = ("- 2026-12-24T11:00:00Z FF-20: OWNER: not filed automatically: x\n"
+                "- 2026-12-24T11:00:00Z FF-2: OWNER: not filed automatically: y\n")
+        self.assertEqual(rr.clear_owner_note(text, "FF-2"),
+                         "- 2026-12-24T11:00:00Z FF-20: OWNER: not filed automatically: x\n")
+        self.assertEqual(rr.clear_owner_note(text, "FF-20"),
+                         "- 2026-12-24T11:00:00Z FF-2: OWNER: not filed automatically: y\n")
+
     def test_removes_exactly_one_matching_line(self):
         text = ("# Manager notes\n\n"
                 "- 2026-12-24T11:00:00Z FF-4/4c: OWNER: not filed automatically: repo gone\n"
