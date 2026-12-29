@@ -102,6 +102,19 @@ class FilingBaselineTests(unittest.TestCase):
         self.assertTrue(got.endswith(CLAUSE_BAN))
         self.assertTrue(got[got.index(CLAUSE_START):].startswith(CLAUSE_START))
 
+    def test_item_clause_is_final_paragraph_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            got = self._record(tmp, PLAIN)
+        self.assertEqual(got.split("\n\n")[-1], filing.STANDARD_CLAUSE)
+        self.assertEqual(got.count(filing.STANDARD_CLAUSE), 1)
+
+    def test_piece_clause_is_final_paragraph_once(self):
+        piece = '- [ ] FF-1 Build the core\n  - [ ] 1a Write core\n    Write core.py with tests.\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            got = self._record(tmp, piece, piece_id='1a')
+        self.assertEqual(got.split("\n\n")[-1], filing.STANDARD_CLAUSE)
+        self.assertEqual(got.count(filing.STANDARD_CLAUSE), 1)
+
     def test_clause_wording(self):
         with tempfile.TemporaryDirectory() as tmp:
             got = self._record(tmp, PLAIN)
