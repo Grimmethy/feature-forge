@@ -514,17 +514,20 @@ def stream_turn(slug: str, sid: str, message: str | None, root: Path | None = No
                         frame["last_round"] = turn
                         # Check actual memory pressure before claiming it
                         mem_info = _read_meminfo()
-                        mem_available_kb = int(mem_info["MemAvailable"]) if mem_info["MemAvailable"] != "unknown" else 0
+                        mem_available_kb = int(mem_info["MemAvailable"]) if mem_info["MemAvailable"] != "unknown" else None
                         swap_total_kb = int(mem_info["SwapTotal"]) if mem_info["SwapTotal"] != "unknown" else 0
                         swap_free_kb = int(mem_info["SwapFree"]) if mem_info["SwapFree"] != "unknown" else 0
                         swap_used_pct = ((swap_total_kb - swap_free_kb) / swap_total_kb * 100) if swap_total_kb > 0 else 0
-                        mem_available_mb = mem_available_kb / 1024
+                        mem_available_mb = mem_available_kb / 1024 if mem_available_kb is not None else None
                         
                         # Only claim memory pressure if actually under pressure
-                        if mem_available_mb < 500 or swap_used_pct > 80:
+                        if mem_available_mb is not None and (mem_available_mb < 500 or swap_used_pct > 80):
                             frame["message"] = f"The interviewer was killed (memory pressure: {int(mem_available_mb)}MB available, {int(swap_used_pct)}% swap used). Nothing was lost."
                         else:
-                            frame["message"] = f"The interviewer was killed (exit={code}, signal={sig}). Memory was not the cause ({int(mem_available_mb)}MB available); what sent the signal is not known. Nothing was lost."
+                            if mem_available_mb is None:
+                                frame["message"] = f"The interviewer was killed (exit={code}, signal={sig}). Memory use could not be read; what sent the signal is not known. Nothing was lost."
+                            else:
+                                frame["message"] = f"The interviewer was killed (exit={code}, signal={sig}). Memory was not the cause ({int(mem_available_mb)}MB available); what sent the signal is not known. Nothing was lost."
                         
                         # Write a structured log line with memory info
                         print(f"interviewer_killed exit_code={code} signal={sig} MemAvailable={mem_info['MemAvailable']} SwapTotal={mem_info['SwapTotal']} SwapFree={mem_info['SwapFree']}",

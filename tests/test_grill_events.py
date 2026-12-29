@@ -207,6 +207,21 @@ class GrillEventsTest(unittest.TestCase):
         self.assertIn("what sent the signal is not known", msg)
         self.assertIn("7812MB available", msg)
 
+    def test_unknown_memory_makes_no_pressure_claim(self):
+        """Missing MemAvailable must not be read as 0MB and must not trigger a memory-pressure claim; the log keeps 'unknown'."""
+        import io
+        from contextlib import redirect_stderr
+        def killed(method, path, body=None, timeout=None, stream=False):
+            return _StubStream(["data: {\"type\": \"error\", \"error\": \"claude -p failed: exit=137 signal=SIGKILL\"}"])
+        err = io.StringIO()
+        with mock.patch.object(grill, "_read_meminfo", return_value={"MemAvailable": "unknown", "SwapTotal": "unknown", "SwapFree": "unknown"}), redirect_stderr(err):
+            events = _events(self._run("hello", killed))
+        msg = [e for e in events if e.get("type") == "error"][0]["message"]
+        self.assertNotIn("memory pressure", msg.lower())
+        self.assertNotIn("0MB", msg)
+        self.assertIn("exit=137", msg)
+        self.assertIn("MemAvailable=unknown", err.getvalue())
+
     def test_chunk_frames_count_as_a_reply(self):
         """The chat plugin streams {"type": "chunk"} frames (routes/chat.py): a turn made of chunks is a reply, no error."""
         def chunks(method, path, body=None, timeout=None, stream=False):
