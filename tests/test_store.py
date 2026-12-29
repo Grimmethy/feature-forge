@@ -129,12 +129,12 @@ class StoreTests(unittest.TestCase):
 
     def test_overwrite_keeps_a_history_copy(self):
         slug = store.create_feature("Hist", "x", self.root)
-        before = store.read_file(slug, "plan.md", self.root)
-        store.write_file(slug, "plan.md", "version two", self.root)
+        before = store.read_file(slug, "request.md", self.root)
+        store.write_file(slug, "request.md", "version two", self.root)
         copies = list((self.root / slug / ".history").iterdir())
         self.assertEqual(len(copies), 1)
         self.assertEqual(copies[0].read_text(encoding="utf-8"), before)
-        self.assertEqual(store.read_file(slug, "plan.md", self.root), "version two")
+        self.assertEqual(store.read_file(slug, "request.md", self.root), "version two")
 
     def test_checklist_line_with_all_keys(self):
         items = store.parse_checklist_text(
