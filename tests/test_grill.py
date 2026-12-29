@@ -9,7 +9,7 @@ import urllib.error
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import grill, store
+from server.core import grill, grill_model, store
 
 
 class FakeChat:
@@ -42,6 +42,13 @@ class GrillTestBase(unittest.TestCase):
         self.repos.mkdir()
         self.proto = Path(tmp.name) / "protocol.md"
         self.proto.write_text("PROTOCOL TEXT: ask the whole frontier", encoding="utf-8")
+        def fixed_gather(override=None, grill_agent=False):   # local is ready: no live probe, the choice is fixed
+            return {"override": override, "grill_agent": grill_agent,
+                    "local": {"ok": True, "why": "fixed for test"},
+                    "cloud": {"ok": False, "why": "not checked (local is available)", "model": None}}
+        original_gather = grill_model.gather
+        grill_model.gather = fixed_gather
+        self.addCleanup(setattr, grill_model, "gather", original_gather)
         self.fake = FakeChat()
         self._saved = grill._urlopen
         grill._urlopen = self.fake
