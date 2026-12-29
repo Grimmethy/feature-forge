@@ -38,9 +38,14 @@ function makeEnv() {
     const st = vm.runInContext('taskStates', ctx);
     return items.map(i => `${i.id}=${st[i.id] || '?'}`).join(',');
   };
+  const held = [];
+  let holding = false;
   const routes = url => {
     if (url.includes('/sync')) return sync.promise;
-    if (url.endsWith('/checklist')) return { json: [{ id: 'T1' }] };
+    if (url.endsWith('/checklist')) {
+      if (holding) { const d = deferred(); held.push(d); return d.promise; }
+      return { json: [{ id: 'T1' }] };
+    }
     if (url.includes('/render?')) return { json: { html: '<p>REQ BODY</p>' } };
     return { status: 404, json: { error: 'not found' } };
   };
@@ -86,7 +91,8 @@ function makeEnv() {
     openFile: p => vm.runInContext('openFile', ctx)(p),
     view: () => view.innerHTML,
     setView: fn => { view.innerHTML = fn(view.innerHTML); },
-    sync,
+    sync, held,
+    hold: on => { holding = on; },
   };
 }
 
@@ -127,4 +133,37 @@ test('a sync answer for the open file redraws the rows, drops the line and keeps
   assert.ok(v.includes('ROWS T1=merged'), v);
   assert.ok(!v.includes('Refreshing task states'), v);
   assert.ok(v.includes('value="typed text"'), v);
+});
+
+test('a checklist answer from an earlier open is dropped', async () => {
+  const env = makeEnv();
+  env.hold(true);
+  const first = env.openFile('checklist.md');
+  env.hold(false);
+  await env.openFile('request.md');
+  await env.openFile('checklist.md');
+  env.held[0].res({ json: [{ id: 'OLD' }] });
+  await first;
+  await flush();
+  const v = env.view();
+  assert.ok(v.includes('ROWS T1=running'), v);
+  assert.ok(!v.includes('OLD'), v);
+});
+
+test('a synced state is still shown when the checklist is opened again', async () => {
+  const env = makeEnv();
+  await env.openFile('checklist.md');
+  env.sync.res({ json: { states: { T1: 'merged' }, ticked: [] } });
+  await flush();
+  await env.openFile('request.md');
+  await env.openFile('checklist.md');
+  assert.ok(env.view().includes('ROWS T1=merged'), env.view());
+});
+
+test('a sync answer for the open file keeps the add form', async () => {
+  const env = makeEnv();
+  await env.openFile('checklist.md');
+  env.sync.res({ json: { states: { T1: 'merged' }, ticked: [] } });
+  await flush();
+  assert.ok(env.view().includes('id="checklist-add-form"'), env.view());
 });
