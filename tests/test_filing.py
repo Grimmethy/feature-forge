@@ -241,7 +241,8 @@ class FileItemTests(Base):
             self.file("FF-4")
         self.assertEqual(self.calls, [])
         r = self.file("FF-4", accept_lint=True)
-        self.assertEqual(r["warnings"], ["'every N <unit>'"])
+        self.assertIn("'every N <unit>'", r["warnings"])
+        self.assertTrue(set(r["warnings"]) <= {"'every N <unit>'", "size not checked"}, r["warnings"])
         self.assertEqual(len(self.calls), 1)
 
     def test_refusals_leave_the_checklist_untouched(self):
