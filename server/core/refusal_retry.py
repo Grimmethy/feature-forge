@@ -14,6 +14,7 @@ Reason codes (internal, colon-form; do not reuse the shape of the Grill 'refused
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta
 
 # Outcome classes.
@@ -64,11 +65,13 @@ def blocks_redecision(rows, key, now: datetime, dedup_hours: float, precondition
 def clear_owner_note(text: str, unit_key: str) -> str:
     """Remove only the 'OWNER: not filed automatically' line that belongs to `unit_key`.
 
-    A line matches when it contains both `unit_key` and OWNER_NOTE_MARK. Every other line is kept byte-for-byte, including
-    its line ending. Returns the input unchanged when no line matches.
+    A line matches when it contains OWNER_NOTE_MARK and `unit_key` as a whole token: the key must not be preceded or
+    followed by a word character, '/' or '-', so 'FF-2' does not match 'FF-20' or 'FF-2/2b'. Every other line is kept
+    byte-for-byte, including its line ending. Returns the input unchanged when no line matches.
     """
     lines = text.splitlines(keepends=True)
-    kept = [line for line in lines if not (unit_key in line and OWNER_NOTE_MARK in line)]
+    key_pattern = re.compile(r"(?<![\w/-])" + re.escape(unit_key) + r"(?![\w/-])")
+    kept = [line for line in lines if not (key_pattern.search(line) and OWNER_NOTE_MARK in line)]
     if len(kept) == len(lines):
         return text
     return "".join(kept)
