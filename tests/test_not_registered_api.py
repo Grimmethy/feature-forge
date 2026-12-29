@@ -87,7 +87,7 @@ class NotRegisteredApiTests(unittest.TestCase):
         self.assertEqual(body["repo"], "new-repo")
         self.assertIn("error", body)
         self.assertEqual(body["steps"], repo_create.plan("new-repo"))
-        self.assertEqual([s["id"] for s in body["steps"]], ["git", "github", "register", "pipeline"])
+        self.assertEqual([s["id"] for s in body["steps"]], ["git", "github", "register", "pipeline", "index"])
 
     def test_create_on_an_existing_repo_runs_only_register_and_pipeline(self):
         original = self.reg.read_text()

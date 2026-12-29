@@ -53,6 +53,7 @@ class RecommendTests(Base):
         self.assertEqual(got["action"], "new")
         self.assertNotIn("add as items to entry", got["text"])
         self.assertNotIn(self.existing, got["text"])
+        self.assertNotIn(EXISTING_TITLE, got["text"])
 
     def test_sharing_only_a_few_words_is_not_covering_most_of_the_request(self):
         got = reuse.recommend("Counts", "dashboard counts plus a long list of other unrelated new wishes for printing stickers "
@@ -100,7 +101,8 @@ class SeedTests(Base):
     def test_the_seed_of_an_unrelated_request_does_not(self):
         _, seed = self.seed("Story pages", UNRELATED_REQUEST)
         self.assertIn("reuse before building (P-14)", seed)
-        self.assertNotIn("add as items to entry", seed)
+        self.assertNotIn(EXISTING_TITLE, seed)
+        self.assertNotIn(f"entry `{self.existing}`", seed)
 
     def test_an_item_grill_seed_has_no_reuse_section(self):
         slug = store.create_feature("Waiting counts", SIMILAR_REQUEST, self.root)
