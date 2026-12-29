@@ -16,20 +16,32 @@ function run(streamResult) {
   const els = {};
   const el = (id) => (els[id] ||= { value: '', disabled: false, onclick: null });
   const bubbles = [];
+  const adds = [];
+  const streamCalls = [];
+  let removes = 0;
   const sandbox = {
     $: el,
     G: { slug: 'f', sid: 'sid1' },
     gadd(cls, text) {
-      const b = { cls, text, remove() { bubbles.splice(bubbles.indexOf(b), 1); } };
+      adds.push({ cls, text });
+      const b = { cls, text, remove() { removes++; bubbles.splice(bubbles.indexOf(b), 1); } };
       bubbles.push(b);
       return b;
     },
-    gstream: async () => streamResult,
+    gstream: async (url, body) => { streamCalls.push({ url, body }); return streamResult; },
   };
   el('gtext').value = 'hello';
   vm.createContext(sandbox);
   vm.runInContext(handler, sandbox);
-  return { send: () => el('gsend').onclick(), els, bubbles, me: () => bubbles.filter((b) => b.cls === 'me') };
+  return {
+    send: () => el('gsend').onclick(),
+    els,
+    bubbles,
+    me: () => bubbles.filter((b) => b.cls === 'me'),
+    adds,
+    streamCalls,
+    removes: () => removes,
+  };
 }
 
 test('a failed send leaves no user bubble and keeps the text in the box', async () => {
@@ -44,4 +56,33 @@ test('a successful send shows exactly one user bubble and clears the box', async
   assert.equal(r.me().length, 1);
   assert.equal(r.me()[0].text, 'hello');
   assert.equal(r.els.gtext.value, '');
+});
+
+test('a send streams the typed text exactly once to the session message URL', async () => {
+  const r = run(true);
+  await r.send();
+  assert.equal(r.streamCalls.length, 1);
+  assert.equal(r.streamCalls[0].url, '/api/grill/f/sid1/message');
+  assert.deepEqual(r.streamCalls[0].body, { message: 'hello' });
+});
+
+test('the user bubble is added once, on the me side, with the typed text', async () => {
+  const r = run(true);
+  await r.send();
+  assert.deepEqual(r.adds, [{ cls: 'me', text: 'hello' }]);
+});
+
+test('a successful send never removes the user bubble', async () => {
+  const r = run(true);
+  await r.send();
+  assert.equal(r.removes(), 0);
+  assert.equal(r.me().length, 1);
+});
+
+test('a failed send removes the user bubble exactly once and leaves the box text as typed', async () => {
+  const r = run(false);
+  await r.send();
+  assert.equal(r.removes(), 1);
+  assert.equal(r.bubbles.length, 0);
+  assert.equal(r.els.gtext.value, 'hello');
 });
