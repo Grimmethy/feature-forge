@@ -135,3 +135,21 @@ test('Cancel closes the form and sends nothing', async () => {
   assert.equal(h.$('pinForm').hidden, true);
   assert.equal(h.calls.fetch.length, 0);
 });
+
+// The page's general click handler opens the feature of the card that was tapped. The pin and its form sit inside that card.
+function tapOpens(inner) {
+  const at = html.indexOf("document.addEventListener('click',async ev=>{");
+  const handler = html.slice(at, html.indexOf('\n});', at) + 4);
+  const opened = [];
+  const card = { dataset: { s: 'cherry' }, matches: () => false, classList: { contains: (c) => c === 'card' } };
+  const target = { closest: (sel) => { const list = sel.split(','); if (inner && list.includes(inner)) return {}; return list.includes('[data-s]') ? card : null; } };
+  let run = null;
+  vm.runInNewContext(handler, { document: { addEventListener: (t, fn) => { run = fn; } }, openFeature: async (s) => opened.push(s), toast: () => {} });
+  return run({ target, preventDefault() {} }).then(() => opened);
+}
+
+test('a tap on the pin or inside its form does not open the feature; a tap on the rest of the card does', async () => {
+  assert.deepEqual(await tapOpens('[data-pin]'), []);
+  assert.deepEqual(await tapOpens('#pinForm'), []);
+  assert.deepEqual(await tapOpens(null), ['cherry']);
+});
