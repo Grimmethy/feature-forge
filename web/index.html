@@ -553,6 +553,7 @@ function displayError(element, response) {
 }
 window.displayError = displayError;
 document.addEventListener('click',async ev=>{
+  if(ev.target.closest('[data-pin],#pinForm'))return;   // the pin and its form sit inside a card: a tap there must not open the feature
   if(ev.target.closest('[data-pa-open]')){await openFile('prior-art.md');return}
   const sn=ev.target.closest('[data-pa-search]');if(sn){await searchNow(sn);return}
   const pa=ev.target.closest('[data-pa-answer]');
