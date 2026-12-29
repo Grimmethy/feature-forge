@@ -15,7 +15,7 @@ repo_root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(repo_root))
 try:
     from server import app as appmod
-    from server.core import grill, store
+    from server.core import grill, grill_model, store
 except ImportError:
     appmod = None
 
@@ -57,6 +57,13 @@ class GrillRouteTests(unittest.TestCase):
             old = getattr(grill.principles_mod, name)
             setattr(grill.principles_mod, name, lambda: Path(tmp.name) / "none" / "x.md")
             self.addCleanup(setattr, grill.principles_mod, name, old)
+        def fixed_gather(override=None, grill_agent=False):   # local is ready: no live probe, the choice is fixed
+            return {"override": override, "grill_agent": grill_agent,
+                    "local": {"ok": True, "why": "fixed for test"},
+                    "cloud": {"ok": False, "why": "not checked (local is available)", "model": None}}
+        original_gather = grill_model.gather
+        grill_model.gather = fixed_gather
+        self.addCleanup(setattr, grill_model, "gather", original_gather)
         self.fake = FakeChat()
         saved = grill._urlopen
         grill._urlopen = self.fake
