@@ -153,3 +153,60 @@ test('a tap on the pin or inside its form does not open the feature; a tap on th
   assert.deepEqual(await tapOpens('#pinForm'), []);
   assert.deepEqual(await tapOpens(null), ['cherry']);
 });
+
+// The list load (loadLibrary) together with the pin code, with a fake api and a renderList that notes which pins it was drawn with.
+function listPage(apiOf) {
+  const at = html.indexOf('async function loadLibrary(){');
+  const load = html.slice(at, html.indexOf('loadRankChanges()}', at) + 'loadRankChanges()}'.length);
+  const ids = {}, drawn = [], listeners = [], sent = [];
+  const $ = (id) => (ids[id] || (ids[id] = el({ id, style: { display: 'none' } })));
+  const ctx = { $, esc: String, features: [], order: [], rankSync: null, api: async (url) => apiOf(url), fetch: async (url) => { sent.push(url); return { ok: true }; },
+    renderFilters() {}, renderRankSync() {}, loadRankChanges() {}, document: { addEventListener: (t, fn) => listeners.push(fn) } };
+  vm.createContext(ctx);
+  vm.runInContext(src + load, ctx);
+  ctx.renderList = () => drawn.push(vm.runInContext('[...pinnedSlugs].join()', ctx));
+  const tapPin = (slug) => {
+    const card = el({}), b = el({ dataset: { pin: slug }, classList: { remove() {} }, match: (s) => s === '[data-pin]' || s === '.card' });
+    card.appendChild(b);
+    for (const fn of listeners) fn({ target: b, preventDefault() {} });
+  };
+  return { ctx, $, drawn, sent, tapPin, load: () => vm.runInContext('loadLibrary()', ctx) };
+}
+const PINS = { apple: { slug: 'apple', position: 4 }, pear: { slug: 'pear', position: 0 } };
+const answers = (pins) => (url) => { if (url !== '/api/pins') return url === '/api/features' ? [] : { order: [] }; return pins(); };
+
+test('the list is drawn with the pins that are set, and the form names their places', async () => {
+  const p = listPage(answers(() => ({ unreadable: false, pins: PINS })));
+  await p.load();
+  assert.deepEqual(p.drawn, ['apple,pear']);
+  assert.equal(p.$('pinsStatus').style.display, 'none');
+  p.tapPin('cherry');
+  assert.equal(p.$('pfTaken').textContent, 'Taken places: 1, 5');
+});
+
+test('a tap on a set pin removes it and frees its place', async () => {
+  const p = listPage(answers(() => ({ unreadable: false, pins: PINS })));
+  await p.load();
+  p.tapPin('apple');
+  assert.deepEqual(p.sent, ['/api/pins/apple/unpin']);
+  p.tapPin('cherry');
+  assert.equal(p.$('pfTaken').textContent, 'Taken places: 1');
+});
+
+test('pins that cannot be read: a visible line, the known pins stay, the form does not say none; the next good read clears it', async () => {
+  let pins = () => ({ unreadable: false, pins: PINS });
+  const p = listPage(answers(() => pins()));
+  await p.load();
+  for (const bad of [() => { throw new Error('500'); }, () => ({ unreadable: true, pins: {} })]) {
+    pins = bad;
+    await p.load();
+    assert.equal(p.$('pinsStatus').style.display, '');
+    assert.match(p.$('pinsStatus').textContent, /Pins unreadable/);
+    assert.equal(p.drawn.pop(), 'apple,pear');
+    p.tapPin('cherry');
+    assert.match(p.$('pfTaken').textContent, /not known/);
+    pins = () => ({ unreadable: false, pins: PINS });
+    await p.load();
+    assert.equal(p.$('pinsStatus').style.display, 'none');
+  }
+});
