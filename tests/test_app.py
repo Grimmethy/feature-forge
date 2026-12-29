@@ -52,10 +52,12 @@ class AppTests(unittest.TestCase):
 
     def test_file_round_trip_and_history(self):
         alpha = self.make_alpha()
-        url = f"/api/features/{alpha}/file?path=plan.md"
-        self.assertEqual(self.client.put(url, json={"text": "new plan"}).status_code, 200)
-        self.assertEqual(self.client.get(url).get_json()["text"], "new plan")
-        self.assertEqual(len(list((self.root / alpha / ".history").iterdir())), 1)
+        url = f"/api/features/{alpha}/file?path=request.md"
+        before = self.client.get(url).get_json()["text"]
+        self.assertEqual(self.client.put(url, json={"text": "new text"}).status_code, 200)
+        self.assertEqual(self.client.get(url).get_json()["text"], "new text")
+        copies = list((self.root / alpha / ".history").iterdir())
+        self.assertEqual([c.read_text(encoding="utf-8") for c in copies], [before])
 
     def test_put_needs_a_text_string(self):
         alpha = self.make_alpha()
@@ -74,9 +76,10 @@ class AppTests(unittest.TestCase):
 
     def test_tree_lists_markdown_without_history(self):
         alpha = self.make_alpha()
-        self.client.put(f"/api/features/{alpha}/file?path=plan.md", json={"text": "v2"})
+        self.client.put(f"/api/features/{alpha}/file?path=request.md", json={"text": "v2"})
+        self.assertTrue(any((self.root / alpha / ".history").iterdir()))  # there is history to hide
         paths = [t["path"] for t in self.client.get(f"/api/features/{alpha}/tree").get_json()]
-        self.assertIn("plan.md", paths)
+        self.assertIn("request.md", paths)
         self.assertFalse(any(p.startswith(".") for p in paths))
 
     def test_render_rewrites_relative_md_links_only(self):
