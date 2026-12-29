@@ -204,15 +204,20 @@ class CreateFeatureTagsTests(TmpRootCase):
         text = self._read(slug)
         lines = text.splitlines()
         heading_idx = next(i for i, l in enumerate(lines) if l.startswith("# "))
+        kind_idx = next(i for i, l in enumerate(lines) if l.startswith("kind:"))
         tags_idx = next(i for i, l in enumerate(lines) if l.startswith("tags:"))
-        self.assertEqual(tags_idx, heading_idx + 1)
+        body_idx = lines.index("build it")
+        self.assertEqual(kind_idx, heading_idx + 1)
+        self.assertEqual(lines[kind_idx], "kind: feature")
+        self.assertEqual(tags_idx, kind_idx + 1)
         self.assertEqual(lines[tags_idx], "tags: alpha, beta")
+        self.assertLess(tags_idx, body_idx)
 
     def test_create_feature_without_tags_same_text_as_before(self):
         slug = store.create_feature("Plain", "build it", self.root)
         text = self._read(slug)
         self.assertNotIn("tags:", text)
-        self.assertTrue(text.startswith("# Plain\n\nbuild it\n"))
+        self.assertTrue(text.startswith("# Plain\nkind: feature\n\nbuild it\n"))
 
     def test_create_feature_tags_read_back(self):
         slug = store.create_feature("Roundtrip", "build it", self.root, tags=["p", "q/r"])
