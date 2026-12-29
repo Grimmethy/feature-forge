@@ -93,6 +93,34 @@ class LoaderTests(Base):
         self.assertIn(str(self.skill), got["error"])
 
 
+class NewHeadingTests(unittest.TestCase):
+    NEW = ("## P-1 Triggers over polls\n"
+           "React to events; do not run timers.\n"
+           "- Plan question: what event starts this work?\n\n"
+           "## P-2 Prefer Rust\n"
+           "New code prefers Rust.\n")
+
+    def test_new_form_gives_title_rule_and_question_per_principle(self):
+        self.assertEqual(principles.index_from_skill(self.NEW),
+                         "P-1: Triggers over polls React to events; do not run timers.  Plan question: what event starts this work?\n"
+                         "P-2: Prefer Rust New code prefers Rust.")
+
+    def test_new_form_heading_with_no_rule_line_gives_empty_rule(self):
+        got = principles.index_from_skill("## P-3 Only a title\n- Plan question: what next?\n")
+        self.assertIn("P-3: Only a title", got)
+        self.assertIn("Plan question: what next?", got)
+        self.assertNotIn("- Plan", got)
+
+    def test_a_page_with_no_principles_in_either_form_gives_none(self):
+        self.assertEqual(principles.index_from_skill("# Notes\nNo rules here.\n"), "")
+        with tempfile.TemporaryDirectory() as d:
+            skill = Path(d) / "SKILL.md"
+            skill.write_text("# Notes\nNo rules here.\n", encoding="utf-8")
+            got = principles.load_principles(index=Path(d) / "missing.md", skill=skill)
+        self.assertEqual(got["source"], "none")
+        self.assertIn("no P-n rules", got["error"])
+
+
 class SeedTests(Base):
     def setUp(self):
         super().setUp()

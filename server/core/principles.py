@@ -13,6 +13,7 @@ from pathlib import Path
 INDEX_LINE = re.compile(r"^\s*(P-\d+):\s*(.+?)\s*$")
 SKILL_HEADING = re.compile(r"^\*\*(P-\d+) (.+?)\*\*\s*(.*)$")
 PLAN_QUESTION = re.compile(r"^- Plan question:\s*(.+?)\s*$")
+NEW_HEADING = re.compile(r"^##\s+(P-\d+)\s+(.+?)\s*$")
 
 
 def index_path() -> Path:
@@ -38,13 +39,26 @@ def index_from_skill(text: str) -> str:
     """One `P-n: <title> <rule>  Plan question: <q>` line per principle in the skill text; '' when it has none."""
     found, current = [], None
     for raw in (text or "").splitlines():
-        h = SKILL_HEADING.match(raw.strip())
+        line = raw.strip()
+        h = SKILL_HEADING.match(line)
         if h:
             current = {"id": h.group(1), "title": h.group(2).strip(), "rule": h.group(3).strip(), "question": ""}
             found.append(current)
             continue
-        if current is not None and not current["question"]:
-            q = PLAN_QUESTION.match(raw.strip())
+        n = NEW_HEADING.match(line)
+        if n:
+            current = {"id": n.group(1), "title": n.group(2).strip(), "rule": "", "question": "", "want_rule": True}
+            found.append(current)
+            continue
+        if current is None:
+            continue
+        if current.get("want_rule") and line:
+            current["want_rule"] = False
+            if not PLAN_QUESTION.match(line):
+                current["rule"] = line
+                continue
+        if not current["question"]:
+            q = PLAN_QUESTION.match(line)
             if q:
                 current["question"] = q.group(1)
     return "\n".join(
