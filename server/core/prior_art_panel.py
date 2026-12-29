@@ -15,7 +15,7 @@ Searches can hold thousands of learn rows (npm), so only the first OTHERS_LIMIT 
 """
 from pathlib import Path
 
-from . import adopt_cases, adopt_pending, prior_art
+from . import adopt_cases, adopt_pending, license_overrides, prior_art
 
 OTHERS_LIMIT = 200
 
@@ -41,6 +41,14 @@ def panel(feature_dir) -> dict:
     fdir = Path(feature_dir)
     loaded = prior_art.load_prior_art(fdir / "prior-art.md")
     parsed = loaded["parsed"]
+    # Apply recorded license overrides in place so adopt_results and counts see them.
+    overrides = license_overrides.read_overrides(fdir)
+    if parsed:
+        for r in parsed["results"]:
+            ov = overrides.get(r.get("url"))
+            if ov:
+                r["label"] = ov["label"]
+                r["override_note"] = "license override by owner"
     results = parsed["results"] if parsed else []
     answered = adopt_cases.answered_keys(fdir)
     adopt = []
