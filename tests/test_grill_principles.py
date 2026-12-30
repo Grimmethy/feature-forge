@@ -93,6 +93,50 @@ class LoaderTests(Base):
         self.assertIn(str(self.skill), got["error"])
 
 
+class LoaderGuardTests(Base):
+    def test_an_empty_index_file_falls_back_to_the_skill_file(self):
+        self.index.parent.mkdir(parents=True)
+        self.index.write_text('', encoding='utf-8')
+        self.skill.write_text(SKILL, encoding='utf-8')
+        got = principles.load_principles()
+        self.assertEqual((got['source'], got['file']), ('skill', str(self.skill)))
+        self.assertEqual([p['id'] for p in got['principles']], ['P-1', 'P-2'])
+
+    def test_the_index_alone_is_used_and_names_no_file(self):
+        self.index.parent.mkdir(parents=True)
+        self.index.write_text(INDEX, encoding='utf-8')
+        got = principles.load_principles()
+        self.assertEqual((got['source'], got['file'], got['error']), ('index', '', ''))
+        self.assertEqual(got['text'], 'P-1: Triggers over polls. React to events; do not run timers that check whether something changed.\nP-4: Every failure state has a response. Name who responds, and by when.')
+
+    def test_each_index_entry_keeps_its_id_and_the_rest_of_its_line(self):
+        self.index.parent.mkdir(parents=True)
+        self.index.write_text(INDEX, encoding='utf-8')
+        got = principles.load_principles()
+        self.assertEqual(got['principles'][1], {'id': 'P-4', 'text': 'Every failure state has a response. Name who responds, and by when.'})
+
+    def test_a_directory_where_the_index_should_be_is_not_an_error(self):
+        self.index.mkdir(parents=True)
+        self.skill.write_text(SKILL, encoding='utf-8')
+        got = principles.load_principles()
+        self.assertEqual((got['source'], got['error']), ('skill', ''))
+
+    def test_the_skill_built_text_puts_title_rule_and_question_on_one_line(self):
+        self.skill.write_text(SKILL, encoding='utf-8')
+        got = principles.load_principles()
+        self.assertEqual(got['text'].splitlines()[0], 'P-1: Triggers over polls. React to events; do not run timers.  Plan question: what event starts this work?')
+
+    def test_a_second_plan_question_under_one_principle_is_ignored(self):
+        text = '## P-5 Ask first\nRule here.\n- Plan question: first?\n- Plan question: second?\n'
+        self.assertEqual(principles.index_from_skill(text), 'P-5: Ask first Rule here.  Plan question: first?')
+
+    def test_an_indented_index_line_is_still_a_principle(self):
+        self.assertEqual(principles.parse_index('   P-7: indented rule  \n'), [{'id': 'P-7', 'text': 'indented rule'}])
+
+    def test_a_line_that_does_not_start_with_the_id_and_colon_is_skipped(self):
+        self.assertEqual(principles.parse_index('P-1 no colon\nx P-2: not at start\n'), [])
+
+
 class NewHeadingTests(unittest.TestCase):
     NEW = ("## P-1 Triggers over polls\n"
            "React to events; do not run timers.\n"
