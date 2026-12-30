@@ -97,11 +97,11 @@ form.rf select,form.rf input{background:var(--bg);color:var(--text);border:1px s
 @media (max-width:420px){
 body{flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
 #side{width:100%;min-width:0;flex:1;min-height:0;border-right:0}
-#bMenu{display:inline-block}#side header{flex-wrap:wrap}
+#bMenu{display:inline-block}#side header{flex-wrap:wrap;margin-top:48px}
 /* the top bar is the menu button, the search box and the filter chips; everything else is behind the menu button */
 #bSort,#bRefresh,#viewsRow,#searchAll{display:none!important}
 #side.menu #bSort,#side.menu #bRefresh{display:inline-block!important}#side.menu #viewsRow{display:flex!important;flex-wrap:wrap}#side.menu #searchAll{display:block!important;padding-top:6px}
-#q{margin:6px 8px 2px;font-size:16px}#filters{padding:4px 8px 6px}
+#q{margin:6px 8px 2px;font-size:16px}#filters{padding:48px 8px 6px}
 button,select,input:not([type=checkbox]),#q{min-height:40px}button{min-width:40px}
 #main{position:fixed;inset:0;z-index:20;background:var(--bg);transform:translateX(100%);visibility:hidden;transition:transform .2s,visibility .2s}
 body.detail #main{transform:none;visibility:visible}
