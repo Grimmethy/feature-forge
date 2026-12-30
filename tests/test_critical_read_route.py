@@ -93,6 +93,32 @@ class CriticalReadRouteTests(unittest.TestCase):
         self.assertTrue(seen["url"].endswith("/api/critical"))
         self.assertEqual(r.get_json()["items"], LIST)
 
+    def test_non_2xx_response_without_exception_gives_503(self):
+        class Resp(io.BytesIO):
+            status = 500
+        body = json.dumps({"items": LIST}).encode()
+        with mock.patch("urllib.request.urlopen", return_value=Resp(body)):
+            self.replace_fetch(REAL_FETCH)
+            r = self.client.get("/api/critical")
+        self.assertEqual(r.status_code, 503)
+        self.assertEqual(r.get_json(), {"error": "dashboard unavailable"})
+
+    def test_success_body_has_exactly_items_and_dashboard_url(self):
+        self.replace_fetch(lambda: list(LIST))
+        r = self.client.get("/api/critical")
+        self.assertEqual(r.status_code, 200, r.get_json())
+        body = r.get_json()
+        self.assertEqual(set(body.keys()), {"items", "dashboard_url"})
+        self.assertEqual(body["items"], LIST)
+
+    def test_dashboard_json_without_items_gives_503(self):
+        payload = io.BytesIO(json.dumps({"other": 1}).encode())
+        with mock.patch("urllib.request.urlopen", return_value=payload):
+            self.replace_fetch(REAL_FETCH)
+            r = self.client.get("/api/critical")
+        self.assertEqual(r.status_code, 503)
+        self.assertEqual(r.get_json(), {"error": "dashboard unavailable"})
+
     def test_post_to_critical_and_clear_are_not_routes(self):
         self.replace_fetch(lambda: list(LIST))
         for path in ("/api/critical", "/api/critical/clear"):
