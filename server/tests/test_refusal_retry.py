@@ -71,6 +71,25 @@ class ClearOwnerNoteTests(unittest.TestCase):
         text = "- 2026-12-24T11:00:00Z FF-5: OWNER: not filed automatically: x\n"
         self.assertEqual(rr.clear_owner_note(text, "FF-4"), text)
 
+    def test_line_without_owner_mark_is_kept(self):
+        text = "- 2026-12-24T11:00:00Z FF-4/4c: filed automatically\n"
+        self.assertEqual(rr.clear_owner_note(text, "FF-4/4c"), text)
+
+    def test_key_glued_to_a_word_on_the_left_is_kept(self):
+        text = "- 2026-12-24T11:00:00Z XFF-4: OWNER: not filed automatically: x\n"
+        self.assertEqual(rr.clear_owner_note(text, "FF-4"), text)
+
+    def test_key_followed_by_slash_suffix_is_kept(self):
+        text = "- 2026-12-24T11:00:00Z FF-4/4c: OWNER: not filed automatically: x\n"
+        self.assertEqual(rr.clear_owner_note(text, "FF-4"), text)
+
+    def test_every_owner_line_for_the_key_is_removed(self):
+        text = ("- ts FF-4: OWNER: not filed automatically: a\n"
+                "- ts FF-5: OWNER: not filed automatically: b\n"
+                "- ts FF-4: OWNER: not filed automatically: c\n")
+        self.assertEqual(rr.clear_owner_note(text, "FF-4"),
+                         "- ts FF-5: OWNER: not filed automatically: b\n")
+
     def test_keeps_final_line_without_newline(self):
         text = "keep one\n- ts FF-4: OWNER: not filed automatically: y"
         self.assertEqual(rr.clear_owner_note(text, "FF-4"), "keep one\n")
