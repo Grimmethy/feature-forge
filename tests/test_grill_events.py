@@ -276,6 +276,51 @@ class GrillEventsTest(unittest.TestCase):
         self.assertIn("Empty response", errors[0]["message"])
         self.assertFalse(errors[0].get("retryable"))
 
+    def test_text_events_are_forwarded_in_order(self):
+        def two(method, path, body=None, timeout=None, stream=False):
+            return _StubStream(["data: {\"type\": \"text\", \"text\": \"a\"}",
+                                "data: {\"type\": \"text\", \"text\": \"b\"}"])
+
+        events = _events(self._run("hello", two))
+        self.assertEqual([e["type"] for e in events], ["turn-start", "text", "text"])
+        self.assertEqual([e["text"] for e in events[1:]], ["a", "b"])
+
+    def test_turn_request_carries_the_message(self):
+        sent = []
+
+        def ok(method, path, body=None, timeout=None, stream=False):
+            sent.append((method, path, body))
+            return _StubStream(["data: {\"type\": \"text\", \"text\": \"ok\"}"])
+
+        self._run("what is the scope?", ok)
+        self.assertEqual(sent, [("POST", f"/api/chat/{self.sid}/message", {"message": "what is the scope?"})])
+
+    def test_turn_is_sent_with_the_time_limit(self):
+        seen = []
+
+        def ok(method, path, body=None, timeout=None, stream=False):
+            seen.append(timeout)
+            return _StubStream(["data: {\"type\": \"text\", \"text\": \"ok\"}"])
+
+        with mock.patch.object(grill, "TURN_TIME_LIMIT_S", 7):
+            self._run("hello", ok)
+        self.assertEqual(seen, [7])
+
+    def test_transcript_is_read_before_the_turn(self):
+        calls = []
+
+        def call(method, path, body=None, timeout=None, stream=False):
+            calls.append((method, path))
+            if method == "GET":
+                return {"transcript": []}
+            return _StubStream(["data: {\"type\": \"text\", \"text\": \"ok\"}"])
+
+        with mock.patch.object(grill, "_call", side_effect=call):
+            list(grill.stream_turn(self.slug, self.sid, "hello", self.root))
+        self.assertEqual(calls[0][0], "GET")
+        self.assertIn(self.sid, calls[0][1])
+        self.assertEqual(calls[1], ("POST", f"/api/chat/{self.sid}/message"))
+
 
 if __name__ == "__main__":
     unittest.main()
