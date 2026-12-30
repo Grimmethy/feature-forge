@@ -137,8 +137,19 @@ def _units(entries):
                 yield f"{it['id']}/{p['id']}", it, p, p["meta"]
 
 
+def _superseded_by(state: str | None, rec: dict | None) -> str | None:
+    """The id (task or branch) an archived record names as the work that superseded it, or None.
+
+    Only an archived record with terminalDisposition 'superseded' and a non-empty superseded_by counts."""
+    if state != "archived" or not rec or rec.get("terminalDisposition") != "superseded":
+        return None
+    return str(rec.get("superseded_by") or "").strip() or None
+
+
 def _piece_complete(state: str | None, rec: dict | None) -> bool:
-    """A hub piece is finished when it is done and merged, or done with nothing to merge (noop)."""
+    """A hub piece is finished when it is done and merged, done with nothing to merge (noop), or retired as superseded by a named task or branch."""
+    if _superseded_by(state, rec):
+        return True
     if state != "done" or not rec:
         return False
     return bool(rec.get("mergedAt")) or rec.get("terminalDisposition") == "noop"
@@ -220,6 +231,10 @@ def _classify(state: str, rec: dict, pipeline: str):
         if is_empty_draft or is_unresolved or not implement_response.strip():
             return "not decided", "the draft was empty: nothing was built", None, "not decided"
         return "no change needed", "no change needed (terminalDisposition=noop)", "noop", "no change needed"
+    sb = _superseded_by(state, rec)
+    if sb is not None:
+        # Retired as superseded by the task or branch that did the work: finished, named by that id. Never ticks here; sync skips the replacement lookup for it.
+        return "done by %s" % sb, "done by %s (superseded)" % sb, None, "superseded"
     lost = _lost_work(state, rec, pipeline)
     if lost is not None:
         # Never ticks, and never unticks either: sync only ever adds ticks, so the merged pieces of a retired hub keep theirs.
@@ -496,7 +511,7 @@ def sync(slug: str, root: Path | None = None, dry_run: bool = False, replaced_in
         # it stays open and says how many. A reason that names no task that exists changes nothing (it stays lost work, for a person to decide).
         repl = None
         rule = None
-        if tick_stamp is None:
+        if tick_stamp is None and category != "superseded":
             repl = _replacement(rec or {}, meta["task"], projects, preferred, (replaced_index or {}).get(meta["task"], ()), replaced_index, short_index)
             if repl is None:
                 rule = _archive_rule(decisions, git_cache, slug, key, rec or {}, meta["task"], project, projects, preferred,
