@@ -8,6 +8,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `server/core/adopt_cases.py` -- It defines functions to read, query, and record adopt-or-build decisions from JSONL files.
 - `server/core/adopt_decide.py` -- It defines functions to classify prior-art rows and record adopt-or-build decisions in JSONL files.
 - `server/core/adopt_pending.py` -- Manages a marker file tracking which feature adoption questions await owner responses.
+- `server/core/adopt_picks.py` -- A Python module defining functions and constants for managing feature adoption pick records in a JSONL file.
 
 ## checklist
 
@@ -18,14 +19,14 @@ Back to the [[doc/index/feature-forge|repo map]].
 
 ## grill
 
-- `server/core/grill.py` -- It defines grill sessions that build seed prompts, open read-only chat sessions, relay streams, and save transcripts to interview.md.
+- `server/core/grill.py` -- It defines a grill module that runs read-only chat sessions with a model to interview features.
 - `server/core/grill_model.py` -- Selects the LLM provider for a Grill session based on local and cloud availability.
 - `server/core/grill_rounds.py` -- Parses grill round files, reads unanswered questions, and writes owner answers.
 - `server/core/grill_seed.py` -- It defines helpers to read repo docs, build a depth-limited file tree, and load reviewer lessons.
 
 ## manager
 
-- `server/core/manager.py` -- A Python module defining a feature task watcher with eight outcomes, three modes, and a closed action list.
+- `server/core/manager.py` -- It is a Python module defining a feature manager with outcome-based task resolution, mode configuration, and action restrictions.
 - `server/core/manager_friction.py` -- Generates, drafts, validates and deduplicates friction task records for the feature manager.
 - `server/core/manager_ledger.py` -- It defines a Python module for appending and reading JSONL feature ledger rows with validation and atomic writes.
 
@@ -44,7 +45,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 ## prior
 
 - `server/core/prior_art.py` -- Parses prior-art.md files into structured data for the search pipeline.
-- `server/core/prior_art_panel.py` -- Generates the prior art panel data for a feature page.
+- `server/core/prior_art_panel.py` -- Defines a panel function that builds a prior-art panel dict from a feature directory.
 - `server/core/prior_art_proposals.py` -- Builds a prioritized list of prior-art proposals with adoption status for each feature.
 
 ## proposal
@@ -76,6 +77,7 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `server/core/test_delivering_ref.py` -- Unit tests for server.core.delivering_ref using in-memory fakes and a temp dir for build_index.
 - `server/core/test_derive_steps.py` -- Tests derive_steps with various boolean inputs and verifies step ordering and keys.
 - `server/core/test_grill_seed.py` -- A Python test file containing unittest cases for grill_seed module helpers.
+- `server/core/test_prior_art_panel_overrides.py` -- Tests that license overrides modify panel rows and that corrupt override files behave like missing ones.
 - `server/core/test_proposal_labels.py` -- Tests for proposal label normalization and checklist application.
 - `server/core/test_proposal_resolve.py` -- Tests for the proposal resolution logic that assigns ids and resolves dependencies.
 - `server/core/test_proposal_titles.py` -- Tests for normalising proposal titles including prefix stripping and length validation.
@@ -93,17 +95,17 @@ Back to the [[doc/index/feature-forge|repo map]].
 - `server/core/failure_states.py` -- Parses and validates a failure states line for a checklist item.
 - `server/core/feature_search_runner.py` -- Manages prior-art feature search runs via file-based state and a process queue.
 - `server/core/file_next.py` -- A Python module with docstrings explaining a feature filing trigger and imports for JSON, datetime, and pathlib.
-- `server/core/filing.py` -- The file defines a FilingError class, an AdoptConflict exception, a NotRegisteredError exception, and a projects_path function.
+- `server/core/filing.py` -- The file defines a FilingError class, an AdoptConflict exception, a NotRegisteredError exception, a projects_path function, a NEGATION regex, a _negated function, a size_warnings function, a lint function, a FILES_LINE regex, a _files_prose function, and a project_for function.
 - `server/core/foreign_deps.py` -- Filters out cross-repo task dependencies to prevent infinite waits in pipeline execution.
 - `server/core/goal_tags.py` -- The file defines functions and classes for reading and writing goal tags in feature request files.
 - `server/core/license_overrides.py` -- A Python module providing functions to read, write, and remove license override records from a JSON file.
 - `server/core/parallel_files.py` -- Pure helpers for parsing file lists and checking transitive dependencies between pieces.
 - `server/core/pins.py` -- Manages pinned feature positions in a JSON file to keep them at fixed order slots.
-- `server/core/principles.py` -- Loads owner principles from a shared index or skill file for a seed.
+- `server/core/principles.py` -- Reads a principles index and skill file to build a list of principle entries.
 - `server/core/proposals.py` -- Helpers for recording proposal dismissals in a JSONL log to prevent re-reading dismissed proposals.
 - `server/core/readiness_checks.py` -- Readiness checks that return warnings for pieces before filing.
 - `server/core/refile.py` -- It defines refile_lost and helpers to create new tasks for lost work items and pieces.
-- `server/core/refusal_retry.py` -- Defines refusal-retry outcome constants, reason codes, a dedup window, and helpers to check redecision blocks and clear owner notes.
+- `server/core/refusal_retry.py` -- Defines outcome classes and reason codes for refusal retry decisions.
 - `server/core/resolve_task.py` -- Resolves partial task IDs to full IDs by searching pipeline queues and archives.
 - `server/core/reuse.py` -- Reuses existing entries and tasks to avoid duplicating work before filing new ones.
 - `server/core/search_utils.py` -- Extracts and deduplicates search tokens from text, handling backtick-quoted phrases and stripping punctuation.
