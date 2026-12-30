@@ -127,6 +127,11 @@ class LintTests(unittest.TestCase):
         # on whether to handle it.
         self.assertEqual(filing.lint("do not never poll the queue"), [])
 
+    def test_a_negated_phrase_and_an_unnegated_poll_in_one_clause_still_warns(self):
+        # One clause, no comma or full stop: 'instead of' negates only what comes after it, so the poll before it still warns.
+        self.assertTrue(filing.lint("poll every 5 minutes instead of a trigger"))
+        self.assertTrue(filing.lint("the worker polls the queue instead of waiting"))
+
     def test_negated_no_polling_is_not_flagged(self):
         self.assertEqual(filing.lint("no polling, the file is read on demand"), [])
 
@@ -158,6 +163,16 @@ class RecordTextTests(Base):
                        "Build it in two steps.", filing.STANDARD_CLAUSE):
             with self.subTest(needle=needle):
                 self.assertIn(needle, t)
+
+    def test_a_plan_of_exactly_the_cut_length_is_not_cut(self):
+        store.write_file(self.slug, "plan.md", "x" * 3500, self.root)
+        t = filing.record_text(self.slug, "FF-2", self.root)
+        self.assertNotIn("[plan cut here]", t)
+
+    def test_a_plan_one_character_over_the_cut_length_is_cut(self):
+        store.write_file(self.slug, "plan.md", "x" * 3501, self.root)
+        t = filing.record_text(self.slug, "FF-2", self.root)
+        self.assertIn("[plan cut here]", t)
 
     def test_a_long_plan_is_cut(self):
         store.write_file(self.slug, "plan.md", "x" * 9000, self.root)
@@ -209,6 +224,15 @@ class FileItemTests(Base):
         url, body = self.posts[0]
         self.assertIn("/api/task-anywhere/adhoc-task-1/premium-priority?project=/r/alpha", url)
         self.assertEqual(body["enabled"], True)
+
+    def test_an_item_that_is_not_premium_files_without_a_premium_call(self):
+        self.file("FF-2")
+        self.assertEqual(len(self.posts), 1)
+        r = self.file("FF-3")
+        self.assertFalse(r["premium"])
+        self.assertEqual(len(self.posts), 1)
+        cmd = self.calls[1][0]
+        self.assertEqual(cmd[cmd.index("--depends-on") + 1], "adhoc-task-1")
 
     def test_a_dashboard_failure_keeps_the_filing_and_reports_it(self):
         self.post_fail = True
