@@ -86,5 +86,47 @@ class MasterRepoCandidatesTest(unittest.TestCase):
         self.assertEqual([r["name"] for r in got], ["alpha"])
 
 
+    def test_skip_names_match_only_at_the_end(self):
+        self._repo("proj-pipeline-old")
+        self._repo("proj-manual-copy")
+        got = grill.master_repo_candidates(self.root)
+        self.assertEqual([r["name"] for r in got], ["proj-manual-copy", "proj-pipeline-old"])
+
+    def test_dot_inside_name_is_not_skipped(self):
+        self._repo("a.b")
+        got = grill.master_repo_candidates(self.root)
+        self.assertEqual([r["name"] for r in got], ["a.b"])
+
+    def test_zero_byte_repos_yaml_is_still_a_candidate(self):
+        d = self._repo("alpha", with_yaml=False)
+        (d / "repos.yaml").write_bytes(b"")
+        got = grill.master_repo_candidates(self.root)
+        self.assertEqual([r["name"] for r in got], ["alpha"])
+
+    def test_repos_yaml_two_levels_down_is_not_a_candidate(self):
+        d = self._repo("alpha", with_yaml=False)
+        (d / "sub").mkdir()
+        (d / "sub" / "repos.yaml").write_text("repos: []\n", encoding="utf-8")
+        self.assertEqual(grill.master_repo_candidates(self.root), [])
+
+    def test_explicit_root_wins_over_env(self):
+        self._repo("alpha")
+        other = tempfile.TemporaryDirectory()
+        self.addCleanup(other.cleanup)
+        (Path(other.name) / "elsewhere").mkdir()
+        (Path(other.name) / "elsewhere" / "repos.yaml").write_text("repos: []\n", encoding="utf-8")
+        os.environ["FEATUREFORGE_REPOS_ROOT"] = other.name
+        got = grill.master_repo_candidates(self.root)
+        self.assertEqual([r["name"] for r in got], ["alpha"])
+
+    def test_env_root_missing_returns_empty_list(self):
+        os.environ["FEATUREFORGE_REPOS_ROOT"] = str(self.root / "missing")
+        self.assertEqual(grill.master_repo_candidates(), [])
+
+    def test_string_root_gives_same_result_as_path(self):
+        self._repo("alpha")
+        self.assertEqual(grill.master_repo_candidates(str(self.root)), grill.master_repo_candidates(self.root))
+
+
 if __name__ == "__main__":
     unittest.main()
