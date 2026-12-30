@@ -72,5 +72,29 @@ class TestPanelOverrides(unittest.TestCase):
         self.assertEqual(self._panel(), baseline)
 
 
+    def test_override_keyed_by_url_ignores_same_title(self):
+        loaded = _loaded()
+        loaded['parsed']['results'] = [
+            {'url': URL_A, 'title': 'Same title', 'name': 'A', 'label': 'learn', 'lineno': 3},
+            {'url': URL_B, 'title': 'Same title', 'name': 'B', 'label': 'learn', 'lineno': 9},
+        ]
+        lo.write_override(self.fdir, URL_A, 'allow-use', 'owner ok')
+        with mock.patch(LOAD, return_value=loaded):
+            rows = self._by_url(pap.panel(self.fdir))
+        self.assertEqual(rows[URL_A]['label'], 'allow-use')
+        self.assertEqual(rows[URL_B]['label'], 'learn')
+        self.assertNotIn('override_note', rows[URL_B])
+
+    def test_counts_and_others_use_overridden_label(self):
+        lo.write_override(self.fdir, URL_B, 'learn', 'owner ok')
+        with mock.patch(LOAD, return_value=_loaded()):
+            out = pap.panel(self.fdir)
+        self.assertEqual(out['counts']['use'], 0)
+        self.assertEqual(out['counts']['learn'], 2)
+        self.assertEqual(out['othersTotal'], 2)
+        self.assertIn(URL_B, [r['url'] for r in out['others']])
+        self.assertEqual(self._by_url(out)[URL_B]['label'], 'learn')
+
+
 if __name__ == '__main__':
     unittest.main()
