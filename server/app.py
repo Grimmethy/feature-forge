@@ -17,6 +17,7 @@ import os
 import posixpath
 import re
 import sys
+import urllib.request
 from pathlib import Path
 
 import markdown as md
@@ -80,6 +81,25 @@ def _repo_steps(out: dict):
     left = {s["id"] for s in remaining}
     steps = [{"id": sid, "label": label, "done": sid not in left} for sid, label in _STEP_DEFS]
     return steps, ("steps-remain" if remaining else "complete"), False
+
+
+CRITICAL_CAP = 5
+CRITICAL_TIMEOUT = 2  # seconds
+
+
+def _fetch_dashboard_critical():
+    """The dashboard's critical list (GET <dashboard>/api/critical): up to five {type, id} items.
+    Raises on any failure (connection error, timeout, non-2xx, unparseable body); the route turns that into a 503."""
+    url = filing.AM_URL.rstrip("/") + "/api/critical"
+    with urllib.request.urlopen(url, timeout=CRITICAL_TIMEOUT) as r:
+        status = getattr(r, "status", 200)
+        if not (200 <= status < 300):
+            raise OSError(f"dashboard answered {status}")
+        data = json.loads(r.read().decode("utf-8"))
+    rows = data.get("items") if isinstance(data, dict) else data
+    if not isinstance(rows, list):
+        raise ValueError("dashboard critical list is not a list")
+    return [i for i in rows if isinstance(i, dict)][:CRITICAL_CAP]
 
 
 def _sse(gen) -> Response:
@@ -185,6 +205,17 @@ def create_app(root: Path | None = None) -> Flask:
     @app.get("/api/health")
     def health():
         return jsonify({"ok": True})                    # this exact answer is a contract (tests/test_app.py, the dashboard's health probe)
+
+    @app.get("/api/critical")
+    def critical_read():
+        """The dashboard's critical list, read-only: {items, dashboard_url} with 200, or {error: 'dashboard unavailable'} with 503.
+        This route sets and clears nothing."""
+        try:
+            items = _fetch_dashboard_critical()
+        except Exception:  # noqa: BLE001 - any failure of the dashboard read is reported as unavailable
+            app.logger.warning("critical read: dashboard unavailable", exc_info=True)
+            return jsonify({"error": "dashboard unavailable"}), 503
+        return jsonify({"items": items, "dashboard_url": filing.AM_URL})
 
     @app.get("/api/startup-sync")
     def startup_sync_state():
