@@ -388,5 +388,56 @@ class ClosedListTests(unittest.TestCase):
         self.assertEqual(manager.effective_mode("file-next", {"FEATUREFORGE_MANAGER_MODE": "on", "FEATUREFORGE_MANAGER_FILE_NEXT": "on"}), "on")
 
 
+import os
+import tempfile
+from pathlib import Path as _Path
+from unittest.mock import patch
+
+from server.core import refusal_retry
+
+
+class RefusalCodeTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = _Path(self._tmp.name)
+        self.projects = self.root / "projects.json"
+        self.projects.write_text("[]")
+        self._env = patch.dict(os.environ, {"FEATUREFORGE_PROJECTS": str(self.projects)})
+        self._env.start()
+        self.slug = store.create_feature("Refusal", "x", self.root)
+        self._target = patch.object(file_next.grill, "target_repo", return_value={"name": "beta", "path": None})
+        self._target.start()
+
+    def tearDown(self):
+        self._target.stop()
+        self._env.stop()
+        self._tmp.cleanup()
+
+    def register(self, label="beta"):
+        repo = self.root / label
+        self.projects.write_text(json.dumps([{"label": label, "repoRoot": str(repo), "pipelineDir": str(self.root / "pipe"), "domainsPath": str(self.root / "domains")}]))
+
+    def test_an_unregistered_repo_gives_the_not_registered_code(self):
+        self.assertEqual(file_next.precondition(self.slug, self.root), refusal_retry.REASON_REPO_NOT_REGISTERED)
+        self.assertEqual(file_next.next_unit_checked(self.slug, self.root), (None, refusal_retry.REASON_REPO_NOT_REGISTERED))
+
+    def test_a_wrong_repo_label_gives_the_label_code(self):
+        with patch.object(file_next.grill, "target_repo", return_value={"name": "be ta!", "path": None}):
+            self.assertEqual(file_next.precondition(self.slug, self.root), refusal_retry.REASON_REPO_LABEL)
+
+    def test_the_precondition_flips_once_the_repo_is_registered(self):
+        self.assertIsNotNone(file_next.precondition(self.slug, self.root))
+        self.register()
+        self.assertIsNone(file_next.precondition(self.slug, self.root))
+
+    def test_filing_removes_only_the_matching_owner_note_line(self):
+        p = manager._root(self.root) / self.slug / "notes.md"
+        before = ("FF-2: OWNER: not filed automatically: x\n", "FF-20: OWNER: not filed automatically: y\n",
+                  "FF-2: filed automatically as t\n", "keep this line\n")
+        p.write_text("".join(before), encoding="utf-8")
+        self.assertTrue(file_next.note_filed(self.slug, "FF-2", self.root))
+        self.assertEqual(p.read_text(encoding="utf-8"), "".join(before[1:]))
+
+
 if __name__ == "__main__":
     unittest.main()

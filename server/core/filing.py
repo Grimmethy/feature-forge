@@ -611,6 +611,17 @@ def file_item_with_deps(slug: str, item_id: str, accept_lint: bool = False, root
     return out
 
 
+def _clear_owner_notes(slug: str, keys: list[str], out: dict, root: Path | None) -> None:
+    """After units are filed: remove each one's stale 'OWNER: not filed' note line (file_next.note_filed). A failure is a warning on the result,
+    never a failed filing: the task is already recorded."""
+    from . import file_next                      # file_next imports this module, so the import is local
+    for key in keys:
+        try:
+            file_next.note_filed(slug, key, root)
+        except Exception as e:
+            out["warnings"].append(f"{key}: could not clear the stale owner note: {e}")
+
+
 def _file_item_locked(slug: str, item_id: str, accept_lint: bool = False, root: Path | None = None, piece: str | None = None) -> dict:
     """File an item as Agent Manager tasks. An item without pieces is one task; an item with pieces files each unfiled piece as its own task,
     in order, each waiting for the one before (or just one piece when `piece` names it). Returns {id, task, premium, warnings} plus a `pieces`
@@ -648,7 +659,9 @@ def _file_item_locked(slug: str, item_id: str, accept_lint: bool = False, root: 
             if _q["meta"].get("task"):
                 dep_repos[_q["meta"]["task"]] = filed_repo(slug, _q["meta"], root)
     if has_pieces:
-        return _file_pieces(slug, entries, it, item_id, piece, accept_lint, root, project, dep_tasks, dep_repos)
+        res = _file_pieces(slug, entries, it, item_id, piece, accept_lint, root, project, dep_tasks, dep_repos)
+        _clear_owner_notes(slug, [f"{item_id}/{e['piece']}" for e in res["pieces"]], res, root)
+        return res
     warnings = lint(it["title"] + "\n" + "\n".join(it["body"]))
     if warnings and not accept_lint:
         raise FilingError("polling language in this item (" + ", ".join(warnings) + "): reword it to use a trigger, or accept the warning")
@@ -666,6 +679,7 @@ def _file_item_locked(slug: str, item_id: str, accept_lint: bool = False, root: 
     it["dirty"] = True
     _write_entries(slug, entries, root)                  # the task exists now: record it before anything else can fail
     out = {"id": item_id, "task": task, "premium": premium, "warnings": warnings, "repo": item_repo or feature_repo}
+    _clear_owner_notes(slug, [item_id], out, root)
     if premium:
         try:
             _post(f"/api/task-anywhere/{task}/premium-priority?project={project['repoRoot']}", {"enabled": True, "by": "operator-ui"})

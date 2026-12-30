@@ -24,7 +24,7 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import checklist, filing, grill, manager_ledger, status, store
+from . import checklist, filing, grill, manager_ledger, refusal_retry, status, store
 
 OUTCOME = "file-next"
 FINISHED_LABELS = ("done", "archived")
@@ -183,6 +183,51 @@ def next_unit(slug: str, root: Path | None = None, critical: bool = False, skip=
                 continue                                      # already built by a merged carry: never file it again; the owner or the check-off ticks it
         return unit
     return None
+
+
+_LABEL_RE = re.compile(r"[\w.-]+")
+
+
+def precondition(slug: str, root: Path | None = None) -> str | None:
+    """The cheap check a unit needs before filing is tried: the feature has a target repo, its label is well formed, and the repo is registered.
+    Returns a refusal reason code (refusal_retry.REASON_*) or None when filing may be tried. A registry that cannot be read counts as not registered."""
+    try:
+        name = grill.target_repo(slug, root)["name"]
+    except Exception:
+        return refusal_retry.REASON_REPO_NOT_REGISTERED
+    if not name:
+        return refusal_retry.REASON_REPO_NOT_REGISTERED
+    if not isinstance(name, str) or not _LABEL_RE.fullmatch(name):
+        return refusal_retry.REASON_REPO_LABEL
+    try:
+        filing.project_for(name)
+    except filing.FilingError:
+        return refusal_retry.REASON_REPO_NOT_REGISTERED
+    return None
+
+
+def next_unit_checked(slug: str, root: Path | None = None, critical: bool = False, skip=frozenset()) -> tuple[dict | None, str | None]:
+    """next_unit with the refusal reason: (None, reason code) when the precondition refuses, else (next_unit(...), None).
+    next_unit's own return values are unchanged; the precondition is the same check the refusal and the retry gate both use."""
+    reason = precondition(slug, root)
+    if reason is not None:
+        return None, reason
+    return next_unit(slug, root, critical, skip), None
+
+
+def note_filed(slug: str, unit_key: str, root: Path | None = None) -> bool:
+    """Remove this unit's stale 'OWNER: not filed automatically' line from the feature's notes.md. Every other line is kept byte-for-byte.
+    Returns True when a line was removed; a missing notes.md is a no-op. Raises OSError when the file cannot be read or written."""
+    from . import manager                                  # manager imports this module, so the import is local
+    p = manager._root(root) / slug / "notes.md"
+    if not p.exists():
+        return False
+    text = p.read_text(encoding="utf-8")
+    new = refusal_retry.clear_owner_note(text, unit_key)
+    if new == text:
+        return False
+    p.write_text(new, encoding="utf-8")
+    return True
 
 
 def _milestone_rank(item: dict) -> int:
