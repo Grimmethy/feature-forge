@@ -51,6 +51,22 @@ class RecentTests(unittest.TestCase):
         self.write([json.dumps(old), json.dumps(intent("NEW"))])
         self.assertEqual({t for (_, _, t, _) in m._recent(self.root, NOW)}, {"NEW"})
 
+    def test_an_intent_exactly_at_the_window_edge_is_not_seen(self):
+        edge = intent("EDGE", at=NOW - timedelta(hours=m.DEDUP_HOURS))
+        just_inside = intent("INSIDE", at=NOW - timedelta(hours=m.DEDUP_HOURS) + timedelta(minutes=1))
+        self.write([json.dumps(edge), json.dumps(just_inside)])
+        self.assertEqual({t for (_, _, t, _) in m._recent(self.root, NOW)}, {"INSIDE"})
+
+    def test_a_row_that_is_not_an_intent_is_ignored(self):
+        other = dict(intent("NOTINTENT"), kind="other")
+        self.write([json.dumps(other), json.dumps(intent("T1"))])
+        self.assertEqual({t for (_, _, t, _) in m._recent(self.root, NOW)}, {"T1"})
+
+    def test_the_returned_tuple_is_slug_item_task_outcome_in_that_order(self):
+        row = {"kind": "intent", "at": (NOW - timedelta(hours=1)).isoformat(), "slug": "S1", "item": "I1", "task": "T1", "outcome": "done"}
+        self.write([json.dumps(row)])
+        self.assertEqual(m._recent(self.root, NOW), {("S1", "I1", "T1", "done")})
+
 
 if __name__ == "__main__":
     unittest.main()
