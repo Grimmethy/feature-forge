@@ -79,16 +79,34 @@ def refile_lost(slug: str, item_id: str, root: Path | None = None, piece: str | 
     own = (entry.get("repo") or filing.named_repo(entry.get("body") or "")) if piece is not None else None
     named = own or filing._item_repo_line(it)
     dest = filing.project_for(named) if named else project
-    created: list[str] = []
+    by_id = {i["id"]: i for i in checklist.items(entries)}
+    dep_tasks = filing._item_dep_tasks(by_id, item_id, it)     # the first new task waits for what a normal File waits for
+    premium = it["meta"].get("premium") == "true"
     if lost["unbuilt"]:
-        prev: list[str] = []
-        for title, text in _piece_tasks(project, rec, lost["unbuilt"]):
-            task = filing._queue_task(dest, f"Refile: {title}"[:200], note + "\n\n" + text, raised, prev, feature_slug=slug)
-            created.append(task)
-            prev = [task]
+        jobs = [(f"Refile: {title}", text) for title, text in _piece_tasks(project, rec, lost["unbuilt"])]
     else:
-        text = filing.record_text(slug, item_id, root, piece)
-        created.append(filing._queue_task(dest, f"Refile: {key} {entry['title']}"[:200], note + "\n\n" + text, raised, [], feature_slug=slug))
+        jobs = [(f"Refile: {key} {entry['title']}", filing.record_text(slug, item_id, root, piece))]
+    created: list[str] = []
+    problems: list[str] = []
+    waits = dep_tasks
+    for title, text in jobs:
+        try:
+            task = filing._queue_task(dest, title[:200], note + "\n\n" + text, raised, waits, feature_slug=slug)
+        except FilingError as e:
+            if not waits:
+                raise
+            problems.append(f"{item_id}: the wait for {', '.join(waits)} could not be applied to the new task {title} ({e}); nothing after it was queued")
+            break
+        created.append(task)
+        waits = [task]
+    if not created:
+        return {"id": item_id, "piece": piece, "refiledFrom": old, "tasksCreated": [], "message": " ".join(problems)}
+    if premium:
+        for task in created:
+            try:
+                filing._post(f"/api/task-anywhere/{task}/premium-priority?project={dest['repoRoot']}", {"enabled": True, "by": "operator-ui"})
+            except FilingError as e:
+                problems.append(f"{item_id}: the premium mark could not be applied to the new task {task} ({e})")
     meta = {
         "task": created[-1],                              # the line follows the last new task: the remainder is done when it merges
         "refiled": ",".join(created),
@@ -104,4 +122,7 @@ def refile_lost(slug: str, item_id: str, root: Path | None = None, piece: str | 
         checklist.update_piece(it, piece, meta)
     it["dirty"] = True
     filing._write_entries(slug, entries, root)
-    return {"id": item_id, "piece": piece, "refiledFrom": old, "tasksCreated": created}
+    out = {"id": item_id, "piece": piece, "refiledFrom": old, "tasksCreated": created}
+    if problems:
+        out["message"] = " ".join(problems)
+    return out
