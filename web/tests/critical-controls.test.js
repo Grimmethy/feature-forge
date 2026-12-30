@@ -96,11 +96,11 @@ test('controls refetch GET /api/critical after set or clear', () => {
 const FAIL_MSG = 'Could not load critical slot. Try again.';
 function loadCritRuntime(fetchImpl) {
   const start = html.indexOf('let critState=');
-  const end = html.indexOf('async function critAct');
+  const end = html.indexOf("$('bSetCrit').onclick");
   const src = html.slice(start, end);
   const els = {};
   const $ = (id) => (els[id] || (els[id] = { style: {}, textContent: '', dataset: {} }));
-  const api = new Function('$', 'fetch', src + '\nreturn { refreshCrit, renderCrit };')($, fetchImpl);
+  const api = new Function('$', 'fetch', 'createCriticalClient', src + '\nreturn { refreshCrit, renderCrit, critAct };')($, fetchImpl, createCriticalClient);
   return { api, els };
 }
 
@@ -137,4 +137,73 @@ test('a good read after a failure clears the failure message and shows the slot'
   await api.refreshCrit('alpha');
   assert.equal(els.critStatus.textContent, '');
   assert.equal(els.slotBadge.style.display, '');
+});
+
+// critAct runtime: the client uses the global fetch, so swap it in for the call.
+async function withGlobalFetch(f, fn) {
+  const orig = global.fetch;
+  global.fetch = f;
+  try { return await fn(); } finally { global.fetch = orig; }
+}
+function critActHarness(responder) {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    const { status, body } = responder(url, init);
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => body,
+      text: async () => (body === undefined ? '' : JSON.stringify(body)),
+    };
+  };
+  return { calls, fetchImpl };
+}
+const isGet = (c) => !c.init || c.init.method === 'GET';
+const FEATURE_ALPHA = { type: 'feature', id: 'alpha' };
+
+test('critAct set sends one POST then exactly one refresh GET and leaves status blank', async () => {
+  const { calls, fetchImpl } = critActHarness(() => ({ status: 200, body: FEATURE_ALPHA }));
+  const { api, els } = loadCritRuntime(fetchImpl);
+  await withGlobalFetch(fetchImpl, () => api.critAct('alpha', 'set'));
+  assert.equal(calls[0].url, '/api/critical');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[0].init.body), { type: 'feature', id: 'alpha', by: 'Feature Forge page' });
+  assert.equal(calls.filter(isGet).length, 1);
+  assert.equal(calls[1].url, '/api/critical');
+  assert.equal(calls.length, 2);
+  assert.equal(els.critStatus.textContent, '');
+});
+
+test('critAct clear sends POST /api/critical/clear then exactly one refresh GET', async () => {
+  const { calls, fetchImpl } = critActHarness(() => ({ status: 200, body: {} }));
+  const { api } = loadCritRuntime(fetchImpl);
+  await withGlobalFetch(fetchImpl, () => api.critAct('alpha', 'clear'));
+  assert.equal(calls[0].url, '/api/critical/clear');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls.filter(isGet).length, 1);
+  assert.equal(calls.length, 2);
+});
+
+test('critAct 409 puts the server reason text into critStatus, not a generic message', async () => {
+  const { fetchImpl } = critActHarness((url, init) => (init && init.method === 'POST'
+    ? { status: 409, body: { reason: 'slot held by another feature' } }
+    : { status: 200, body: { type: null, id: null } }));
+  const { api, els } = loadCritRuntime(fetchImpl);
+  await withGlobalFetch(fetchImpl, () => api.critAct('alpha', 'set'));
+  assert.equal(els.critStatus.textContent, 'slot held by another feature');
+});
+
+test('critAct network rejection during the action shows an error and still refreshes', async () => {
+  const { calls, fetchImpl } = critActHarness((url, init) => (init && init.method === 'POST'
+    ? { status: 200, body: {} }
+    : { status: 200, body: FEATURE_ALPHA }));
+  const throwingPost = async (url, init) => {
+    if (init && init.method === 'POST') throw new Error('network down');
+    return fetchImpl(url, init);
+  };
+  const { api, els } = loadCritRuntime(throwingPost);
+  await withGlobalFetch(throwingPost, () => api.critAct('alpha', 'set'));
+  assert.equal(els.critStatus.textContent, 'Error: network down');
+  assert.equal(calls.filter(isGet).length, 1);
 });
