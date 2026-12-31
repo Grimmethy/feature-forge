@@ -169,6 +169,40 @@ class PanelTests(unittest.TestCase):
             self.assertEqual(len(p["others"]), prior_art_panel.OTHERS_LIMIT)
 
 
+class DecisionLineTests(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.d = feature(Path(t.name), "bom-swap", CONTRACT)
+        self.pc = "https://github.com/partcad/partcad"
+        self.kc = "https://github.com/kicad/kicad"
+
+    def lines(self):
+        return {a["key"]: a["decisionLine"] for a in prior_art_panel.panel(self.d)["adopt"]}
+
+    def hold(self, key, reason):
+        with open(self.d / "adopt-held.jsonl", "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"key": key, "feature": "bom-swap", "reason": reason}) + "\n")
+
+    def test_adopt_build_and_ceo_lines(self):
+        adopt_cases.record_decision(self.d, self.pc, "adopt", "permissive licence")
+        self.hold(self.kc, "GPL needs a call")
+        self.assertEqual(self.lines(), {self.pc: "adopt — permissive licence", self.kc: "for CEO: GPL needs a call"})
+        adopt_cases.record_decision(self.d, self.kc, "build", "copyleft")
+        self.assertEqual(self.lines()[self.kc], "build — copyleft")   # a case beats a held record
+
+    def test_open_row_has_no_line_and_bad_held_file_is_tolerated(self):
+        self.assertEqual(self.lines(), {self.pc: None, self.kc: None})
+        (self.d / "adopt-held.jsonl").write_text("not json\n\n[1]\n", encoding="utf-8")
+        self.assertEqual(self.lines(), {self.pc: None, self.kc: None})
+
+    def test_owner_case_without_reason_is_bare_and_held_not_counted_open(self):
+        adopt_cases.record_answer(self.d, self.pc, "build")
+        self.assertEqual(self.lines()[self.pc], "build")
+        self.hold(self.kc, "why")
+        self.assertEqual(self.lines()[self.kc], "for CEO: why")
+
+
 class GrillSeedTests(unittest.TestCase):
     def test_contract_rows_become_questions_and_answered_ones_are_skipped(self):
         with tempfile.TemporaryDirectory() as t:
