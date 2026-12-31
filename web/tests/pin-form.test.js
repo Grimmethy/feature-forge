@@ -8,6 +8,12 @@ const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const src = html.slice(html.indexOf('let pinnedSlugs'), html.indexOf('function renderList(){'));
 
+test('the pins status line is on the page once', () => {
+  const tags = html.match(/<[^>]*id="pinsStatus"[^>]*>/g) || [];
+  assert.equal(tags.length, 1, 'exactly one element with id pinsStatus');
+  assert.match(tags[0], /role="status"/, 'that element has role="status"');
+});
+
 function el(o) {
   return Object.assign({
     id: '', value: '', textContent: '', hidden: true, dataset: {}, parent: null, children: [],
