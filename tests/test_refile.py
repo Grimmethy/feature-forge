@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from server.core import checklist, filing, refile, store
@@ -169,6 +170,49 @@ class RefileRepoTests(Base):
         with self.assertRaisesRegex(filing.FilingError, "ghost is not a registered"):
             refile.refile_lost(self.slug, "FF-2", self.root)
         self.assertEqual(self.queued, [])
+
+
+class RefileWaitsAndPremiumTests(Base):
+    """The first new task waits for what a normal File waits for, and a premium item's new tasks are marked premium."""
+
+    def rewrite(self, old, new):
+        text = store.read_file(self.slug, "checklist.md", self.root)
+        self.assertIn(old, text)
+        store.write_file(self.slug, "checklist.md", text.replace(old, new), self.root)
+
+    def test_a_lost_item_that_waits_for_another_waits_for_that_tasks_id(self):
+        self.rewrite("task: t-lost filed: 2026-11-25T10:00:00Z deps: -->", "task: t-lost filed: 2026-11-25T10:00:00Z deps: FF-1 -->")
+        refile.refile_lost(self.slug, "FF-2", self.root)
+        self.assertEqual(self.queued[0]["deps"], [self.items()["FF-1"]["meta"]["task"]])
+
+    def test_a_premium_item_is_refiled_and_its_new_task_is_marked_premium(self):
+        self.rewrite("task: t-lost filed:", "task: t-lost premium: true filed:")
+        marked = []
+        with mock.patch.object(filing, "_post", lambda path, body: marked.append((path, body)) or {}):
+            r = refile.refile_lost(self.slug, "FF-2", self.root)
+        self.assertEqual(r["tasksCreated"], ["new-1"])
+        self.assertEqual(marked, [("/api/task-anywhere/new-1/premium-priority?project=/r/alpha", {"enabled": True, "by": "operator-ui"})])
+        self.assertNotIn("message", r)
+
+    def test_a_premium_mark_that_cannot_be_applied_is_named_in_the_result(self):
+        self.rewrite("task: t-lost filed:", "task: t-lost premium: true filed:")
+        def refuse(path, body):
+            raise filing.FilingError("Agent Manager is down")
+        with mock.patch.object(filing, "_post", refuse):
+            r = refile.refile_lost(self.slug, "FF-2", self.root)
+        self.assertEqual(r["tasksCreated"], ["new-1"])
+        self.assertIn("FF-2", r["message"])
+        self.assertIn("premium", r["message"])
+
+    def test_a_wait_that_cannot_be_applied_is_named_in_the_result(self):
+        self.rewrite("task: t-lost filed: 2026-11-25T10:00:00Z deps: -->", "task: t-lost filed: 2026-11-25T10:00:00Z deps: FF-1 -->")
+        def refuse(project, title, text, raised_from, dep_tasks, feature_slug=None):
+            raise filing.FilingError("the queue refused the wait")
+        with mock.patch.object(filing, "_queue_task", refuse):
+            r = refile.refile_lost(self.slug, "FF-2", self.root)
+        self.assertEqual(r["tasksCreated"], [])
+        self.assertIn("FF-2", r["message"])
+        self.assertIn("wait", r["message"])
 
 
 if __name__ == "__main__":
