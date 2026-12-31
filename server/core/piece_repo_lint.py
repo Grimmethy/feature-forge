@@ -45,3 +45,14 @@ def lint_piece_repo_mismatch(pieces, feature_repo, resolver) -> list[str]:
                 f"piece {piece['id']}: Repo '{declared}' differs from file target '{target}'"
             )
     return warnings
+
+
+def lint_inline_repo_title(pieces) -> list[str]:
+    # Flag a piece whose TITLE carries an inline '(Repo: x)'. Only the line-start
+    # 'Repo: x' form in the body routes a piece, so an inline title form is rejected.
+    out: list[str] = []
+    for piece in pieces:
+        title = piece.get('title') or ''
+        if '(Repo:' in title:
+            out.append(f"piece {piece['id']}: title has an inline '(Repo: ...)'; put 'Repo: <name>' on its own body line")
+    return out

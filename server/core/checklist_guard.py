@@ -57,3 +57,22 @@ def assert_tagged_pieces_kept(item_id: str, before_blocks, after_blocks) -> None
             raise ChecklistError(f"item {item_id}: tagged piece {label} was dropped")
         if after[label] != text:
             raise ChecklistError(f"item {item_id}: tagged piece {label} was altered")
+
+
+def task_links(text: str) -> dict[str, str]:
+    """{'FF-1': task id, 'FF-2/1a': task id} for every checklist item and piece whose line carries a task: stamp."""
+    from . import checklist
+    out: dict[str, str] = {}
+    for it in checklist.items(checklist.parse(text)):
+        if it["meta"].get("task"):
+            out[it["id"]] = str(it["meta"]["task"])
+        for pc in checklist.pieces(it):
+            if pc["meta"].get("task"):
+                out[f"{it['id']}/{pc['id']}"] = str(pc["meta"]["task"])
+    return out
+
+
+def lost_task_links(old_text: str, new_text: str) -> list[str]:
+    """The items and pieces whose task: stamp is in the old checklist text but missing or different in the new one. Pure."""
+    old, new = task_links(old_text), task_links(new_text)
+    return [key for key, task in old.items() if new.get(key) != task]

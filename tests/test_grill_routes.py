@@ -15,7 +15,7 @@ repo_root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(repo_root))
 try:
     from server import app as appmod
-    from server.core import grill, store
+    from server.core import grill, grill_model, store
 except ImportError:
     appmod = None
 
@@ -53,6 +53,17 @@ class GrillRouteTests(unittest.TestCase):
         patcher = mock.patch.dict(os.environ, {"FEATUREFORGE_REPOS_ROOT": str(self.repos)})
         patcher.start()
         self.addCleanup(patcher.stop)
+        for name in ("index_path", "skill_path"):   # no principles on this test's machine: the session body does not depend on the host
+            old = getattr(grill.principles_mod, name)
+            setattr(grill.principles_mod, name, lambda: Path(tmp.name) / "none" / "x.md")
+            self.addCleanup(setattr, grill.principles_mod, name, old)
+        def fixed_gather(override=None, grill_agent=False):   # local is ready: no live probe, the choice is fixed
+            return {"override": override, "grill_agent": grill_agent,
+                    "local": {"ok": True, "why": "fixed for test"},
+                    "cloud": {"ok": False, "why": "not checked (local is available)", "model": None}}
+        original_gather = grill_model.gather
+        grill_model.gather = fixed_gather
+        self.addCleanup(setattr, grill_model, "gather", original_gather)
         self.fake = FakeChat()
         saved = grill._urlopen
         grill._urlopen = self.fake
@@ -73,6 +84,14 @@ class GrillRouteTests(unittest.TestCase):
         r = self.client.post(f"/api/features/{self.slug}/repo", json={"name": "alpha"}).get_json()
         self.assertEqual((r["name"], r["exists"]), ("alpha", True))
         self.assertIn("repo: alpha", store.read_file(self.slug, "request.md", self.root))
+
+    def test_a_visibility_line_in_request_md_only_preselects_the_choice(self):
+        url = f"/api/features/{self.slug}/repo"
+        self.assertEqual(self.client.get(url).get_json()["visibility"], "private")
+        store.write_file(self.slug, "request.md", "repo: brand-new\nvisibility: Public\nbuild a thing\n", self.root)
+        self.assertEqual(self.client.get(url).get_json()["visibility"], "public")
+        store.write_file(self.slug, "request.md", "repo: brand-new\nvisibility: secret\n", self.root)
+        self.assertEqual(self.client.get(url).get_json()["visibility"], "private", "an unknown value is not a choice")
 
     def test_changing_the_repo_replaces_the_line_instead_of_adding_one(self):
         self.client.post(f"/api/features/{self.slug}/repo", json={"name": "alpha"})
@@ -99,7 +118,7 @@ class GrillRouteTests(unittest.TestCase):
         r = self.client.post("/api/grill/start", json={"feature": self.slug, "node": "FF-3"})
         self.assertEqual(r.status_code, 201)
         self.assertEqual((r.get_json()["id"], r.get_json()["node"]), ("chat-1-abc", "FF-3"))
-        self.assertEqual(self.fake.calls[0][2], {"provider": "claude", "readOnly": True})
+        self.assertEqual(self.fake.calls[0][2], {"provider": "local", "readOnly": True, "grill": True})
         self.assertEqual([s["id"] for s in self.client.get(f"/api/grill/{self.slug}/sessions").get_json()], ["chat-1-abc"])
 
     def test_start_for_an_unknown_checklist_item_is_404_before_any_chat_call(self):

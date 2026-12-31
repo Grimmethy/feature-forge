@@ -1,0 +1,61 @@
+<!-- Checklist Item UI -->
+<div class="checklist-item" data-item-id="{{itemId}}">
+  <div class="item-content">
+    <input type="checkbox" class="item-checkbox" {{#if isDone}}checked{{/if}} disabled>
+    <span class="item-text">{{text}}</span>
+    <span class="item-status {{#if isMarkedDone}}status-marked-done{{else}}{{#if isMerged}}status-merged{{/if}}{{/if}}">
+      {{#if isMarkedDone}}marked done by hand: {{markedDoneReason}}{{else}}{{#if isMerged}}merged{{/if}}{{/if}}
+    </span>
+  </div>
+  
+  <div class="item-actions">
+    {{#if canMarkDone}}
+      {{#unless isMarkedDone}}
+        <button class="btn-mark-done" data-item-id="{{itemId}}" title="Mark this item as done manually">
+          Mark done
+        </button>
+      {{/unless}}
+    {{/if}}
+    
+    {{#if isMarkedDone}}
+      <button class="btn-undo-mark-done" data-item-id="{{itemId}}" title="Undo the manual mark done">
+        Undo
+      </button>
+    {{/if}}
+  </div>
+  
+  <!-- Mark Done Dialog -->
+  <dialog class="mark-done-dialog" data-item-id="{{itemId}}">
+    <form method="dialog" class="mark-done-form">
+      <h3>Mark item as done</h3>
+      
+      <div class="form-group">
+        <label for="mark-done-reason-{{itemId}}">Reason (required)</label>
+        <input 
+          type="text" 
+          id="mark-done-reason-{{itemId}}" 
+          name="reason" 
+          required 
+          placeholder="Why are you marking this as done?"
+          class="input-reason"
+        >
+      </div>
+      
+      <div class="form-group">
+        <label for="mark-done-task-id-{{itemId}}">Task ID or commit (optional)</label>
+        <input 
+          type="text" 
+          id="mark-done-task-id-{{itemId}}" 
+          name="taskId" 
+          placeholder="e.g. TASK-123 or abc123"
+          class="input-task-id"
+        >
+      </div>
+      
+      <div class="form-actions">
+        <button type="submit" class="btn-submit">Confirm</button>
+        <button type="button" class="btn-cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+</div>

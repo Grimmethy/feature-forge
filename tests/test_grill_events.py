@@ -57,7 +57,13 @@ class GrillEventsTest(unittest.TestCase):
         self._tmp.cleanup()
 
     def _run(self, message, call_stub):
-        with mock.patch.object(grill, "_call", side_effect=call_stub):
+        def call(method, path, body=None, timeout=None, stream=False):
+            # stream_turn first reads the transcript for its compaction check (GET /api/chat/<sid>); only the turn uses the stub.
+            if method == "GET":
+                return {"transcript": []}
+            return call_stub(method, path, body=body, timeout=timeout, stream=stream)
+
+        with mock.patch.object(grill, "_call", side_effect=call):
             return list(grill.stream_turn(self.slug, self.sid, message, self.root))
 
     def test_first_event_is_turn_start(self):
@@ -152,6 +158,168 @@ class GrillEventsTest(unittest.TestCase):
         self.assertEqual((failed["exit"], failed["signal"]), ("unknown", "unknown"))
         self.assertNotIn("killed", [e for e in events if e.get("type") == "error"][0])
         self.assertIn("exit=unknown signal=unknown", err)
+
+
+    def test_memory_pressure_text_only_when_high(self):
+        """Verify that the memory pressure message only appears when actual pressure is high."""
+        # Test with LOW pressure (should show exit code/signal)
+        def low_pressure(method, path, body=None, timeout=None, stream=False):
+            return _StubStream(["data: {\"type\": \"error\", \"error\": \"claude -p failed: exit=137 signal=SIGKILL\"}"])
+        
+        with mock.patch.object(grill, "_read_meminfo", return_value={
+            "MemAvailable": "2000000",  # 2GB
+            "SwapTotal": "1000000",
+            "SwapFree": "900000"  # 90% free, 10% used
+        }):
+            events = _events(self._run("hello", low_pressure))
+        errors = [e for e in events if e.get("type") == "error"]
+        self.assertEqual(len(errors), 1)
+        self.assertIn("exit=137", errors[0]["message"])
+        self.assertNotIn("memory pressure", errors[0]["message"].lower())
+        
+        # Test with HIGH pressure (should show memory pressure)
+        def high_pressure(method, path, body=None, timeout=None, stream=False):
+            return _StubStream(["data: {\"type\": \"error\", \"error\": \"claude -p failed: exit=137 signal=SIGKILL\"}"])
+        
+        with mock.patch.object(grill, "_read_meminfo", return_value={
+            "MemAvailable": "100000",  # 100MB
+            "SwapTotal": "1000000",
+            "SwapFree": "100000"  # 90% used
+        }):
+            events = _events(self._run("hello", high_pressure))
+        errors = [e for e in events if e.get("type") == "error"]
+        self.assertEqual(len(errors), 1)
+        self.assertIn("memory pressure", errors[0]["message"].lower())
+
+    def test_read_meminfo_fills_the_values_from_proc_meminfo(self):
+        """The reader used to skip every key (a guard that was always false), so the kill log said 'unknown' for all three."""
+        text = "MemTotal: 100 kB\nMemAvailable:    8000000 kB\nSwapTotal:   2000 kB\nSwapFree:   1500 kB\n"
+        with mock.patch("builtins.open", mock.mock_open(read_data=text)):
+            info = grill._read_meminfo()
+        self.assertEqual(info, {"MemAvailable": "8000000", "SwapTotal": "2000", "SwapFree": "1500"})
+
+    def test_kill_with_enough_memory_says_the_cause_is_not_known(self):
+        def killed(method, path, body=None, timeout=None, stream=False):
+            return _StubStream(["data: {\"type\": \"error\", \"error\": \"claude -p failed: exit=137 signal=SIGKILL\"}"])
+        with mock.patch.object(grill, "_read_meminfo", return_value={"MemAvailable": "8000000", "SwapTotal": "1000", "SwapFree": "1000"}):
+            events = _events(self._run("hello", killed))
+        msg = [e for e in events if e.get("type") == "error"][0]["message"]
+        self.assertIn("what sent the signal is not known", msg)
+        self.assertIn("7812MB available", msg)
+
+    def test_unknown_memory_makes_no_pressure_claim(self):
+        """Missing MemAvailable must not be read as 0MB and must not trigger a memory-pressure claim; the log keeps 'unknown'."""
+        import io
+        from contextlib import redirect_stderr
+        def killed(method, path, body=None, timeout=None, stream=False):
+            return _StubStream(["data: {\"type\": \"error\", \"error\": \"claude -p failed: exit=137 signal=SIGKILL\"}"])
+        err = io.StringIO()
+        with mock.patch.object(grill, "_read_meminfo", return_value={"MemAvailable": "unknown", "SwapTotal": "unknown", "SwapFree": "unknown"}), redirect_stderr(err):
+            events = _events(self._run("hello", killed))
+        msg = [e for e in events if e.get("type") == "error"][0]["message"]
+        self.assertNotIn("memory pressure", msg.lower())
+        self.assertNotIn("0MB", msg)
+        self.assertIn("exit=137", msg)
+        self.assertIn("MemAvailable=unknown", err.getvalue())
+
+    def test_chunk_frames_count_as_a_reply(self):
+        """The chat plugin streams {"type": "chunk"} frames (routes/chat.py): a turn made of chunks is a reply, no error."""
+        def chunks(method, path, body=None, timeout=None, stream=False):
+            return _StubStream(["data: {\"type\": \"chunk\", \"text\": \"Q1 - which repo?\"}",
+                                "data: {\"type\": \"chunk\", \"text\": \" (recommended: agent-manager)\"}",
+                                "data: {\"type\": \"final\", \"session\": {}}"])
+
+        events = _events(self._run("hello", chunks))
+        self.assertEqual([e for e in events if e.get("type") == "error"], [])
+
+    def test_text_frames_still_count_as_a_reply(self):
+        def texts(method, path, body=None, timeout=None, stream=False):
+            return _StubStream(["data: {\"type\": \"text\", \"text\": \"hi\"}"])
+
+        events = _events(self._run("hello", texts))
+        self.assertEqual([e for e in events if e.get("type") == "error"], [])
+
+    def test_chunks_with_no_text_are_still_an_empty_reply(self):
+        def blank(method, path, body=None, timeout=None, stream=False):
+            return _StubStream(["data: {\"type\": \"chunk\", \"text\": \"  \"}", "data: {\"type\": \"final\", \"session\": {}}"])
+
+        events = _events(self._run("hello", blank))
+        errors = [e for e in events if e.get("type") == "error"]
+        self.assertEqual(len(errors), 1)
+        self.assertIn("Empty response", errors[0]["message"])
+
+    def test_empty_reply_on_a_local_session_names_the_model_not_the_account(self):
+        local = dict(self.meta, provider="local", model="ornith:35b", account=None)
+        grill.save_meta(self.slug, local, self.root)
+
+        def empty_stream(method, path, body=None, timeout=None, stream=False):
+            return _StubStream([])
+
+        events = _events(self._run("hello", empty_stream))
+        errors = [e for e in events if e.get("type") == "error"]
+        self.assertEqual(len(errors), 1)
+        self.assertIn("ornith:35b", errors[0]["message"])
+        self.assertNotIn("account", errors[0]["message"])
+        self.assertNotIn("usage limits", errors[0]["message"])
+
+    def test_empty_reply_on_a_claude_session_keeps_the_account_hint(self):
+        self.assertIn("account or usage limits", grill.empty_reply_message({"provider": "claude"}))
+
+    def test_empty_stream_shows_different_message(self):
+        """Verify that an empty stream (no content) shows a distinct error message."""
+        def empty_stream(method, path, body=None, timeout=None, stream=False):
+            return _StubStream([])
+        
+        events = _events(self._run("hello", empty_stream))
+        errors = [e for e in events if e.get("type") == "error"]
+        self.assertEqual(len(errors), 1)
+        self.assertIn("Empty response", errors[0]["message"])
+        self.assertFalse(errors[0].get("retryable"))
+
+    def test_text_events_are_forwarded_in_order(self):
+        def two(method, path, body=None, timeout=None, stream=False):
+            return _StubStream(["data: {\"type\": \"text\", \"text\": \"a\"}",
+                                "data: {\"type\": \"text\", \"text\": \"b\"}"])
+
+        events = _events(self._run("hello", two))
+        self.assertEqual([e["type"] for e in events], ["turn-start", "text", "text"])
+        self.assertEqual([e["text"] for e in events[1:]], ["a", "b"])
+
+    def test_turn_request_carries_the_message(self):
+        sent = []
+
+        def ok(method, path, body=None, timeout=None, stream=False):
+            sent.append((method, path, body))
+            return _StubStream(["data: {\"type\": \"text\", \"text\": \"ok\"}"])
+
+        self._run("what is the scope?", ok)
+        self.assertEqual(sent, [("POST", f"/api/chat/{self.sid}/message", {"message": "what is the scope?"})])
+
+    def test_turn_is_sent_with_the_time_limit(self):
+        seen = []
+
+        def ok(method, path, body=None, timeout=None, stream=False):
+            seen.append(timeout)
+            return _StubStream(["data: {\"type\": \"text\", \"text\": \"ok\"}"])
+
+        with mock.patch.object(grill, "TURN_TIME_LIMIT_S", 7):
+            self._run("hello", ok)
+        self.assertEqual(seen, [7])
+
+    def test_transcript_is_read_before_the_turn(self):
+        calls = []
+
+        def call(method, path, body=None, timeout=None, stream=False):
+            calls.append((method, path))
+            if method == "GET":
+                return {"transcript": []}
+            return _StubStream(["data: {\"type\": \"text\", \"text\": \"ok\"}"])
+
+        with mock.patch.object(grill, "_call", side_effect=call):
+            list(grill.stream_turn(self.slug, self.sid, "hello", self.root))
+        self.assertEqual(calls[0][0], "GET")
+        self.assertIn(self.sid, calls[0][1])
+        self.assertEqual(calls[1], ("POST", f"/api/chat/{self.sid}/message"))
 
 
 if __name__ == "__main__":

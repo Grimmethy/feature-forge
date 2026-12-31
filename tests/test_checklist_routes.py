@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 repo_root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(repo_root))
@@ -23,6 +24,20 @@ CHECKLIST = """# Checklist: Thing
 - [ ] FF-3 Wire <!-- deps: FF-2 -->
 """
 BLOCK = '```checklist-diff\n{"ops": [{"op": "add", "title": "Docs", "deps": ["FF-3"]}, {"op": "remove", "id": "FF-1"}]}\n```'
+
+
+def setUpModule():
+    # These tests are about the routes. The rule that a new item carries a 'Failure states:' line (P-4) has its own tests
+    # in tests/test_failure_states.py, which do not patch it.
+    global _gate
+    if appmod is not None:
+        _gate = mock.patch.object(checklist, "_require_failure_states", lambda before, after: None)
+        _gate.start()
+
+
+def tearDownModule():
+    if appmod is not None:
+        _gate.stop()
 
 
 class FakeChat:
@@ -72,18 +87,47 @@ class ChecklistRouteTests(unittest.TestCase):
         rows = {r["id"]: r for r in self.client.get(self.url("")).get_json()}
         self.assertEqual(rows["FF-1"]["body"], "Plain line.")
         self.assertEqual((rows["FF-1"]["pieceDone"], rows["FF-1"]["pieceTotal"]), (1, 2))
-        self.assertEqual(rows["FF-1"]["pieces"][0], {"ticked": True, "id": "1a", "title": "One", "meta": {"merged": "abc1234"}, "body": ""})
+        self.assertEqual(rows["FF-1"]["pieces"][0], {"ticked": True, "id": "1a", "title": "One", "meta": {"merged": "abc1234"}, "body": "", "repo": None})
         self.assertEqual((rows["FF-2"]["pieces"], rows["FF-2"]["pieceDone"], rows["FF-2"]["pieceTotal"]), ([], 0, 0))
 
     def test_the_real_checklist_lists_every_sub_piece_with_its_merge_commit(self):
         items = {i["id"]: i for i in checklist.items(checklist.parse(
-            (repo_root / "features" / "feature-forge" / "checklist.md").read_text(encoding="utf-8")))}
+            (repo_root / "tests" / "fixtures" / "feature-forge-checklist.md").read_text(encoding="utf-8")))}
         counts = {k: (sum(p["ticked"] for p in checklist.pieces(v)), len(checklist.pieces(v))) for k, v in items.items()}
-        self.assertEqual(counts, {"FF-1": (1, 1), "FF-2": (4, 4), "FF-3": (4, 4), "FF-4": (2, 3), "FF-5": (1, 1), "FF-6": (2, 2), "FF-7": (3, 4), "FF-8": (2, 2), "FF-9": (4, 4)})
+        self.assertEqual(counts, {"FF-1": (1, 1), "FF-2": (4, 4), "FF-3": (4, 4), "FF-4": (3, 3), "FF-5": (1, 1), "FF-6": (2, 2), "FF-7": (5, 7), "FF-8": (2, 2), "FF-9": (4, 4)})
         for item in items.values():
             for p in checklist.pieces(item):
-                self.assertEqual(p["ticked"], "merged" in p["meta"], p["title"])      # a ticked piece names its merge commit, an open one does not
+                if p["ticked"]:                                                     # a ticked piece names its merge commit, or says it was superseded
+                    self.assertTrue("merged" in p["meta"] or "superseded" in p["meta"], p["title"])
+                else:
+                    self.assertNotIn("merged", p["meta"], p["title"])
         self.assertIn("owner decision", checklist.pieces(items["FF-4"])[2]["meta"]["needs"])
+
+    def test_a_held_item_is_listed_as_held_and_one_release_makes_auto_filing_take_it(self):
+        from server.core import file_next
+        store.write_file(self.slug, "request.md", "repo: alpha\nx\n", self.root)         # filing needs a repo name
+        held = "# Checklist: Thing\n\n- [ ] FF-1 One <!-- task: t-a filed: 2026-12-01 -->\n- [ ] FF-2 Two <!-- -->\n  Milestone 2: later (documented now, not wanted yet)\n  Other line.\n- [ ] FF-3 Three <!-- -->\n"
+        store.write_file(self.slug, "checklist.md", held, self.root)
+        rows = {r["id"]: r for r in self.client.get(self.url("")).get_json()}
+        self.assertEqual((rows["FF-2"]["held"], rows["FF-3"]["held"]), (True, False))
+        self.assertEqual(rows["FF-2"]["heldLine"], "Milestone 2: later (documented now, not wanted yet)")
+        self.assertEqual(file_next.next_unit(self.slug, self.root)["key"], "FF-3", "the held item is skipped")
+        r = self.client.post(self.url("/FF-2/release"))
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual(r.get_json()["lines"], ["Milestone 2: in (documented now, not wanted yet)"])
+        self.assertIn("  Other line.", self.text())
+        rows = {r["id"]: r for r in self.client.get(self.url("")).get_json()}
+        self.assertFalse(rows["FF-2"]["held"])
+        self.assertEqual(file_next.next_unit(self.slug, self.root)["key"], "FF-2", "released: it is the next one to file")
+
+    def test_release_is_refused_for_an_item_that_is_not_held_is_filed_or_unknown(self):
+        store.write_file(self.slug, "checklist.md", "# Checklist: Thing\n\n- [ ] FF-1 One <!-- -->\n- [ ] FF-2 Two <!-- task: t-a filed: 2026-12-01 -->\n  Milestone 2: later\n", self.root)
+        before = self.text()
+        for item, word in (("FF-1", "not held"), ("FF-2", "already filed"), ("FF-9", "no such item")):
+            r = self.client.post(self.url(f"/{item}/release"))
+            self.assertEqual(r.status_code, 400, item)
+            self.assertIn(word, r.get_json()["error"])
+        self.assertEqual(self.text(), before)
 
     def test_unknown_feature_is_404(self):
         self.assertEqual(self.client.get("/api/features/nope/checklist").status_code, 404)
@@ -138,14 +182,14 @@ class ChecklistRouteTests(unittest.TestCase):
 
     def test_the_real_checklist_has_ff2_hand_ticked_with_its_merge(self):
         items = {i["id"]: i for i in checklist.items(checklist.parse(
-            (repo_root / "features" / "feature-forge" / "checklist.md").read_text(encoding="utf-8")))}
+            (repo_root / "tests" / "fixtures" / "feature-forge-checklist.md").read_text(encoding="utf-8")))}
         self.assertTrue(items["FF-2"]["ticked"])
         self.assertEqual((items["FF-2"]["meta"]["manual"], items["FF-2"]["meta"]["merged"]), ("true", "de08292"))
         self.assertTrue(items["FF-3"]["ticked"] and items["FF-3"]["meta"]["merged"] == "152ddcf")
-        self.assertFalse(items["FF-4"]["ticked"])
+        self.assertTrue(items["FF-4"]["ticked"] and items["FF-4"]["meta"]["manual"] == "true")
         self.assertTrue(items["FF-5"]["ticked"] and items["FF-6"]["ticked"])
         self.assertEqual((items["FF-5"]["meta"]["merged"], items["FF-6"]["meta"]["merged"]), ("4c23ac9", "e9f3f6b"))
-        self.assertFalse(items["FF-7"]["ticked"])
+        self.assertFalse(items["FF-7"]["ticked"])          # FF-7 still has an open piece (7f, 7h)
 
 
 if __name__ == "__main__":

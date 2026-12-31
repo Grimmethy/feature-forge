@@ -18,12 +18,16 @@ WITH_SUMMARY = "- [ ] FF-1 Build the core\n  Summary: a small core module.\n  Wr
 LINT_FLAGGED = "- [ ] FF-1 Watch things\n  Check the folder every 5 minutes.\n"
 MINIMAL_BODY = "- [ ] FF-1 Tiny\n"
 
+CLAUSE_START = "Prefer a trigger over a poll or timer"
+CLAUSE_CONDITION = ("If it waits for nothing, add no trigger, no watcher and no wake-up piece.")
+CLAUSE_BAN = "Add no setInterval, no repeating timer and no sleep loop."
+
 # BEGIN EXPECTED LITERALS
-EXPECTED_PLAIN = "FF-1 of feature 'thing': Build the core\n\nRepo: alpha.\n\nWrite core.py with tests.\n\nFeature plan (for context; do only this item):\n# Plan\n\nBuild it in two steps.\n\nPrefer a trigger over a poll or timer: wake on the event that changes the state (a file change, a task-state event, a deadline trigger) and add no setInterval, no repeating timer and no sleep loop."
-EXPECTED_WITH_HEADER = "FF-1 of feature 'thing': Build the core\n\nRepo: alpha.\n\n## Steps\nWrite core.py with tests.\n\nFeature plan (for context; do only this item):\n# Plan\n\nBuild it in two steps.\n\nPrefer a trigger over a poll or timer: wake on the event that changes the state (a file change, a task-state event, a deadline trigger) and add no setInterval, no repeating timer and no sleep loop."
-EXPECTED_WITH_SUMMARY = "FF-1 of feature 'thing': Build the core\n\nRepo: alpha.\n\nSummary: a small core module.\nWrite core.py with tests.\n\nFeature plan (for context; do only this item):\n# Plan\n\nBuild it in two steps.\n\nPrefer a trigger over a poll or timer: wake on the event that changes the state (a file change, a task-state event, a deadline trigger) and add no setInterval, no repeating timer and no sleep loop."
-EXPECTED_LINT_FLAGGED = "FF-1 of feature 'thing': Watch things\n\nRepo: alpha.\n\nCheck the folder every 5 minutes.\n\nFeature plan (for context; do only this item):\n# Plan\n\nBuild it in two steps.\n\nPrefer a trigger over a poll or timer: wake on the event that changes the state (a file change, a task-state event, a deadline trigger) and add no setInterval, no repeating timer and no sleep loop."
-EXPECTED_MINIMAL_BODY = "FF-1 of feature 'thing': Tiny\n\nRepo: alpha.\n\n(no further detail in the checklist item)\n\nFeature plan (for context; do only this item):\n# Plan\n\nBuild it in two steps.\n\nPrefer a trigger over a poll or timer: wake on the event that changes the state (a file change, a task-state event, a deadline trigger) and add no setInterval, no repeating timer and no sleep loop."
+EXPECTED_PLAIN = "FF-1 of feature 'thing': Build the core\n\nRepo: alpha.\n\nWrite core.py with tests.\n\nFeature plan (for context; do only this item):\n# Plan\n\nBuild it in two steps.\n\nPrefer a trigger over a poll or timer. If this change has to wait for something, wake on the event that changes the state (a file change, a task-state event, a deadline trigger). If it waits for nothing, add no trigger, no watcher and no wake-up piece. Add no setInterval, no repeating timer and no sleep loop."
+EXPECTED_WITH_HEADER = "FF-1 of feature 'thing': Build the core\n\nRepo: alpha.\n\n## Steps\nWrite core.py with tests.\n\nFeature plan (for context; do only this item):\n# Plan\n\nBuild it in two steps.\n\nPrefer a trigger over a poll or timer. If this change has to wait for something, wake on the event that changes the state (a file change, a task-state event, a deadline trigger). If it waits for nothing, add no trigger, no watcher and no wake-up piece. Add no setInterval, no repeating timer and no sleep loop."
+EXPECTED_WITH_SUMMARY = "FF-1 of feature 'thing': Build the core\n\nRepo: alpha.\n\nSummary: a small core module.\nWrite core.py with tests.\n\nFeature plan (for context; do only this item):\n# Plan\n\nBuild it in two steps.\n\nPrefer a trigger over a poll or timer. If this change has to wait for something, wake on the event that changes the state (a file change, a task-state event, a deadline trigger). If it waits for nothing, add no trigger, no watcher and no wake-up piece. Add no setInterval, no repeating timer and no sleep loop."
+EXPECTED_LINT_FLAGGED = "FF-1 of feature 'thing': Watch things\n\nRepo: alpha.\n\nCheck the folder every 5 minutes.\n\nFeature plan (for context; do only this item):\n# Plan\n\nBuild it in two steps.\n\nPrefer a trigger over a poll or timer. If this change has to wait for something, wake on the event that changes the state (a file change, a task-state event, a deadline trigger). If it waits for nothing, add no trigger, no watcher and no wake-up piece. Add no setInterval, no repeating timer and no sleep loop."
+EXPECTED_MINIMAL_BODY = "FF-1 of feature 'thing': Tiny\n\nRepo: alpha.\n\n(no further detail in the checklist item)\n\nFeature plan (for context; do only this item):\n# Plan\n\nBuild it in two steps.\n\nPrefer a trigger over a poll or timer. If this change has to wait for something, wake on the event that changes the state (a file change, a task-state event, a deadline trigger). If it waits for nothing, add no trigger, no watcher and no wake-up piece. Add no setInterval, no repeating timer and no sleep loop."
 # END EXPECTED LITERALS
 
 
@@ -53,7 +57,7 @@ class FilingBaselineTests(unittest.TestCase):
         filing.runner = fake_runner
         filing._urlopen = fake_urlopen
 
-    def _record(self, tmp, fixture_text):
+    def _record(self, tmp, fixture_text, piece_id=None):
         root = Path(tmp) / "features"
         registry = Path(tmp) / "projects.json"
         registry.write_text(json.dumps([{"repoRoot": "/r/alpha", "pipelineDir": "/p/alpha-pipeline",
@@ -62,7 +66,7 @@ class FilingBaselineTests(unittest.TestCase):
         slug = store.create_feature("Thing", "build a thing\nrepo: alpha", root)
         store.write_file(slug, "checklist.md", "# Checklist: Thing\n\n" + fixture_text, root)
         store.write_file(slug, "plan.md", "# Plan\n\nBuild it in two steps.", root)
-        return filing.record_text(slug, "FF-1", root=root)
+        return filing.record_text(slug, "FF-1", root=root, piece_id=piece_id)
 
     def test_plain(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -88,6 +92,36 @@ class FilingBaselineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             got = self._record(tmp, MINIMAL_BODY)
         self.assertEqual(got, EXPECTED_MINIMAL_BODY)
+
+    def test_piece_ends_with_clause(self):
+        piece = '- [ ] FF-1 Build the core\n  - [ ] 1a Write core\n    Write core.py with tests.\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            got = self._record(tmp, piece, piece_id='1a')
+        self.assertIn(CLAUSE_CONDITION, got)
+        self.assertIn(CLAUSE_BAN, got)
+        self.assertTrue(got.endswith(CLAUSE_BAN))
+        self.assertTrue(got[got.index(CLAUSE_START):].startswith(CLAUSE_START))
+
+    def test_item_clause_is_final_paragraph_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            got = self._record(tmp, PLAIN)
+        self.assertEqual(got.split("\n\n")[-1], filing.STANDARD_CLAUSE)
+        self.assertEqual(got.count(filing.STANDARD_CLAUSE), 1)
+
+    def test_piece_clause_is_final_paragraph_once(self):
+        piece = '- [ ] FF-1 Build the core\n  - [ ] 1a Write core\n    Write core.py with tests.\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            got = self._record(tmp, piece, piece_id='1a')
+        self.assertEqual(got.split("\n\n")[-1], filing.STANDARD_CLAUSE)
+        self.assertEqual(got.count(filing.STANDARD_CLAUSE), 1)
+
+    def test_clause_wording(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            got = self._record(tmp, PLAIN)
+        clause = got[got.index(CLAUSE_START):]
+        self.assertTrue(clause.startswith(CLAUSE_START))
+        self.assertIn(CLAUSE_CONDITION, got)
+        self.assertIn(CLAUSE_BAN, got)
 
 
 if __name__ == "__main__":

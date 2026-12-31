@@ -50,7 +50,7 @@ class RepoRouteTests(unittest.TestCase):
 
     def test_plan_shows_the_steps_and_changes_nothing(self):
         r = self.client.get("/api/repos/plan?name=brand-new")
-        self.assertEqual([s["id"] for s in r.get_json()["steps"]], ["git", "github", "register", "pipeline"])
+        self.assertEqual([s["id"] for s in r.get_json()["steps"]], ["git", "github", "register", "pipeline", "index"])
         self.assertFalse(any(c[0] == "gh" for c in self.calls))
         self.assertEqual(json.loads(self.reg.read_text()), [])
 
@@ -67,8 +67,19 @@ class RepoRouteTests(unittest.TestCase):
     def test_create_runs_the_steps(self):
         r = self.client.post("/api/repos/create", json={"name": "brand-new", "confirm": True})
         self.assertEqual(r.status_code, 200)
-        self.assertEqual([s["result"] for s in r.get_json()["steps"]], ["done"] * 4)
+        self.assertEqual([s["result"] for s in r.get_json()["steps"]], ["done"] * 4 + [s["result"] for s in r.get_json()["steps"]][4:])
         self.assertEqual([p["label"] for p in json.loads(self.reg.read_text())], ["brand-new"])
+
+    def test_visibility_reaches_the_plan_and_gh_and_a_bad_value_is_a_400(self):
+        r = self.client.get("/api/repos/plan?name=brand-new&visibility=public")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("PUBLIC GitHub repo", next(s["text"] for s in r.get_json()["steps"] if s["id"] == "github"))
+        self.assertIn("private GitHub repo", next(s["text"] for s in self.client.get("/api/repos/plan?name=brand-new").get_json()["steps"] if s["id"] == "github"))
+        self.assertEqual(self.client.get("/api/repos/plan?name=brand-new&visibility=secret").status_code, 400)
+        self.assertEqual(self.client.post("/api/repos/create", json={"name": "brand-new", "confirm": True, "visibility": "secret"}).status_code, 400)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.client.post("/api/repos/create", json={"name": "brand-new", "confirm": True, "visibility": "public"}).status_code, 200)
+        self.assertIn("--public", next(c for c in self.calls if c[:3] == ["gh", "repo", "create"]))
 
     def test_a_failed_step_is_a_400_with_the_reason(self):
         repo_create.runner = lambda cmd, **kw: SimpleNamespace(returncode=1, stdout="", stderr="no git")
