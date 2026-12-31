@@ -91,5 +91,47 @@ class GrillRetryFeaturesTests(unittest.TestCase):
         self.assertEqual(body["round"], 3)
 
 
+    def test_retry_finds_session_in_first_feature(self):
+        """A session saved in the first of three features is found and its failed state is cleared."""
+        r = self.client.get("/api/features")
+        self.assertEqual(r.status_code, 200)
+        alpha = r.get_json()[0]["slug"]
+        sid = "chat-alpha"
+        grill.save_meta(alpha, {
+            "id": sid, "feature": alpha, "node": "feature",
+            "started": "2026-12-01T10:00:00", "saved": False,
+            "failed": {"at": "2026-12-01T11:00:00", "exit": 9, "signal": "SIGKILL",
+                       "message": "test", "last_round": 3},
+        }, self.root)
+        r = self.client.post(f"/api/grill/sessions/{sid}/retry")
+        self.assertEqual(r.status_code, 200, r.get_json())
+        body = r.get_json()
+        self.assertEqual(body["session_id"], sid)
+        self.assertEqual(body["round"], 3)
+        reloaded = grill.load_meta(alpha, sid, self.root)
+        self.assertNotIn("failed", reloaded)
+
+    def test_retry_finds_session_in_middle_feature_and_returns_round_7(self):
+        """A session saved in the middle feature with last_round 7 is found; the round is 7 and the session is not restarted."""
+        r = self.client.get("/api/features")
+        self.assertEqual(r.status_code, 200)
+        beta = r.get_json()[1]["slug"]
+        sid = "chat-beta"
+        grill.save_meta(beta, {
+            "id": sid, "feature": beta, "node": "feature",
+            "started": "2026-12-01T10:00:00", "saved": False,
+            "failed": {"at": "2026-12-01T11:00:00", "exit": 9, "signal": "SIGKILL",
+                       "message": "test", "last_round": 7},
+        }, self.root)
+        r = self.client.post(f"/api/grill/sessions/{sid}/retry")
+        self.assertEqual(r.status_code, 200, r.get_json())
+        body = r.get_json()
+        self.assertEqual(body["session_id"], sid)
+        self.assertEqual(body["round"], 7)
+        self.assertFalse(body.get("restarted"))
+        reloaded = grill.load_meta(beta, sid, self.root)
+        self.assertNotIn("failed", reloaded)
+
+
 if __name__ == "__main__":
     unittest.main()
