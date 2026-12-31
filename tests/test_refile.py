@@ -269,5 +269,42 @@ class RefileFollowerTests(Base):
         self.assertEqual(self.read("adhoc", "f-a")["dependsOn"], ["t-lost"])
 
 
+class RefileBranchTests(Base):
+    """Each test pins one branch of refile.py that the other tests walk past without noticing which way it went."""
+
+    def test_replaced_ids_has_no_blank_and_no_repeated_entries(self):
+        self.assertEqual(refile._replaced_ids({"meta": {"task": "t-lost", "refiled-from": "t-lost,t-old"}}), ["t-lost", "t-old"])
+        self.assertEqual(refile._replaced_ids({"meta": {"task": "", "refiled-from": ""}}), [])
+
+    def test_a_follower_in_a_drafting_lane_folder_is_redirected(self):
+        lane = self.pipe / "queue" / "drafting" / "lane-1"
+        lane.mkdir(parents=True)
+        (lane / "f-lane.json").write_text(json.dumps({"dependsOn": ["t-lost"], "history": []}))
+        r = refile.refile_lost(self.slug, "FF-2", self.root)
+        self.assertEqual(r["redirected"], [{"id": "f-lane", "old": "t-lost", "new": "new-1"}])
+
+    def test_a_follower_that_waits_twice_on_the_lost_task_ends_with_the_new_task_once(self):
+        self.put("adhoc", "f-twice", {"dependsOn": ["t-lost", "t-lost"], "history": []})
+        refile.refile_lost(self.slug, "FF-2", self.root)
+        self.assertEqual(json.loads((self.pipe / "queue" / "adhoc" / "f-twice.json").read_text())["dependsOn"], ["new-1"])
+
+    def test_a_pipeline_shared_by_two_projects_is_read_once(self):
+        reg = Path(os.environ["FEATUREFORGE_PROJECTS"])
+        reg.write_text(json.dumps([
+            {"repoRoot": "/r/alpha", "pipelineDir": str(self.pipe), "domainsPath": "x", "label": "alpha"},
+            {"repoRoot": "/r/alpha-2", "pipelineDir": str(self.pipe), "domainsPath": "x", "label": "alpha-2"},
+        ]))
+        self.put("adhoc", "f-a", {"dependsOn": ["t-lost"], "history": []})
+        real = refile._write_record
+
+        def refuse_a(path, rec):
+            if path.stem == "f-a":
+                raise OSError("disk full")
+            real(path, rec)
+        with mock.patch.object(refile, "_write_record", refuse_a):
+            r = refile.refile_lost(self.slug, "FF-2", self.root)
+        self.assertEqual(r["message"].count("f-a still waiting"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
