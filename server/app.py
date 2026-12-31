@@ -825,10 +825,20 @@ def create_app(root: Path | None = None) -> Flask:
 
     @app.post("/api/grill/sessions/<session_id>/retry")
     def grill_retry(session_id):
-        """Retry a failed session. Returns 201 if the session is restarted (no rounds), 409 if not failed."""
-        # Find the slug for this session_id
+        """Retry a failed session. Returns 201 if the session is restarted (no rounds), 409 if not failed, 404 if no feature holds the session."""
+        # Find the slug for this session_id by walking every feature.
+        # A feature that does not hold the session is skipped (not a hard 409),
+        # so a session saved in a later feature is still reachable.
         for slug_data in store.list_features(froot()):
             slug = slug_data["slug"]
+            try:
+                grill.load_meta(slug, session_id, froot())
+            except (grill.GrillError, store.StoreError) as e:
+                app.logger.warning(
+                    "grill_retry: %s does not hold session %s: %s",
+                    slug, session_id, e,
+                )
+                continue
             try:
                 result = grill.retry_session(slug, session_id, froot())
                 # Check if the session was restarted (no rounds)
@@ -837,7 +847,7 @@ def create_app(root: Path | None = None) -> Flask:
                 return jsonify(result), 200
             except grill.GrillError as e:
                 return jsonify({"error": str(e)}), 409
-        return jsonify({"error": "Session not found"}), 404
+        return jsonify({"error": "no such grill session"}), 404
 
     @app.get("/api/features/<slug>/grill/round")
     def grill_round(slug):
