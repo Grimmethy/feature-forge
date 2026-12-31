@@ -492,8 +492,8 @@ def list_features(root: Path | None = None) -> list[dict]:
 
 
 def search_features(root: Path | None, words) -> list[dict]:
-    """Word search over features: every query word must appear (case-insensitive substring) in the feature's title, its request.md
-    text or one of its checklist item titles, in any order. Each hit is the list_features row plus words_matched (query words found),
+    """Word search over features: a feature matches if ANY query word appears (case-insensitive substring) in the feature's title,
+    its request.md text or one of its checklist item titles. Each hit is the list_features row plus words_matched (query words found),
     title_hits (query words in the title) and checklist_hits (query words in any checklist item title). Sorted by
     title_hits + checklist_hits, highest first; ties keep the list_features order. No usable words -> []."""
     terms: list[str] = []
@@ -512,10 +512,12 @@ def search_features(root: Path | None, words) -> list[dict]:
         except StoreError:
             request_l = ""
         item_titles = [i["title"].lower() for i in parse_checklist(slug, root)]
-        if not all(t in title_l or t in request_l or any(t in it for it in item_titles) for t in terms):
+        # OR logic: a feature matches if ANY query word appears in its title, request.md, or checklist item titles.
+        if not any(t in title_l or t in request_l or any(t in it for it in item_titles) for t in terms):
             continue
         hit = dict(row)
-        hit.update(words_matched=len(terms), title_hits=sum(1 for t in terms if t in title_l),
+        hit.update(words_matched=sum(1 for t in terms if t in title_l or t in request_l or any(t in it for it in item_titles)),
+                   title_hits=sum(1 for t in terms if t in title_l),
                    checklist_hits=sum(1 for t in terms if any(t in it for it in item_titles)))
         hits.append(hit)
     hits.sort(key=lambda h: h["title_hits"] + h["checklist_hits"], reverse=True)

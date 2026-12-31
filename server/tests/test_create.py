@@ -61,6 +61,14 @@ class CheckedForDuplicatesTests(unittest.TestCase):
         r = self.post(checked_for_duplicates={})
         self.assertIn('Checked for duplicates: none, created new because: no reason given', self.request_md(r.get_json()['slug']))
 
+    def test_create_returns_slug_immediately(self):
+        r = self.post()
+        self.assertEqual(r.status_code, 201, r.get_json())
+        data = r.get_json()
+        self.assertIn('slug', data)
+        slug = data['slug']
+        self.assertTrue((self.root / slug / 'request.md').is_file())
+
     def root_clean(self):
         import shutil
         for p in list(self.root.iterdir()):

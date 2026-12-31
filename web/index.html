@@ -61,6 +61,8 @@ form.nf textarea{min-height:180px}
 #dupq{border:1px solid var(--accent);border-radius:6px;padding:10px;display:flex;flex-direction:column;gap:8px}
 #dupq[hidden]{display:none}
 #dupq button{min-height:44px;font:inherit}
+.created-msg{padding:8px 12px;font-size:13px;color:var(--ok);border:1px solid var(--ok);border-radius:6px;background:rgba(95,179,122,.1)}
+.created-msg a{color:var(--ok)}
 #toast{position:fixed;right:16px;bottom:16px;background:var(--panel);border:1px solid var(--accent);border-radius:8px;padding:8px 14px;opacity:0;pointer-events:none}
 #toast.show{animation:fade 4s forwards}@keyframes fade{0%,80%{opacity:1}100%{opacity:0}}
 #grill{width:430px;min-width:340px;border-left:1px solid var(--line);background:var(--panel);display:none;flex-direction:column}
@@ -477,7 +479,25 @@ async function doCreate(){
   if(creating)return;creating=true;   // a slow host (30 s under IO pressure) invited a second press and a duplicate entry
   const go=$('nfgo');if(go){go.disabled=true;go.textContent='Creating...'}
   try{const payload={title:$('nt').value,request:$('nr').value};if(dupInfo)payload.checked_for_duplicates=dupInfo;
-    const r=await post('/api/features',payload);dupInfo=null;await loadLibrary();await openFeature(r.slug)}
+    const r=await post('/api/features',payload);dupInfo=null;await loadLibrary();
+    const slug=r.slug||r.id;
+    if(slug){
+      // Clear the form and show a Created success message with a link to the new entry.
+      const form=$('nf'),box=$('similar');
+      if(form){form.value='';form.reset&&form.reset()}
+      if($('nt'))$('nt').value='';
+      if($('nr'))$('nr').value='';
+      if(box){box.hidden=true;box.replaceChildren()}
+      const msg=document.createElement('div');msg.id='createdMsg';msg.className='created-msg';
+      const link=document.createElement('a');link.href='#';link.textContent='View entry '+slug;
+      link.onclick=ev=>{ev.preventDefault();openFeature(slug)};
+      msg.appendChild(document.createTextNode('Created '));msg.appendChild(link);
+      const prev=$('createdMsg');if(prev)prev.remove();
+      const submitDiv=form?form.querySelector('[id="nfgo"]')?.parentElement:null;
+      if(submitDiv)submitDiv.before(msg);
+      else if(form)form.before(msg);
+    }
+    await openFeature(slug)}
   catch(e){toast(e.message);if(go){go.disabled=false;go.textContent='Create'}}
   finally{creating=false}
 }

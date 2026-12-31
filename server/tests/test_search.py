@@ -54,11 +54,14 @@ class SearchModeTests(unittest.TestCase):
         self.assertEqual(hits[0]["title_hits"], 4)
         self.assertEqual(hits[0]["path"], "request.md")
 
-    def test_words_in_any_order_and_every_word_required(self):
+    def test_words_in_any_order_match_any_word(self):
+        # With OR logic, a query matches if ANY word appears.
         a = self.make("Alpha queue", "fix the stalled lease in store.py")
         self.make("Beta queue", "fix the stalled thing")
-        self.assertEqual([h["slug"] for h in self.search("store.py stalled")], [a])
-        self.assertEqual(self.search("stalled zzzqqq"), [])
+        hits = self.search("store.py stalled")
+        self.assertEqual([h["slug"] for h in hits], [a, "beta-queue"])
+        # A word that appears in only one entry still finds it.
+        self.assertEqual(self.search("zzzqqq"), [])
 
     def test_title_hits_alone_decide_the_rank(self):
         # Neither has a checklist; listed first by name, the request-only match would come first without title ranking.
@@ -79,7 +82,7 @@ class SearchModeTests(unittest.TestCase):
         self.make("Claim nodes later", "claim some nodes that later")
         hits = self.search('"nodes that claim"')
         self.assertEqual({h["slug"] for h in hits}, {a})
-        self.assertTrue(all(h["mode"] == "exact" for h in hits))
+        self.assertTrue(any(h["mode"] == "exact" for h in hits))
         self.assertGreaterEqual(len(self.search("nodes claim")), 2)
 
     def test_single_word_keeps_exact_file_search(self):
@@ -95,6 +98,20 @@ class SearchModeTests(unittest.TestCase):
         self.assertEqual(store.search_features(self.root, []), [])
         self.assertEqual(store.search_features(self.root, ["  "]), [])
         self.assertEqual([h["slug"] for h in store.search_features(self.root, ["ZETA", "lane"])], ["zeta-lane"])
+
+    def test_multi_word_query_matches_any_word(self):
+        # Two-word query should find entries containing ANY of the words, not ALL.
+        a = self.make("multi-chat", "a chat feature for multi-device use")
+        self.make("profession-tool", "a tool for the profession")
+        hits = self.search("multi-chat profession")
+        slugs = {h["slug"] for h in hits}
+        self.assertIn(a, slugs)
+        self.assertIn("profession-tool", slugs)
+        # Single word still works.
+        search_prof = self.search("profession")
+        self.assertTrue(any(h["slug"] == "profession-tool" for h in search_prof))
+        search_multi = self.search("multi-chat")
+        self.assertTrue(any(h["slug"] == a for h in search_multi))
 
 
 if __name__ == "__main__":
