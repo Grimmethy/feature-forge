@@ -24,7 +24,7 @@ import markdown as md
 from flask import Flask, Response, abort, g, jsonify, request, send_from_directory, stream_with_context
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import adopt_cases, checklist, checklist_deps, checklist_guard, checkoff, courtesy_star, failure_states, feature_search_runner, filing, goal_tags, grill, grill_rounds, order_sync, pins as pins_mod, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, order_moves, rank_push, refile, repo_create, search_utils, stall, startup_sync, status, store, views  # noqa: E402
+from server.core import adopt_cases, checklist, checklist_deps, checklist_guard, checkoff, courtesy_star, failure_states, feature_search_runner, filing, goal_tags, grill, grill_rounds, order_sync, pins as pins_mod, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, order_moves, rank_push, refile, repo_create, repo_index_cache, search_utils, stall, startup_sync, status, store, views  # noqa: E402
 from server.core.grill_rounds import GrillRoundError
 from server.core.derive_steps import _STEP_DEFS, derive_steps  # noqa: E402
 from server.merge_trigger import MergeSweepTrigger  # noqa: E402
@@ -485,7 +485,9 @@ def create_app(root: Path | None = None) -> Flask:
         body = request.get_json(silent=True) or {}
         if body.get("confirm") is not True:
             return jsonify({"error": "send confirm: true after showing the steps"}), 400
-        return jsonify({"steps": repo_create.create(body.get("name", ""), visibility=body.get("visibility", "private"))})
+        steps = repo_create.create(body.get("name", ""), visibility=body.get("visibility", "private"))
+        repo_index_cache.clear_repo_index_cache()
+        return jsonify({"steps": steps})
 
     @app.get("/api/views/board")
     def view_board():
@@ -751,7 +753,8 @@ def create_app(root: Path | None = None) -> Flask:
     @app.get("/api/repos")
     def repos():
         registered = repo_create._registered_names()
-        return jsonify([{**r, "registered": r.get("name") in registered} for r in grill.repo_index()])
+        index = repo_index_cache.get_repo_index(grill.repo_index, ttl_ms=REPO_INDEX_TTL_MS)
+        return jsonify([{**r, "registered": r.get("name") in registered} for r in index])
 
     @app.get("/api/repos/unregistered")
     def repos_unregistered():
