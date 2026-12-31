@@ -21,6 +21,7 @@ from . import grill_seed
 from . import principles as principles_mod
 from . import reuse
 from . import failure_states
+from . import repo_index_cache
 
 PROTOCOL_PATH = Path(__file__).resolve().parents[2] / "Docs" / "GRILL_PROTOCOL.md"
 DEFAULT_ACCOUNT = "claude-main"
@@ -333,7 +334,7 @@ def build_seed(slug: str, root: Path | None = None, repos: Path | None = None, p
         target = (f"The owner named a NEW repo `{tgt['name']}` that does not exist yet (it would live at `{tgt['path']}`). "
                   "Read the existing repos listed below for conventions.")
     else:
-        index = "\n".join(f"- `{r['name']}`: {r['summary']}" for r in repo_index(repos))
+        index = "\n".join(f"- `{r['name']}`: {r['summary']}" for r in repo_index_cache.get_repo_index(lambda: repo_index(repos)))
         add("existing repositories", index)
         target = ("No target repo is chosen yet. Question 1 of your first round MUST be the repo: recommend an existing repo "
                   "from the list below or a new one (propose its name), say why, and let the owner decide.")
