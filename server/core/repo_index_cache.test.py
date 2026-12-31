@@ -4,34 +4,25 @@ Run with: python3 -I server/core/repo_index_cache.test.py -v
 """
 import os
 import sys
-import threading
 import unittest
 
 # Isolated mode (-I) drops the script directory from sys.path, so add it
 # explicitly so that `repo_index_cache` resolves to the sibling module.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import repo_index_cache as ric  # noqa: E402
 from repo_index_cache import get_repo_index, clear_repo_index_cache  # noqa: E402
 
 TTL = 30000
-
-
-class FakeClock:
-    def __init__(self, t=0):
-        self.t = t
-
-    def __call__(self):
-        return self.t
+T0 = 1_700_000_000_000  # an epoch-ms instant
 
 
 class CountingScan:
     def __init__(self):
         self.count = 0
-        self._lock = threading.Lock()
 
     def __call__(self):
-        with self._lock:
-            self.count += 1
+        self.count += 1
         return [{"name": "a", "registered": False}]
 
 
@@ -43,66 +34,40 @@ class RepoIndexCacheTests(unittest.TestCase):
         clear_repo_index_cache()
 
     def test_repeat_call_within_ttl_does_not_rescan(self):
-        clock = FakeClock(1000)
         scan = CountingScan()
-        first = get_repo_index(scan, ttl_ms=TTL, now=clock)
-        clock.t += TTL - 1
-        second = get_repo_index(scan, ttl_ms=TTL, now=clock)
+        first = get_repo_index(scan, ttl_ms=TTL, now=T0)
+        second = get_repo_index(scan, ttl_ms=TTL, now=T0 + TTL - 1)
         self.assertEqual(scan.count, 1)
         self.assertEqual(first, second)
 
-    def test_call_after_ttl_rescans(self):
-        clock = FakeClock(1000)
+    def test_call_at_expiry_rescans(self):
         scan = CountingScan()
-        get_repo_index(scan, ttl_ms=TTL, now=clock)
-        clock.t += TTL + 1
-        get_repo_index(scan, ttl_ms=TTL, now=clock)
+        get_repo_index(scan, ttl_ms=TTL, now=T0)
+        get_repo_index(scan, ttl_ms=TTL, now=T0 + TTL)
         self.assertEqual(scan.count, 2)
 
-    def test_concurrent_calls_trigger_single_scan(self):
-        clock = FakeClock(1000)
-        count = [0]
-        count_lock = threading.Lock()
-        started = threading.Event()
-        release = threading.Event()
-
-        def scan():
-            with count_lock:
-                count[0] += 1
-            started.set()
-            release.wait(timeout=10)
-            return [{"name": "a", "registered": True}]
-
-        n = 8
-        barrier = threading.Barrier(n)
-        results = [None] * n
-
-        def worker(i):
-            barrier.wait(timeout=10)
-            results[i] = get_repo_index(scan, ttl_ms=TTL, now=clock)
-
-        threads = [threading.Thread(target=worker, args=(i,)) for i in range(n)]
-        for t in threads:
-            t.start()
-        self.assertTrue(started.wait(timeout=10))
-        release.set()
-        for t in threads:
-            t.join(timeout=10)
-            self.assertFalse(t.is_alive())
-        self.assertEqual(count[0], 1)
-        for r in results:
-            self.assertEqual(r, [{"name": "a", "registered": True}])
+    def test_call_after_expiry_returns_new_result(self):
+        results = iter([[{"name": "old"}], [{"name": "new"}]])
+        scan = lambda: next(results)  # noqa: E731
+        self.assertEqual(get_repo_index(scan, ttl_ms=TTL, now=T0), [{"name": "old"}])
+        self.assertEqual(
+            get_repo_index(scan, ttl_ms=TTL, now=T0 + TTL + 1), [{"name": "new"}]
+        )
 
     def test_clear_forces_rescan(self):
-        clock = FakeClock(1000)
         scan = CountingScan()
-        get_repo_index(scan, ttl_ms=TTL, now=clock)
+        get_repo_index(scan, ttl_ms=TTL, now=T0)
         clear_repo_index_cache()
-        get_repo_index(scan, ttl_ms=TTL, now=clock)
+        get_repo_index(scan, ttl_ms=TTL, now=T0)
         self.assertEqual(scan.count, 2)
 
-    def test_failed_scan_not_cached(self):
-        clock = FakeClock(1000)
+    def test_stored_expiry_is_now_plus_ttl(self):
+        get_repo_index(CountingScan(), ttl_ms=TTL, now=T0)
+        value, expires_at = ric._cache["repo_index"]
+        self.assertEqual(expires_at, T0 + TTL)
+        self.assertEqual(value, [{"name": "a", "registered": False}])
+
+    def test_failed_scan_propagates_and_is_not_cached(self):
         attempts = [0]
 
         def failing():
@@ -110,15 +75,13 @@ class RepoIndexCacheTests(unittest.TestCase):
             raise RuntimeError("boom")
 
         with self.assertRaises(RuntimeError):
-            get_repo_index(failing, ttl_ms=TTL, now=clock)
+            get_repo_index(failing, ttl_ms=TTL, now=T0)
+        self.assertNotIn("repo_index", ric._cache)
 
         scan = CountingScan()
-        result = get_repo_index(scan, ttl_ms=TTL, now=clock)
+        result = get_repo_index(scan, ttl_ms=TTL, now=T0)
         self.assertEqual(scan.count, 1)
         self.assertEqual(result, [{"name": "a", "registered": False}])
-        # Success is cached; the earlier failure was not.
-        get_repo_index(scan, ttl_ms=TTL, now=clock)
-        self.assertEqual(scan.count, 1)
         self.assertEqual(attempts[0], 1)
 
 

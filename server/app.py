@@ -35,6 +35,7 @@ WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 SNIPPET = 60
 SEARCH_CAP = 200
 REPO_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
+REPO_INDEX_TTL_MS = 30000
 
 
 def _md_files(slug: str, root: Path | None) -> list[Path]:
