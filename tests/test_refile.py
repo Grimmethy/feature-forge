@@ -215,5 +215,59 @@ class RefileWaitsAndPremiumTests(Base):
         self.assertIn("wait", r["message"])
 
 
+class RefileFollowerTests(Base):
+    """Followers waiting on a refiled task are pointed at the new last task; waits on live tasks are left alone."""
+
+    def setUp(self):
+        super().setUp()
+        (self.pipe / "queue" / "blocked").mkdir(exist_ok=True)
+
+    def read(self, state, tid):
+        return json.loads((self.pipe / "queue" / state / f"{tid}.json").read_text())
+
+    def test_a_follower_waiting_on_the_lost_task_is_redirected_to_the_new_last_task(self):
+        self.put("adhoc", "f-adhoc", {"title": "follower", "dependsOn": ["t-lost"], "history": []})
+        r = refile.refile_lost(self.slug, "FF-2", self.root)
+        self.assertEqual(r["tasksCreated"], ["new-1"])
+        rec = self.read("adhoc", "f-adhoc")
+        self.assertEqual(rec["dependsOn"], ["new-1"])
+        ev = rec["history"][-1]
+        self.assertEqual(ev["stage"], "redirect")
+        self.assertEqual(ev["detail"]["old"], "t-lost")
+        self.assertEqual(ev["detail"]["new"], "new-1")
+        self.assertEqual(ev["detail"]["item"], "FF-2")
+        self.assertTrue(ev["at"])
+        self.assertEqual(r["redirected"], [{"id": "f-adhoc", "old": "t-lost", "new": "new-1"}])
+
+    def test_a_follower_waiting_on_a_live_task_keeps_its_wait_unchanged(self):
+        self.put("review", "f-live", {"title": "follower", "dependsOn": ["t-review"], "history": []})
+        path = self.pipe / "queue" / "review" / "f-live.json"
+        before = path.read_bytes()
+        r = refile.refile_lost(self.slug, "FF-2", self.root)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(r["redirected"], [])
+
+    def test_a_mixed_wait_keeps_the_live_entry_and_its_order(self):
+        self.put("blocked", "f-mixed", {"dependsOn": ["t-review", "t-lost"], "history": []})
+        refile.refile_lost(self.slug, "FF-2", self.root)
+        self.assertEqual(self.read("blocked", "f-mixed")["dependsOn"], ["t-review", "new-1"])
+
+    def test_a_follower_that_cannot_be_written_is_named_and_the_others_still_move(self):
+        self.put("adhoc", "f-a", {"dependsOn": ["t-lost"], "history": []})
+        self.put("adhoc", "f-b", {"dependsOn": ["t-lost"], "history": []})
+        real = refile._write_record
+
+        def refuse_a(path, rec):
+            if path.stem == "f-a":
+                raise OSError("disk full")
+            real(path, rec)
+        with mock.patch.object(refile, "_write_record", refuse_a):
+            r = refile.refile_lost(self.slug, "FF-2", self.root)
+        self.assertIn("f-a still waiting on archived t-lost", r["message"])
+        self.assertEqual([m["id"] for m in r["redirected"]], ["f-b"])
+        self.assertEqual(self.read("adhoc", "f-b")["dependsOn"], ["new-1"])
+        self.assertEqual(self.read("adhoc", "f-a")["dependsOn"], ["t-lost"])
+
+
 if __name__ == "__main__":
     unittest.main()

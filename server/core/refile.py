@@ -12,6 +12,7 @@ and the same lost task is never refiled twice. Nothing refiles by itself: this r
 """
 from __future__ import annotations
 
+import json
 import time
 from pathlib import Path
 
@@ -37,6 +38,73 @@ def _project_of(slug: str, entry: dict, root):
     stamp = filing.parse_pipeline_stamp(entry["meta"].get("pipeline") or "")
     state, rec, project = status._find_in_projects(filing.all_projects(), preferred, old, stamp)
     return project, state, rec or {}
+
+
+OPEN_QUEUE_STATES = ("adhoc", "pending", "drafting", "review", "approved", "awaiting-confirm", "blocked", "needs-clarification", "coordinating")
+
+
+def _replaced_ids(entry: dict) -> list[str]:
+    """The task ids a refile replaces: the entry's current task header and the ids it was refiled from before."""
+    out: list[str] = []
+    for x in [entry["meta"].get("task") or ""] + (entry["meta"].get("refiled-from") or "").split(","):
+        if x and x not in out:
+            out.append(x)
+    return out
+
+
+def _write_record(path: Path, rec: dict) -> None:
+    path.write_text(json.dumps(rec, indent=2), encoding="utf-8")
+
+
+def _redirect_followers(replaced: list[str], new_id: str, item_id: str, stamp: str) -> tuple[list[dict], list[str]]:
+    """Point each open queue record whose dependsOn names a replaced id at new_id, in every registered pipeline.
+    Returns (moved records as {id, old, new}, messages for followers that could not be moved)."""
+    moved: list[dict] = []
+    problems: list[str] = []
+    if not replaced:
+        return moved, problems
+    pipelines: list[str] = []
+    for project in filing.all_projects():
+        if project.get("pipelineDir") and project["pipelineDir"] not in pipelines:
+            pipelines.append(project["pipelineDir"])
+    for pipe in pipelines:
+        for state in OPEN_QUEUE_STATES:
+            folder = Path(pipe) / "queue" / state
+            if not folder.is_dir():
+                continue
+            paths = sorted(folder.glob("*.json"))
+            if state == "drafting":          # drafting also keeps one folder per worker lane
+                paths += sorted(folder.glob("*/*.json"))
+            for p in paths:
+                try:
+                    rec = json.loads(p.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    problems.append(f"{p.stem} could not be read, so it was not checked for a wait on a replaced task")
+                    continue
+                deps = rec.get("dependsOn") if isinstance(rec, dict) else None
+                if not isinstance(deps, list):
+                    continue
+                hit = [dep for dep in deps if dep in replaced]          # exact ids only
+                if not hit:
+                    continue
+                old = ",".join(hit)
+                new_deps: list[str] = []
+                for dep in deps:
+                    value = new_id if dep in replaced else dep
+                    if value == new_id and new_id in new_deps:
+                        continue
+                    new_deps.append(value)
+                history = rec.get("history") if isinstance(rec.get("history"), list) else []
+                history.append({"at": stamp, "stage": "redirect", "detail": {"old": old, "new": new_id, "item": item_id}})
+                rec["dependsOn"] = new_deps
+                rec["history"] = history
+                try:
+                    _write_record(p, rec)
+                except (OSError, ValueError) as e:
+                    problems.append(f"{p.stem} still waiting on archived {old} (its redirect to {new_id} was not written: {e})")
+                    continue
+                moved.append({"id": p.stem, "old": old, "new": new_id})
+    return moved, problems
 
 
 def _piece_tasks(project: dict, rec: dict, unbuilt: list[str]) -> list[tuple[str, str]]:
@@ -66,6 +134,7 @@ def refile_lost(slug: str, item_id: str, root: Path | None = None, piece: str | 
         raise FilingError(f"{key} was never filed: press File instead")
     if old in [x for x in (entry["meta"].get("refiled-from") or "").split(",") if x]:
         raise FilingError(f"{key}: task {old} was already refiled")
+    replaced = _replaced_ids(entry)                   # collected before filing: the ids this refile replaces
     project, state, rec = _project_of(slug, entry, root)
     if project is None:
         raise FilingError(f"{key}: task {old} is in no registered pipeline, so it cannot be refiled from here")
@@ -100,7 +169,7 @@ def refile_lost(slug: str, item_id: str, root: Path | None = None, piece: str | 
         created.append(task)
         waits = [task]
     if not created:
-        return {"id": item_id, "piece": piece, "refiledFrom": old, "tasksCreated": [], "message": " ".join(problems)}
+        return {"id": item_id, "piece": piece, "refiledFrom": old, "tasksCreated": [], "redirected": [], "message": " ".join(problems)}
     if premium:
         for task in created:
             try:
@@ -122,7 +191,9 @@ def refile_lost(slug: str, item_id: str, root: Path | None = None, piece: str | 
         checklist.update_piece(it, piece, meta)
     it["dirty"] = True
     filing._write_entries(slug, entries, root)
-    out = {"id": item_id, "piece": piece, "refiledFrom": old, "tasksCreated": created}
+    moved, redirect_problems = _redirect_followers(replaced, created[-1], item_id, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+    problems += redirect_problems
+    out = {"id": item_id, "piece": piece, "refiledFrom": old, "tasksCreated": created, "redirected": moved}
     if problems:
         out["message"] = " ".join(problems)
     return out
