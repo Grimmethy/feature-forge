@@ -788,7 +788,7 @@ async function gReopen(sid,btn){
     (r.transcript||[]).forEach((e,i)=>{const t=e.text!=null?e.text:e.content;if(!t)return;
       if(i===0&&e.role==='user'&&r.meta.seeded)gadd('sys','Interview opened (the opening prompt is not shown).');else gadd(e.role==='user'?'me':'',t)});
     G={sid:r.meta.id,slug,node:r.meta.node||'feature',info:r.meta};gUnsaved=false;$('gresume').innerHTML='';
-    $('gstart').parentElement.style.display='none';$('gin').style.display='flex';$('grill').setAttribute('data-state','ready');gadd('sys','Session reopened. Send your answer to continue.')}
+    $('gstart').parentElement.style.display='none';$('gin').style.display='flex';$('grill').setAttribute('data-state','ready');gadd('sys','Session reopened. Send your answer to continue.');if(r.meta.failed)gDrawRetry(r.meta.id)}
   catch(e){btn.disabled=false;gadd('sys','Could not reopen the session: '+e.message)}}
 $('gresume').onclick=ev=>{const b=ev.target.closest('[data-resume]');if(b)gReopen(b.dataset.resume,b)};
 // The text for a failed Grill turn: the event's error or message, else the thrown value as text. An error event or throw with no text at all
@@ -803,7 +803,7 @@ async function gstream(url,body){
   if(G&&G.info){const t=document.createElement('small');t.className='gmodel';t.setAttribute('data-testid','grill-reply-model');t.textContent=renderModelLabel(G.info).label;bub.before(t)}
   try{
     const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
-    if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.error||r.status)}
+    if(!r.ok){if(r.status===409)gDrawRetry(G&&G.sid);const j=await r.json().catch(()=>({}));throw new Error(j.error||r.status)}
     const rd=r.body.getReader(),dec=new TextDecoder();let buf='';
     for(;;){const{value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
       let i;while((i=buf.indexOf('\n\n'))>=0){const fr=buf.slice(0,i);buf=buf.slice(i+2);
@@ -815,8 +815,11 @@ async function gstream(url,body){
     if(!bub.textContent)bub.textContent='(no reply)';gUnsaved=true;
   }catch(e){bub.className='gm sys';bub.textContent=gErrText(e)?'Error: '+gErrText(e):'(the reply stopped without a reason)';$('gsend').disabled=false;return false}
   $('gsend').disabled=false;$('grill').setAttribute('data-state','ready');return true}
-function gKilled(ev){const d=gadd('sys',(ev.message||'The interviewer was stopped.')+' Nothing was lost.');const b=document.createElement('button');b.textContent='Retry';b.onclick=()=>gRetry(ev.session_id||(G&&G.sid),b);d.appendChild(b)}
-async function gRetry(sid,b){b.disabled=true;try{const r=await post(`/api/grill/sessions/${sid}/retry`,{});b.remove();gadd('sys',`Retried from round ${r.round}. Send your answer to continue.`)}catch(e){b.disabled=false;gadd('sys','Retry failed: '+e.message)}}
+function gKilled(ev){gDrawRetry(ev.session_id||(G&&G.sid),gadd('sys',(ev.message||'The interviewer was stopped.')+' Nothing was lost.'))}
+// One Retry button for a failed Grill turn: a killed turn, a refused Send (409), or a reopened failed session. The one drawn before is removed first, so the page never shows two.
+let gRetryBtn=null;
+function gDrawRetry(sid,host){if(gRetryBtn&&gRetryBtn.remove)gRetryBtn.remove();const d=host||gadd('sys','The last turn did not finish.');const b=document.createElement('button');b.textContent='Retry';b.onclick=()=>gRetry(sid||(G&&G.sid),b);d.appendChild(b);gRetryBtn=b;return b}
+async function gRetry(sid,b){b.disabled=true;try{const r=await post(`/api/grill/sessions/${sid}/retry`,{});b.remove();gadd('sys',`Retried from round ${r.round}. Send your answer to continue.`)}catch(e){b.disabled=false;gadd('sys','Retry failed: '+gErrText(e))}}
 $('bGrill').onclick=()=>{if(!G)gNode='feature';openGrill()};
 $('gclose').onclick=()=>{$('grill').style.display='none'};
 $('gstart').onclick=async()=>{
