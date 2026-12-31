@@ -48,3 +48,50 @@ def normalise_title(raw):
             return (None, f"{label}: title contains comment mark \"{mark}\"")
 
     return (title, None)
+
+
+# A piece id is one digit, one lowercase letter, then an optional trailing digit
+# (1a, 2b, 3b1). It is anchored at both ends, so 10x does not match.
+ID_RE = re.compile(r"^\d[a-z]\d?$")
+
+# A full stop followed by whitespace or end of text. 1.2 is not a cut point.
+_FULL_STOP = re.compile(r"\.(?=\s|$)")
+
+
+def is_id_only(title, piece_id):
+    """True when the title is empty or equals the piece id."""
+    text = " ".join(str(title or "").split())
+    if not text:
+        return True
+    return text == str(piece_id or "").strip()
+
+
+def title_from_body(body):
+    """Cut the body at its first full stop or colon, whichever comes first."""
+    text = str(body or "")
+    cuts = []
+    m = _FULL_STOP.search(text)
+    if m:
+        cuts.append(m.start())
+    colon = text.find(":")
+    if colon != -1:
+        cuts.append(colon)
+    if cuts:
+        text = text[:min(cuts)]
+    return " ".join(text.split())
+
+
+def resolve_piece_title(title, piece_id, body):
+    """Return (title, None), (derived_title, None), or (None, reason).
+
+    A real title passes through unchanged. An id-only title is replaced by
+    the body's first sentence, run through normalise_title so the length and
+    comment-mark rules stay in one place. If the body yields nothing, the
+    result is (None, reason) and the caller must refuse the piece.
+    """
+    if not is_id_only(title, piece_id):
+        return (title, None)
+    derived = title_from_body(body)
+    if not derived:
+        return (None, f"piece {piece_id}: title is only its id and the body yields no title")
+    return normalise_title(derived)
