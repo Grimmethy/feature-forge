@@ -49,3 +49,27 @@ test('anything that is not lost work gets no Refile button', () => {
 test('the Refile button escapes the item id', () => {
   assert.doesNotMatch(refileButton(lostHub, '<x>', ''), /<x>/);
 });
+
+// Mutant kill notes (checked by reading web/lost-work.js):
+// - lostWide kills a tag that reports total instead of merged (would read "5 of 5").
+// - lostWide kills a refile count of total minus merged (would read 4, not 2); lostHub cannot, since 3 - 2 = 1 = unbuilt.length.
+// - the isLostWork-true test kills isLostWork returning false for lost hubs.
+// - the piece-escape test kills a refile button that writes the piece id unescaped.
+const lostWide = { state: LOST_WORK, status: 'coordinating', reason: 'lost work: needs rework; 1 of 5 pieces merged', lost: { merged: 1, total: 5, unbuilt: ['p2', 'p4'] } };
+
+test('a wide lost hub counts its merged pieces, not its total, and asks for its unbuilt pieces only', () => {
+  assert.match(lostWorkTag(lostWide), /\(1 of 5 pieces merged\)/);
+  assert.match(refileButton(lostWide, 'FF-3', ''), /the 2 unbuilt piece\(s\)/);
+});
+
+test('lost work is recognised as lost work', () => {
+  assert.strictEqual(isLostWork(lostHub), true);
+  assert.strictEqual(isLostWork(lostWide), true);
+  assert.strictEqual(isLostWork({ state: LOST_WORK }), true);
+});
+
+test('the Refile button escapes the piece id', () => {
+  const b = refileButton(lostHub, 'FF-1', '"><x');
+  assert.doesNotMatch(b, /<x/);
+  assert.match(b, /data-refilepiece="&quot;&gt;&lt;x"/);
+});
