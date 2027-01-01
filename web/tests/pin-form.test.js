@@ -188,6 +188,7 @@ test('a tap on a set pin removes it and frees its place', async () => {
   const p = listPage(answers(() => ({ unreadable: false, pins: PINS })));
   await p.load();
   p.tapPin('apple');
+  await new Promise((r) => setImmediate(r));
   assert.deepEqual(p.sent, ['/api/pins/apple/unpin']);
   p.tapPin('cherry');
   assert.equal(p.$('pfTaken').textContent, 'Taken places: 1');

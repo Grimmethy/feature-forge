@@ -214,7 +214,10 @@ let pinnedSlugs=new Set(),pinPlaces=new Map(),pinsUnreadable=false;
 // Runs with every load of the list (loadLibrary), before it is drawn. A failed read keeps the pins known so far and says so above the list.
 async function loadPins(){let bad=false;try{const r=await api('/api/pins');if(r.unreadable)bad=true;else{const pins=r.pins||{};pinnedSlugs=new Set(Object.keys(pins));pinPlaces=new Map(Object.entries(pins).map(([slug,p])=>[slug,p.position]))}}catch(e){bad=true}
   pinsUnreadable=bad;const el=$('pinsStatus');el.className=bad?'unreadable':'';el.style.display=bad?'':'none';el.textContent=bad?'⚠ Pins unreadable':''}
-document.addEventListener('click',e=>{const b=e.target.closest('[data-pin]');if(!b)return;e.preventDefault();const slug=b.dataset.pin;if(pinnedSlugs.has(slug)){fetch(`/api/pins/${slug}/unpin`,{method:'POST'});pinnedSlugs.delete(slug);pinPlaces.delete(slug);b.classList.remove('on');b.textContent='📍';b.title='Pin this feature';}else openPinForm(b,slug);});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-pin]');if(!b)return;e.preventDefault();const slug=b.dataset.pin;if(pinnedSlugs.has(slug)){unpinPin(b,slug);}else openPinForm(b,slug);});
+// Unpin: local state changes only after the server confirms. On failure the pin stays, the status line says why, and loadPins() reconciles with the server.
+async function unpinPin(b,slug){let r;try{r=await fetch(`/api/pins/${slug}/unpin`,{method:'POST'});}catch(e){pinsFailed(`Unpin failed: ${e.message}`);return;}if(!r.ok){const d=await r.json().catch(()=>({}));pinsFailed(d.error||`Unpin failed (status ${r.status})`);return;}pinnedSlugs.delete(slug);pinPlaces.delete(slug);b.classList.remove('on');b.textContent='📍';b.title='Pin this feature';}
+function pinsFailed(msg){loadPins().then(()=>{const el=$('pinsStatus');el.className='unreadable';el.style.display='';el.textContent=msg;});}
 // Pin form (the card's pin button opens it; no native dialog). Taken places are 0-based positions in pinPlaces.
 function takenPlaces(){return [...pinPlaces.values()].map(p=>p+1).sort((a,b)=>a-b);}
 function pinCheckPlace(v,takenPos){const s=String(v).trim(),n=Number(s);if(s===''||!Number.isInteger(n)||n<1)return 'Place must be a whole number, 1 or more (1 is the top).';if(takenPos.includes(n-1))return 'Place '+n+' is already taken.';return null;}
