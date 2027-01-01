@@ -302,6 +302,7 @@ function piecesHtml(i){if(!(i.pieces||[]).length)return '';
 function fileConfirmHtml(id,n){const what=n>1?`File ${n} pieces?`:'File this item?';
   return `<span class="fileconfirm" data-fileconfirm="${esc(id)}"><small class="warn">${esc(what)}</small> <button class="primary" data-file="${esc(id)}" data-confirmed="1">Confirm</button><button data-filecancel="${esc(id)}">Cancel</button></span>`}
 function actionsHtml(i){const m=i.meta||{};let h='';
+  if(!i.ticked&&!i.locked&&!i.pieceTotal)h+=`<button data-adopt="${esc(i.id)}" title="Adopt an existing adhoc task into this item">Adopt task</button>`;
   if(!i.ticked){
     if(m.refused)h+=`<small class="warn" data-refused="${esc(i.id)}" style="display:block;overflow-wrap:anywhere">Not filed automatically: ${esc(m.refused)}</small>`;
     h+=`<button data-flag="premium" data-id="${esc(i.id)}" data-val="${m.premium==='true'?'false':'true'}" aria-pressed="${m.premium==='true'}" title="Premium puts the task at the front of the queue">${m.premium==='true'?'Premium: on':'Premium: off'}</button>`;
@@ -328,6 +329,9 @@ async function runSweep(dryRun){showDetail();clearMain();showButtons(false);$('t
   $('view').innerHTML=checkoffView.sweepHtml(r);
   const b=$('bSweepTick');if(b)b.onclick=()=>runSweep(false);
   if(!dryRun)loadLibrary().catch(()=>{})}
+function adoptForm(id){return `<form class="adopt-form" data-adopt-form="${esc(id)}"><label>Adhoc task id<input name="task" type="text" required></label> <button class="primary" type="submit">Adopt</button> <small class="warn" data-adopt-error></small></form>`}
+document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('[data-adopt]');if(!b)return;const row=b.closest('.row');if(!row||row.querySelector('form.adopt-form'))return;row.insertAdjacentHTML('beforeend',adoptForm(b.dataset.adopt))});
+document.addEventListener('submit',async ev=>{const f=ev.target;if(!f.matches||!f.matches('form.adopt-form'))return;ev.preventDefault();const id=f.dataset.adoptForm;const err=f.querySelector('[data-adopt-error]');err.textContent='';const task=f.elements.task.value.trim();try{const r=await fetch(`/api/features/${encodeURIComponent(cur)}/checklist/${encodeURIComponent(id)}/adopt`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task})});if(!r.ok){let j=null;try{j=JSON.parse(await r.text())}catch{}err.textContent=(j&&(j.error||j.message))||('Not adopted: '+(r.status||'no response'));return}msItems=await api(`/api/features/${cur}/checklist`);msDraw()}catch(e){err.textContent='Not adopted: '+((e&&e.message)||String(e))}});
 function checklistAddForm(){return `<form class="nf" id="checklist-add-form"><h3>Add item</h3>
 <label>Title<input id="item-title" name="title" type="text" required></label>
 <label>Body<textarea id="item-body" name="body"></textarea></label>
