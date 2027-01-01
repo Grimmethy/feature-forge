@@ -601,10 +601,6 @@ def sync_all(root: Path | None = None) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     for f in store.list_features(root):
         slug = f["slug"]
-        try:
-            result = sync(slug, root)
-        except Exception:
-            out[slug] = []
-            continue
+        result = sync(slug, root)
         out[slug] = result["ticked"]
     return out

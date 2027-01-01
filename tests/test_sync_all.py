@@ -8,11 +8,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 try:
     from server import app as appmod
-    from server.core import store
+    from server.core import status, store
 except ImportError:
     appmod = None
 
@@ -100,6 +101,26 @@ class SyncAllTests(unittest.TestCase):
         timing_after_second = len(self._timing_rows())
         self.assertEqual(timing_after_second, timing_after_first,
                          "Already-ticked items must not produce another timing row")
+
+    def test_sync_all_propagates_a_feature_error(self):
+        """A feature whose sync() raises must make sync_all raise, not report [] for that feature."""
+        real = status.sync
+
+        def boom(slug, root=None):
+            if slug == self.slug_b:
+                raise RuntimeError("boom")
+            return real(slug, root)
+
+        with mock.patch.object(status, "sync", side_effect=boom):
+            with self.assertRaises(RuntimeError):
+                status.sync_all(self.root)
+
+    def test_sync_all_returns_each_features_ticked_items_when_all_succeed(self):
+        """When every sync() succeeds, sync_all returns each feature's ticked keys."""
+        result = status.sync_all(self.root)
+        self.assertIsInstance(result, dict)
+        self.assertIn("FF-1", result[self.slug_a])
+        self.assertEqual(result[self.slug_b], [])
 
 
 if __name__ == "__main__":
