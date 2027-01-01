@@ -85,6 +85,15 @@ class PinRouteTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 400)
         self.assertIn("non-negative", resp.get_json()["error"])
 
+    def test_add_pin_refuses_non_numeric_position(self):
+        """A non-numeric position ('abc' or '') is refused and no pin is stored at 0."""
+        for bad in ("abc", ""):
+            resp = self.client.post("/api/pins", json={"slug": "cherry", "position": bad})
+            self.assertEqual(resp.status_code, 400, bad)
+            self.assertIn("non-negative integer", resp.get_json()["error"])
+        pins = pins_mod.load_pins(self.root)
+        self.assertNotIn("cherry", pins)
+
     def test_unpin_removes_a_pin(self):
         """Unpin removes the pin and returns true."""
         self.client.post("/api/pins", json={"slug": "cherry", "position": 0})
