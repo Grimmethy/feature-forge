@@ -9,6 +9,7 @@ Premium is a per-item flag: set at filing, or changed later through the dashboar
 """
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import re
@@ -51,11 +52,18 @@ class AdoptConflict(FilingError):
 
 
 class NotRegisteredError(FilingError):
-    """A repo name that matches no registered Agent Manager project. Carries only the repo name."""
+    """A repo name that matches no registered Agent Manager project. Carries the repo name and near-match suggestions."""
 
-    def __init__(self, repo: str):
+    def __init__(self, repo: str, suggestions=()):
         self.repo = repo
+        self.suggestions = list(suggestions)
         super().__init__(f"{repo} is not a registered Agent Manager project (create it first)")
+
+    def __str__(self) -> str:
+        base = super().__str__()
+        if self.suggestions:
+            return f"{base} \u2014 Use {self.suggestions[0]}"
+        return base
 
 
 def projects_path() -> Path:
@@ -118,6 +126,11 @@ def _files_prose(text: str) -> str | None:
     return None
 
 
+def _near_matches(name: str, candidates) -> list[str]:
+    """Up to 3 candidate names close to `name` (difflib ratio >= 0.6), best first."""
+    return difflib.get_close_matches(name, list(candidates), n=3, cutoff=0.6)
+
+
 def project_for(repo_name: str) -> dict:
     """The Agent Manager project registered for a repo name (by label or by the repo folder name)."""
     try:
@@ -129,7 +142,10 @@ def project_for(repo_name: str) -> dict:
             if not (p.get("repoRoot") and p.get("pipelineDir") and p.get("domainsPath")):
                 raise FilingError(f"project {repo_name} is registered without a pipeline")
             return p
-    raise NotRegisteredError(repo_name)
+    candidates = []
+    for p in all_projects():
+        candidates.extend(c for c in (p.get("label"), Path(p.get("repoRoot", "")).name) if c)
+    raise NotRegisteredError(repo_name, suggestions=_near_matches(repo_name, candidates))
 
 
 OPEN_TASK_STATES = ("adhoc", "pending", "needs-clarification", "coordinating", "blocked")
