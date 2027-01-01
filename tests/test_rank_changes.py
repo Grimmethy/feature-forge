@@ -118,3 +118,17 @@ def test_bad_bodies_are_refused(env, body):
     assert resp.status_code == 400
     assert resp.get_json()["status"] == "error"
     assert env.pushes == []
+
+
+def test_oversized_digit_old_rank_is_a_json_400(env):
+    resp = env.client.post("/api/rank-changes/undo", json={"entry_id": "banana", "old_rank": "1" * 5000})
+    assert resp.status_code == 400
+    assert resp.get_json()["status"] == "error"
+    assert env.pushes == []
+
+
+def test_oversized_digit_old_index_is_a_json_400(env):
+    resp = env.client.post("/api/rank-changes/undo", json={"entry_id": "banana", "old_rank": 1, "old_index": "1" * 5000})
+    assert resp.status_code == 400
+    assert resp.get_json()["status"] == "error"
+    assert env.pushes == []

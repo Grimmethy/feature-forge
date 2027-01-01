@@ -34,7 +34,10 @@ def _whole(value):
     if isinstance(value, int):
         return value
     if isinstance(value, str) and _WHOLE_NUMBER.fullmatch(value):
-        return int(value)
+        try:
+            return int(value)
+        except ValueError:  # digit string past Python's int-conversion limit
+            return None
     return None
 
 
