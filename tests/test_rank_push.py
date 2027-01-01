@@ -21,11 +21,11 @@ class RankPushTests(unittest.TestCase):
         for title in ("Cherry", "Apple", "Banana"):
             store.create_feature(title, "x", self.root)
         store.write_order(self.root, ["cherry", "banana", "apple"])
-        self.posts, self.fail = [], False
+        self.posts, self.push_fails = [], False
 
         def fake_open(req, timeout=None):
             self.posts.append((req.full_url, json.loads(req.data.decode())))
-            if self.fail:
+            if self.push_fails:
                 raise OSError("connection refused")
             return io.BytesIO(b'{"ok": true, "count": 3}')
         saved = filing._urlopen
@@ -52,13 +52,13 @@ class RankPushTests(unittest.TestCase):
         self.assertEqual(self.posts[0][1], {"cherry": 1, "apple": 2})
 
     def test_a_failed_push_never_raises_records_the_error_and_a_later_push_clears_it(self):
-        self.fail = True
+        self.push_fails = True
         got = rank_push.push(self.root, NOW)
         self.assertEqual((got["synced"], got["count"]), (False, 3))
         self.assertIn("connection refused", got["error"])
         self.assertEqual(rank_push.state(self.root), got)
         self.assertEqual(store.read_order(self.root), ["cherry", "banana", "apple"])        # the saved order is untouched
-        self.fail = False
+        self.push_fails = False
         self.assertEqual(rank_push.push(self.root, NOW), {"synced": True, "at": "2026-11-30T12:00:00Z", "count": 3, "error": None})
 
     def test_with_no_open_feature_nothing_is_sent_and_the_state_says_why(self):
