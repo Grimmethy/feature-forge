@@ -51,6 +51,21 @@ def _root(root: Path | None) -> Path:
     return Path(root) if root is not None else DEFAULT_ROOT
 
 
+HISTORY_CAP = 100
+
+
+def _history_name(p: Path, hist: Path) -> str:
+    """A free name in `hist` for a copy of `p`: the timestamp name, or that name with -2, -3, ... when it is taken (two saves in one second)."""
+    base = f"{p.name}.{time.strftime('%Y%m%dT%H%M%S')}"
+    if not (hist / base).exists():
+        return base
+    for n in range(2, HISTORY_CAP + 1):
+        name = f"{base}-{n}"
+        if not (hist / name).exists():
+            return name
+    raise StoreError(f"too many history copies of {p.name} in one second")
+
+
 def read_order(root: Path | None = None) -> list[str]:
     """The saved feature order: slugs, top priority first. A missing or corrupt file, or one that is not a list, is []. Entries that are not text and
     repeats are dropped. Slugs of features that no longer exist are kept here and ignored by list_features."""
@@ -190,7 +205,8 @@ def write_file(slug: str, rel: str, text: str, root: Path | None = None) -> None
     if p.is_file():
         hist = feature_dir(slug, root) / ".history"
         hist.mkdir(exist_ok=True)
-        shutil.copy2(p, hist / f"{p.name}.{time.strftime('%Y%m%dT%H%M%S')}")
+        dest = hist / _history_name(p, hist)
+        shutil.copy2(p, dest)
     p.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=f".{p.name}.", suffix=".tmp")
     try:
