@@ -42,11 +42,11 @@ class PinRouteTests(unittest.TestCase):
         for title in ("Cherry", "Apple", "Banana", "Date"):
             store.create_feature(title, "x", self.root)
         self.client = appmod.create_app(self.root).test_client()
-        self.posts, self.fail = [], False
+        self.posts, self.push_fails = [], False
 
         def fake_open(req, timeout=None):
             self.posts.append((req.full_url, json.loads(req.data.decode())))
-            if self.fail:
+            if self.push_fails:
                 raise OSError("connection refused")
             return io.BytesIO(b'{"ok": true}')
         saved = filing._urlopen
@@ -132,11 +132,11 @@ class OrderRouteWithPinsTests(unittest.TestCase):
         for title in ("Cherry", "Apple", "Banana", "Date"):
             store.create_feature(title, "x", self.root)
         self.client = appmod.create_app(self.root).test_client()
-        self.posts, self.fail = [], False
+        self.posts, self.push_fails = [], False
 
         def fake_open(req, timeout=None):
             self.posts.append((req.full_url, json.loads(req.data.decode())))
-            if self.fail:
+            if self.push_fails:
                 raise OSError("connection refused")
             return io.BytesIO(b'{"ok": true}')
         saved = filing._urlopen
