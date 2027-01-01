@@ -30,7 +30,11 @@ function env(overrides) {
   }, overrides);
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox);
-  return { sandbox, retryButtons: () => made.filter((b) => b.tag === 'button' && b.textContent === 'Retry' && !b.removed).length };
+  return {
+    sandbox,
+    retryButtons: () => made.filter((b) => b.tag === 'button' && b.textContent === 'Retry' && !b.removed).length,
+    liveRetry: () => made.find((b) => b.tag === 'button' && b.textContent === 'Retry' && !b.removed),
+  };
 }
 
 test('a refused Send (409) leaves exactly one Retry button', async () => {
@@ -58,4 +62,25 @@ test('calling gDrawRetry twice still leaves one Retry button', () => {
   t.sandbox.gDrawRetry('s1');
   t.sandbox.gDrawRetry('s1');
   assert.equal(t.retryButtons(), 1);
+});
+
+test('clicking the drawn Retry button calls gRetry, which posts to the retry route', async () => {
+  const posts = [];
+  const t = env({ post: async (url) => { posts.push(url); return { round: 3 }; } });
+  t.sandbox.gDrawRetry('s1');
+  const btn = t.liveRetry();
+  assert.ok(btn, 'a Retry button was drawn');
+  await btn.onclick();
+  assert.deepEqual(posts, ['/api/grill/sessions/s1/retry']);
+  assert.equal(t.retryButtons(), 0);
+});
+
+test('a killed session draws one Retry button that retries that session', async () => {
+  const posts = [];
+  const t = env({ post: async (url) => { posts.push(url); return { round: 1 }; } });
+  t.sandbox.gKilled({ session_id: 's1', message: 'stopped' });
+  assert.equal(t.retryButtons(), 1);
+  const btn = t.liveRetry();
+  await btn.onclick();
+  assert.deepEqual(posts, ['/api/grill/sessions/s1/retry']);
 });
