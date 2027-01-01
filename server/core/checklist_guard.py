@@ -9,8 +9,6 @@ from __future__ import annotations
 
 import re
 
-from .checklist import ChecklistError
-
 TAG_MARKERS = ("task:", "filed:", "merged:")
 
 # Same label grammar as checklist.PIECE_LABEL_RE, applied to the text after the checkbox.
@@ -50,6 +48,8 @@ def assert_tagged_pieces_kept(item_id: str, before_blocks, after_blocks) -> None
     Untagged blocks may change freely, and new blocks may be added. The error names the item id and the first
     offending piece label.
     """
+    from .checklist import ChecklistError  # lazy import to avoid cycle with checklist.py
+
     before = _tagged_blocks(before_blocks)
     after = _tagged_blocks(after_blocks)
     for label, text in before.items():
