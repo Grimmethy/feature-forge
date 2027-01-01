@@ -18,6 +18,7 @@ another task of the entry is moving. Dependencies, a missing repo and an unmerge
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import urllib.request
@@ -138,6 +139,139 @@ def _note_passed_over(slug: str, item_id: str, passed: tuple, root: Path | None)
     manager._note(slug, item_id, f"passed over {stem} (featureSlug {fs or 'none'}): not a build of this feature; filed anyway", root, datetime.now(timezone.utc))
 
 
+_PREREQ_TRIGGER = re.compile(r'\b(?:after|once|needs|requires|waits for)\b', re.I)
+_FF_REF = re.compile(r'\bFF-(\d+)\b')
+_OWN_REF = re.compile(r'^\W*FF-(\d+)\b')
+
+
+def detect_text_prereqs(text: str) -> set[int]:
+    # Pure. The FF-n numbers an item's text says it waits for: every FF-n in a sentence (sentences split on . ! ? and newlines) that also has
+    # after, once, needs, requires or waits for. The item's own number (the FF-n its text starts with) is left out, so a self-reference adds nothing.
+    text = text or ''
+    found: set[int] = set()
+    for sentence in re.split(r'[.!?\n]+', text):
+        if _PREREQ_TRIGGER.search(sentence):
+            found.update(int(n) for n in _FF_REF.findall(sentence))
+    own = _OWN_REF.match(text)
+    if own:
+        found.discard(int(own.group(1)))
+    return found
+
+
+def _item_text(it: dict) -> str:
+    body = it.get('body') or []
+    if isinstance(body, str):
+        body = [body]
+    return ' '.join([str(it.get('title') or '')] + [str(x) for x in body])
+
+
+def _prereq_row(slug: str, row: dict, root: Path | None) -> None:
+    # Write one ledger line for the feature. Never raises.
+    try:
+        manager_ledger.append(slug, row, root)
+    except Exception:
+        pass
+
+
+def _text_prereqs(slug: str, items: list, root: Path | None) -> dict:
+    # Text prerequisites per item id, only those named in the checklist. A number not in the checklist is ignored with a warning and a
+    # prereq_ignored ledger line, so the item stays selectable.
+    known = {i['id'] for i in items}
+    out: dict = {}
+    for it in items:
+        iid = it['id']
+        ids = set()
+        for n in sorted(detect_text_prereqs(_item_text(it))):
+            pid = f'FF-{n}'
+            if pid == iid:
+                continue
+            if pid in known:
+                ids.add(pid)
+                continue
+            msg = f'{iid} names {pid} as a prerequisite, but {pid} is not in the checklist: ignored'
+            logging.getLogger(__name__).warning(msg)
+            _prereq_row(slug, {'kind': 'filing', 'event': 'prereq_ignored', 'item': iid, 'prereq': pid, 'text': msg}, root)
+        if ids:
+            out[iid] = ids
+    return out
+
+
+def _with_prereqs(it: dict, ids) -> dict:
+    # The item as the dependency check reads it: its deps header plus its text prerequisites, so they wait exactly like listed deps.
+    if not ids:
+        return it
+    meta = dict(it['meta'])
+    meta['deps'] = ' '.join([meta.get('deps', '')] + sorted(ids)).strip()
+    return dict(it, meta=meta)
+
+
+def _sccs(nodes: list, edges: dict) -> list:
+    # Strongly connected components. Iterative Tarjan: explicit frames, no recursion, so it always ends.
+    index: dict = {}
+    low: dict = {}
+    on_stack: set = set()
+    stack: list = []
+    out: list = []
+    counter = 0
+    for start in nodes:
+        if start in index:
+            continue
+        index[start] = low[start] = counter
+        counter += 1
+        stack.append(start)
+        on_stack.add(start)
+        frames = [(start, iter(edges.get(start, [])))]
+        while frames:
+            node, children = frames[-1]
+            descended = False
+            for nxt in children:
+                if nxt not in index:
+                    index[nxt] = low[nxt] = counter
+                    counter += 1
+                    stack.append(nxt)
+                    on_stack.add(nxt)
+                    frames.append((nxt, iter(edges.get(nxt, []))))
+                    descended = True
+                    break
+                if nxt in on_stack:
+                    low[node] = min(low[node], index[nxt])
+            if descended:
+                continue
+            frames.pop()
+            if frames:
+                parent = frames[-1][0]
+                low[parent] = min(low[parent], low[node])
+            if low[node] == index[node]:
+                comp: list = []
+                while True:
+                    w = stack.pop()
+                    on_stack.discard(w)
+                    comp.append(w)
+                    if w == node:
+                        break
+                out.append(comp)
+    return out
+
+
+def _prereq_cycles(slug: str, items: list, prereqs: dict, root: Path | None) -> dict:
+    # Members of each prerequisite cycle among the unfiled items, mapped to their cycle. Each member gets a skipped ledger line with reason
+    # 'prereq cycle'. An item that only waits on a cycle is not a member: it waits as usual.
+    nodes = [i['id'] for i in items if not i['ticked'] and not i['meta'].get('task')]
+    live = set(nodes)
+    edges = {n: sorted(p for p in prereqs.get(n, ()) if p in live) for n in nodes}
+    cycle: dict = {}
+    for comp in _sccs(nodes, edges):
+        if len(comp) < 2:
+            continue
+        members = sorted(comp)
+        arrow = ' -> '.join(members)
+        for m in members:
+            cycle[m] = members
+            _prereq_row(slug, {'kind': 'filing', 'event': 'skipped', 'item': m, 'reason': 'prereq cycle', 'members': members,
+                               'text': 'skipped: prerequisite cycle ' + arrow}, root)
+    return cycle
+
+
 def next_unit(slug: str, root: Path | None = None, critical: bool = False, skip=frozenset()) -> dict | None:
     """The next fileable unit of one feature: {'item', 'piece' (label or None), 'key', 'title'}, or None when nothing can be filed now.
     Among the units whose dependencies are filed, the earliest open milestone comes first (checklist.milestone; held 'later'/'out' items stay held);
@@ -150,6 +284,8 @@ def next_unit(slug: str, root: Path | None = None, critical: bool = False, skip=
         return None
     items = checklist.items(entries)
     by_id = {i["id"]: i for i in items}
+    prereqs = _text_prereqs(slug, items, root)          # text prerequisites per item id (unknown numbers are ignored with a warning)
+    cycle = _prereq_cycles(slug, items, prereqs, root)  # members of prerequisite cycles: skipped with a reason, never eligible
     ready = []                                            # (milestone rank, file position, item, unit): every unit that could be filed now
     for pos, it in enumerate(items):
         if it["ticked"] or (checklist.is_held(it) and not critical):
@@ -166,11 +302,14 @@ def next_unit(slug: str, root: Path | None = None, critical: bool = False, skip=
             unit = {"item": it["id"], "piece": None, "key": it["id"], "title": it["title"]}
         if unit["key"] in skip:
             continue
+        if it["id"] in cycle:
+            continue                                      # a prerequisite cycle: skipped, with its reason in the ledger
+        mit = _with_prereqs(it, prereqs.get(it["id"], ()))
         try:
-            filing._item_dep_tasks(by_id, it["id"], it)   # raises while a dependency is not filed yet
+            filing._item_dep_tasks(by_id, it["id"], mit)   # raises while a listed or text-named dependency is not filed yet
         except filing.FilingError:
             continue
-        if filing.open_foreign_prereqs(slug, by_id, it, unfiled[0] if ps else None, root):
+        if filing.open_foreign_prereqs(slug, by_id, mit, unfiled[0] if ps else None, root):
             continue                                      # a prerequisite in another repo is not merged: the task would not wait for it, so hold the item
         ready.append((_milestone_rank(it), pos, it, unit))
     ready.sort(key=lambda r: (r[0], r[1]))                # earliest open milestone first inside this feature; file order breaks ties
