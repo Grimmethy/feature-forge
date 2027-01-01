@@ -361,10 +361,14 @@ function wireChecklistAdd(){const f=$('checklist-add-form');if(!f)return;
 // The milestone filter (row 2412): the buttons and the rows they narrow; a tap redraws from the items already loaded, nothing is fetched.
 let msKey='all',msSlug='',msItems=[];
 function msParts(){const keep=milestoneFilter.options(msItems).some(o=>o.key===msKey)?msKey:'all';
-  return {bar:milestoneFilter.barHtml(msItems,keep,esc),rows:checklistHtml(milestoneFilter.filter(msItems,keep))}}
+  return {bar:jumpHtml(msItems.length)+milestoneFilter.barHtml(msItems,keep,esc),rows:checklistHtml(milestoneFilter.filter(msItems,keep))}}
 function msDraw(){const p=msParts();$('msbox').innerHTML=p.bar;$('ckrows').innerHTML=p.rows}
 function drawChecklist(items){if(msSlug!==cur){msSlug=cur;msKey='all'}msItems=items;const p=msParts();
   $('view').innerHTML=`<div id="msbox">${p.bar}</div><div id="ckrows">${p.rows}</div>`}
+// Jump to item: the number input above the checklist. jumpMessage gives the one-line out-of-range text, or null when the number is valid.
+function jumpMessage(value,count){const s=String(value==null?'':value).trim();const n=Number(s);if(s===''||!Number.isInteger(n)||n<1||n>count)return 'Enter a number from 1 to '+count+'.';return null}
+function jumpHtml(count){return '<label>Jump to item <input id="item-jump" type="number" min="1" max="'+count+'" inputmode="numeric" onchange="jumpTo()" onkeydown="if(event.keyCode===13){event.preventDefault();jumpTo()}"></label> <small id="item-jump-msg" role="status"></small>'}
+function jumpTo(){const el=$('item-jump');if(!el)return;const out=$('item-jump-msg');const msg=jumpMessage(el.value,msItems.length);if(msg){if(out)out.textContent=msg;return}const n=Number(el.value);const row=document.querySelector('#ckrows .row[data-item-number="'+n+'"]');if(!row){if(out)out.textContent='Item '+n+' is not in this list.';return}if(out)out.textContent='';const acts=row.querySelector('.acts');if(acts)acts.style.display='';row.scrollIntoView({block:'center'})}
 function checklistHtml(items){
   if(!items.length)return '<p><small>No checklist items yet.</small></p>';
   return items.map((i,k)=>{const m=i.meta||{};
