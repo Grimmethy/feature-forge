@@ -84,18 +84,25 @@ def size_warnings(slug: str, items: list[dict], root: Path | None = None) -> lis
     return lint_sizes(rows, AM_CORE)
 
 
+def lint_spans(text: str) -> list[tuple[str, str]]:
+    """(label, matched_text) for each polling-language warning in text (an item's title and body). The standard clause is not counted.
+    A match negated in its own clause ('do not add a new sleep loop') is not a warning; an unnegated match elsewhere still is."""
+    text = text.replace(STANDARD_CLAUSE, "")
+    spans = []
+    for pat, label in POLL_PATTERNS:
+        hit = next((m for m in re.finditer(pat, text, re.I) if not _negated(text, m.start())), None)
+        if hit is not None:
+            spans.append((label, hit.group(0)))
+    part = _files_prose(text)
+    if part is not None:
+        spans.append((f"Files line part '{part}' is not a path: put the description on its own line", part))
+    return spans
+
+
 def lint(text: str) -> list[str]:
     """Warnings for polling language in text (an item's title and body). The standard clause is not counted.
     A match negated in its own clause ('do not add a new sleep loop') is not a warning; an unnegated match elsewhere still is."""
-    text = text.replace(STANDARD_CLAUSE, "")
-    warnings = []
-    for pat, label in POLL_PATTERNS:
-        if any(not _negated(text, m.start()) for m in re.finditer(pat, text, re.I)):
-            warnings.append(label)
-    part = _files_prose(text)
-    if part is not None:
-        warnings.append(f"Files line part '{part}' is not a path: put the description on its own line")
-    return warnings
+    return [label for label, _ in lint_spans(text)]
 
 
 # The Files line, read the same way as parseFiles in agent-manager src/next-step-check.js.
