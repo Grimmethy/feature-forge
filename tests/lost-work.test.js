@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { LOST_WORK, isLostWork, lostWorkTag, stateText, refileButton } = require('../web/lost-work.js');
+const { LOST_WORK, isLostWork, lostWorkTag, stateText, refileButton, requeueControl } = require('../web/lost-work.js');
 
 const lostHub = { state: LOST_WORK, status: 'coordinating', reason: 'lost work: needs rework; 2 of 3 pieces merged, unbuilt: p3; reason: "stuck" <b>', lost: { merged: 2, total: 3, unbuilt: ['p3'] } };
 
@@ -48,4 +48,22 @@ test('anything that is not lost work gets no Refile button', () => {
 
 test('the Refile button escapes the item id', () => {
   assert.doesNotMatch(refileButton(lostHub, '<x>', ''), /<x>/);
+});
+
+test('the Not built: requeue control shows when the status is requeueable', () => {
+  const html = requeueControl({ requeueable: true }, 'FF-1');
+  assert.match(html, /Not built: requeue/);
+  assert.match(html, /data-requeue="FF-1"/);
+  assert.match(html, /class="requeue-reason"/);
+});
+
+test('the Not built: requeue control is absent when requeueable is false or missing', () => {
+  assert.strictEqual(requeueControl({ requeueable: false }, 'FF-1'), null);
+  assert.strictEqual(requeueControl({}, 'FF-1'), null);
+  assert.strictEqual(requeueControl(undefined, 'FF-1'), null);
+  assert.strictEqual(requeueControl(null, 'FF-1'), null);
+});
+
+test('the requeue control escapes the item key', () => {
+  assert.doesNotMatch(requeueControl({ requeueable: true }, '<x>'), /<x>/);
 });
