@@ -3,7 +3,7 @@
 Routes: GET / (the single-page UI), GET /api/health, GET|POST /api/features, GET /api/features/<slug>/tree,
 GET|PUT /api/features/<slug>/file?path=, GET /api/features/<slug>/render?path=, GET /api/search?q=, GET /api/features/similar?title=&text=&repo=,
 GET /api/repos, GET /api/repos/unregistered, GET|POST /api/features/<slug>/repo, GET /api/features/<slug>/checklist, POST .../checklist/preview|apply,
-POST /api/features/<slug>/checklist/<id>/file|flag|adopt, POST /api/features/<slug>/sync, POST /api/features/<slug>/prior-art/search, POST /api/feature-search/all-filtered,
+POST /api/features/<slug>/checklist/<id>/file|flag|adopt, POST /api/features/<slug>/sync, POST /api/features/<slug>/prior-art/search, POST /prior-art/license-override, POST /api/feature-search/all-filtered,
 GET /api/feature-search and /api/feature-search/events (server-sent events), GET /api/repos/plan?name=, POST /api/repos/create, GET /api/views/board, GET /api/views/repos, GET /api/features/<slug>/graph.svg, POST /api/grill/<slug>/<sid>/proposal, and the grill routes: POST /api/grill/start,
 GET /api/grill/<slug>/sessions, POST /api/grill/<slug>/<sid>/begin|message (server-sent events), /save and /end.
 No timers and no polling: every response is computed when asked.
@@ -24,7 +24,7 @@ import markdown as md
 from flask import Flask, Response, abort, g, jsonify, request, send_from_directory, stream_with_context
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.core import adopt_cases, checklist, checklist_deps, checklist_guard, checkoff, courtesy_star, failure_states, feature_search_runner, filing, goal_tags, grill, grill_rounds, order_sync, pins as pins_mod, prior_art_panel, prior_art_proposals, proposals, proposal_resolve, order_moves, rank_push, refile, repo_create, search_utils, stall, startup_sync, status, store, views  # noqa: E402
+from server.core import adopt_cases, checklist, checklist_deps, checklist_guard, checkoff, courtesy_star, failure_states, feature_search_runner, filing, goal_tags, grill, grill_rounds, order_sync, pins as pins_mod, prior_art_panel, prior_art_proposals, license_overrides, proposals, proposal_resolve, order_moves, rank_push, refile, repo_create, search_utils, stall, startup_sync, status, store, views  # noqa: E402
 from server.core.grill_rounds import GrillRoundError
 from server.core.derive_steps import _STEP_DEFS, derive_steps  # noqa: E402
 from server.merge_trigger import MergeSweepTrigger  # noqa: E402
@@ -414,6 +414,31 @@ def create_app(root: Path | None = None) -> Flask:
     def get_prior_art(slug):
         """The Prior art panel: search state, use/adapt results with their recorded answers, the first learn/ignore rows."""
         return jsonify({**prior_art_panel.panel(store.feature_dir(slug, froot())), "run": searches().status(slug)})
+
+    @app.post("/prior-art/license-override")
+    def post_license_override():
+        """Owner sets a license override for one prior-art result: {slug, url, label, reason} -> the saved row."""
+        body = request.get_json(silent=True) or {}
+        slug, url, label, reason = body.get("slug"), body.get("url"), body.get("label"), body.get("reason")
+        if not isinstance(slug, str) or not slug.strip():
+            return jsonify({"error": "slug is required"}), 400
+        if not isinstance(url, str) or not url.strip():
+            return jsonify({"error": "url is required"}), 400
+        if not isinstance(label, str) or label not in license_overrides.VALID_LABELS:
+            return jsonify({"error": f"label must be one of {sorted(license_overrides.VALID_LABELS)!r}"}), 400
+        if not isinstance(reason, str) or not reason.strip():
+            return jsonify({"error": "reason is required"}), 400
+        feature_dir = store.feature_dir(slug, froot())
+        url = url.strip()
+        try:
+            license_overrides.write_override(feature_dir, url, label, reason)
+            row = license_overrides.read_overrides(feature_dir).get(url)
+        except Exception:  # noqa: BLE001 - any write failure is a 500, never a success
+            app.logger.exception("license override write failed for %s", slug)
+            return jsonify({"error": "could not save the license override"}), 500
+        if row is None:
+            return jsonify({"error": "could not save the license override"}), 500
+        return jsonify({"url": url, **row}), 200
 
     @app.post("/api/features/<slug>/prior-art/search")
     def search_prior_art(slug):
