@@ -51,6 +51,12 @@ class PageTests(unittest.TestCase):
         self.assertEqual(SCRIPT.count("setTimeout"), 1)
         self.assertIn("simTimer=setTimeout(fetchSimilar,300)", SCRIPT)
 
+    def test_the_pin_position_is_read_from_a_number_input_not_a_dialog(self):
+        self.assertIn('id="pfPlace" type="number"', PAGE)
+        self.assertIn("place=E.place.value", SCRIPT)
+        self.assertIn("pinCheckPlace(place,", SCRIPT)
+        self.assertNotIn("prompt(", SCRIPT)
+
     def test_the_critical_buttons_use_the_dashboard_critical_client_and_its_routes(self):
         """Row 2451 of the 2026-12-14 friction run: the buttons posted /api/critical/set, which neither this server nor the dashboard has (405).
         The dashboard's routes are POST /api/critical {type, id, by} and POST /api/critical/clear {by}; web/critical-client.js talks to them."""

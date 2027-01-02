@@ -7,6 +7,7 @@ One append-only file per feature; the manager is its only writer. A row is one J
   hit       {id}                                 the manager ran into that friction once more (written by add_hit)
   gate      {id, gateKind, evidence}             something only the owner can do (gateKind, because `kind` is the row's own kind)
   decision  {outcome, evidence}                  what the manager decided and on what
+  filing    {event, text, item}                  why filing did or did not go on (held | released | skipped | prereq_ignored); written once each (file_next)
 
 Nothing is stored that can be counted: a friction's hit count is the number of its `hit` rows, so two writers or a replay cannot disagree with the file.
 friction_state folds the rows into the current list; premium_due only REPORTS that a friction reached PREMIUM_HITS hits. Premium is set by the caller through
@@ -27,7 +28,7 @@ from pathlib import Path
 from . import store
 
 FILE = "manager.jsonl"
-KINDS = ("piece", "friction", "hit", "gate", "decision")
+KINDS = ("piece", "friction", "hit", "gate", "decision", "filing")
 FRICTION_STATES = ("open", "in-flight", "merged", "live")
 PREMIUM_HITS = 3
 MAX_LINE_BYTES = 3500          # a single write under this size is appended whole on Linux local file systems
@@ -37,7 +38,7 @@ class LedgerError(ValueError):
     """A row that must not be written: an unknown kind, a missing field, an unknown friction state, or a line too long to append in one write."""
 
 
-_REQUIRED = {"piece": ("key", "stage"), "friction": ("id", "state"), "hit": ("id",), "gate": ("id", "gateKind"), "decision": ("outcome",)}
+_REQUIRED = {"piece": ("key", "stage"), "friction": ("id", "state"), "hit": ("id",), "gate": ("id", "gateKind"), "decision": ("outcome",), "filing": ("event", "text")}
 
 
 def path(slug: str, root: Path | None = None) -> Path:

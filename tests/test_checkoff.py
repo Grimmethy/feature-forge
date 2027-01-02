@@ -256,6 +256,83 @@ class ChainTests(Base):
         self.assertIn(("chain", "FF-1"), [(x["slug"], x["item"]) for x in r["ticked"]])
         self.assertFalse(self.chain_items()["FF-1"]["ticked"], "a dry run writes nothing")
 
+class SaysTests(Base):
+    """'replaces <id>' in ordinary words: a claim ticks, a mention does not (forms read off the stored records, 2027-01-02)."""
+    CARRY = "adhoc-carried-in-words-1796000000301"
+
+    def carry(self, text, **extra):
+        rec = {"id": self.CARRY, "status": "done", "mergedAt": "2026-12-02T00:00:00+00:00", "promptContext": {"rawText": text}}
+        for k, v in extra.items():
+            rec[k] = dict(rec[k], **v) if isinstance(v, dict) else v
+        self.put("done", self.CARRY, rec)
+
+    def named(self):
+        return sorted(k for k, v in checkoff.replaced_index(checkoff.filing.all_projects()).items() if self.CARRY in v)
+
+    def test_the_claims_name_the_replaced_task(self):
+        for text in (f"Replaces {D}, which must not merge.",
+                     f"CARRIED BY HAND. This record replaces the lane task {D}.",
+                     f"Repo: alpha. Replaces alpha {D} (FF-3 of the entry)",
+                     f"owner's yes. This replaces the pending friction record `{D}`.",
+                     f"Files: a.py\nIt also replaces the queued task {D}, whose text lacks it.",
+                     f"/ Replaces FF-3 task {D}",
+                     f"Row 12 of the friction run; this carry replaces {D}.",
+                     "This record replaces the lane task 1796000000004.",
+                     "Replaces adhoc-old-...-1796000000004 (refused three times)."):
+            with self.subTest(text=text):
+                self.carry(text)
+                self.assertEqual(self.named(), [D])
+
+    def test_several_named_tasks_are_all_read(self):
+        self.carry(f"This replaces the lane record {A}, {B} and 1796000000004.")
+        self.assertEqual(self.named(), sorted([A, B, D]))
+
+    def test_a_mention_names_nothing(self):
+        for text in (f"Related: {D}.",
+                     f"The previous attempt on branch agent/{D} may be read.",
+                     f"lane task {D} (archived, carried by hand).",
+                     f"Nothing replaces {D} yet.",
+                     f"This does not replace {D}.",
+                     f"The page says done when a carry replaces {D}.",
+                     f"This replaces part of the pending record {D}.",
+                     f"This replaces part 1 of {D}.",
+                     f"This replaces step 2 of {D}.",
+                     f"This replaces the branch of {D}.",
+                     f"This replaces nothing; it is the build for {D}.",
+                     f"This record replaces the old helper. See {D}.",
+                     "This replaces the lane task 1796000000999.",
+                     f"This replaces the lane task {D[:-14]}."):
+            with self.subTest(text=text):
+                self.carry(text)
+                self.assertEqual(self.named(), [])
+
+    def test_a_record_that_says_it_built_only_part_claims_nothing(self):
+        for text in (f"This record replaces the lane task {D}.\n\nNOT in this task: Allow and Deny approvals.",
+                     f"This record replaces the lane task {D} for the slice below."):
+            with self.subTest(text=text):
+                self.carry(text)
+                self.assertEqual(self.named(), [])
+
+    def test_a_step_of_a_chain_carries_its_parent_text_and_claims_nothing(self):
+        text = f"This record replaces the lane task {D}."
+        self.carry(text, promptContext={"decomposedFrom": "adhoc-parent-1796000000302"})
+        self.assertEqual(self.named(), [])
+        self.carry(text, title="Do the thing (step 1 of 3)")
+        self.assertEqual(self.named(), [])
+
+    def test_a_number_two_tasks_share_names_nothing(self):
+        self.put("pending", "adhoc-twin-1796000000004", {"id": "adhoc-twin-1796000000004"})
+        self.carry("This record replaces the lane task 1796000000004.")
+        self.assertEqual(self.named(), [])
+
+    def test_the_sweep_ticks_the_item_and_a_mention_ticks_nothing(self):
+        self.carry(f"Related: {D}.")
+        self.assertNotIn("FF-4", [r["item"] for r in checkoff.sweep(self.root, dry_run=True)["ticked"]])
+        self.carry(f"This record replaces the lane task {D}.")
+        checkoff.sweep(self.root, dry_run=False)
+        self.assertEqual(self.items()["FF-4"]["ticked"], True)
+
+
 class SweepTests(Base):
     def test_the_index_holds_only_ids_on_the_line_after_replaces_in_a_merged_task(self):
         self.put("pending", "adhoc-not-merged-yet-1796000000201", {"id": "adhoc-not-merged-yet-1796000000201", "promptContext": {"rawText": f"It REPLACES {A}"}})
