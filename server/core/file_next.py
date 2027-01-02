@@ -165,12 +165,17 @@ def _item_text(it: dict) -> str:
     return ' '.join([str(it.get('title') or '')] + [str(x) for x in body])
 
 
-def _prereq_row(slug: str, row: dict, root: Path | None) -> None:
-    # Write one ledger line for the feature. Never raises.
+def _filing_row(slug: str, row: dict, root: Path | None) -> None:
+    # Write one 'filing' line for the feature, once: decide() runs on every tick, so the same line is not written again. Never raises.
     try:
-        manager_ledger.append(slug, row, root)
+        if any(all(r.get(k) == v for k, v in row.items()) for r in manager_ledger.rows(slug, root)):
+            return
     except Exception:
         pass
+    try:
+        manager_ledger.append(slug, row, root)
+    except Exception as e:
+        logging.getLogger(__name__).warning(f'{slug}: the filing line was not written: {e}')
 
 
 def _text_prereqs(slug: str, items: list, root: Path | None) -> dict:
@@ -190,7 +195,7 @@ def _text_prereqs(slug: str, items: list, root: Path | None) -> dict:
                 continue
             msg = f'{iid} names {pid} as a prerequisite, but {pid} is not in the checklist: ignored'
             logging.getLogger(__name__).warning(msg)
-            _prereq_row(slug, {'kind': 'filing', 'event': 'prereq_ignored', 'item': iid, 'prereq': pid, 'text': msg}, root)
+            _filing_row(slug, {'kind': 'filing', 'event': 'prereq_ignored', 'item': iid, 'prereq': pid, 'text': msg}, root)
         if ids:
             out[iid] = ids
     return out
@@ -267,7 +272,7 @@ def _prereq_cycles(slug: str, items: list, prereqs: dict, root: Path | None) -> 
         arrow = ' -> '.join(members)
         for m in members:
             cycle[m] = members
-            _prereq_row(slug, {'kind': 'filing', 'event': 'skipped', 'item': m, 'reason': 'prereq cycle', 'members': members,
+            _filing_row(slug, {'kind': 'filing', 'event': 'skipped', 'item': m, 'reason': 'prereq cycle', 'members': members,
                                'text': 'skipped: prerequisite cycle ' + arrow}, root)
     return cycle
 
@@ -332,7 +337,7 @@ def _milestone_rank(item: dict) -> int:
 
 
 def _merged_task(tid: str, root: Path | None) -> bool:
-    """True when a registered project's done/ folder holds this task with a mergedAt. Never raises."""
+    """True when a registered project holds this task (done or archived) with a mergedAt. Never raises."""
     try:
         projects = filing.all_projects()
     except Exception:
@@ -342,12 +347,26 @@ def _merged_task(tid: str, root: Path | None) -> bool:
         if not pdir:
             continue
         try:
-            rec = json.loads((Path(pdir) / "queue" / "done" / f"{tid}.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            _state, rec = status.find_task(pdir, tid, exact=True)     # done/ and its archive folders: a merged task archived later is still merged
+        except OSError:
             continue
         if isinstance(rec, dict) and rec.get("mergedAt"):
             return True
     return False
+
+
+# The clause a hub's archive reason uses for the piece it could NOT build (agent-manager-hub-tasks src/hub-decide.js).
+_UNBUILT_PIECE_RE = re.compile(r"the first piece that is not built \([^()]*\)")
+
+
+def _carry_ids(c: dict) -> list[str]:
+    """The task ids that replaced an archived unit, for the filing hold: status.replaced_ids of its record with the unbuilt-piece clause taken out.
+    That id names work nobody built, so waiting for it to merge would hold the feature for ever. The tick rules still read the whole reason."""
+    rec = c["record"]
+    manual = rec.get("manualArchive")
+    if isinstance(manual, dict):
+        rec = dict(rec, manualArchive=dict(manual, reason=_UNBUILT_PIECE_RE.sub("", str(manual.get("reason") or ""))))
+    return status.replaced_ids(rec, c.get("task") or "")
 
 
 def _unmerged_carry(c: dict, root: Path | None) -> str | None:
@@ -356,7 +375,7 @@ def _unmerged_carry(c: dict, root: Path | None) -> str | None:
     if c.get("label") != "archived" or not isinstance(c.get("record"), dict):
         return None
     try:
-        ids = status.replaced_ids(c["record"], c.get("task") or "")
+        ids = _carry_ids(c)
     except Exception:
         return None
     for tid in ids:
@@ -367,11 +386,8 @@ def _unmerged_carry(c: dict, root: Path | None) -> str | None:
 
 def _hold_row(slug: str, c: dict, carry: str, root: Path | None) -> None:
     """Write the 'filing held' event to the manager ledger for this feature. Never raises."""
-    try:
-        manager_ledger.append(slug, {"kind": "filing", "event": "held", "item": c.get("item"), "task": c.get("task"), "carry": carry,
-                                     "text": f"filing held: waiting on carry {carry}"}, root)
-    except Exception:
-        pass
+    _filing_row(slug, {"kind": "filing", "event": "held", "item": c.get("item"), "task": c.get("task"), "carry": carry,
+                       "text": f"filing held: waiting on carry {carry}"}, root)
 
 
 def _release_rows(slug: str, candidates: list[dict], root: Path | None) -> None:
@@ -381,16 +397,13 @@ def _release_rows(slug: str, candidates: list[dict], root: Path | None) -> None:
         if c.get("slug") != slug or c.get("label") != "archived" or not isinstance(c.get("record"), dict):
             continue
         try:
-            ids = status.replaced_ids(c["record"], c.get("task") or "")
+            ids = _carry_ids(c)
         except Exception:
             continue
         for tid in ids:
             if _merged_task(tid, root):
-                try:
-                    manager_ledger.append(slug, {"kind": "filing", "event": "released", "item": c.get("item"), "task": c.get("task"), "carry": tid,
-                                                 "text": f"released: carry {tid} merged"}, root)
-                except Exception:
-                    pass
+                _filing_row(slug, {"kind": "filing", "event": "released", "item": c.get("item"), "task": c.get("task"), "carry": tid,
+                                   "text": f"released: carry {tid} merged"}, root)
 
 
 def decide(candidates: list[dict], root: Path | None = None, env=None, seen=frozenset(), critical=()) -> dict | None:
