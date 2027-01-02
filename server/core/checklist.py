@@ -307,6 +307,9 @@ def _piece_lines(item_id: str, specs, taken: set[str]) -> list[str]:
         text = str(body or "").strip("\n")
         if len(text) > PIECE_BODY_CAP or "-->" in text or "<!--" in text:
             raise ChecklistError(f"a piece's text must be at most {PIECE_BODY_CAP} characters without comment marks")
+        title, reason = proposal_titles.resolve_piece_title(title, label, text)
+        if reason:
+            raise ChecklistError(reason)
         lines.append(f"- [ ] {label} {_clean_title(title)}")
         if text.strip():
             lines.extend("  " + b for b in text.split("\n") if b.strip())
@@ -506,7 +509,7 @@ def _do_change(entries, op):
             raise ChecklistError("pieces must be a list of titles or {title, body} objects")
         for spec in op["pieces"]:
             title = spec if isinstance(spec, str) else spec.get("title") if isinstance(spec, dict) else None
-            if not isinstance(title, str):
+            if title is not None and not isinstance(title, str):
                 raise ChecklistError("each piece needs a title: a text, or an object with a text title")
         _lead, existing_blocks = split_item_body("\n".join(it["body"]))
         if existing_blocks:
@@ -529,6 +532,9 @@ def _do_change(entries, op):
             text = str(body or "").strip("\n")
             if len(text) > PIECE_BODY_CAP or "-->" in text or "<!--" in text:
                 raise ChecklistError(f"a piece's text must be at most {PIECE_BODY_CAP} characters without comment marks")
+            title, reason = proposal_titles.resolve_piece_title(title, label, text)
+            if reason:
+                raise ChecklistError(reason)
             new_lines.append(f"- [ ] {label} {_clean_title(title)}")
             if text.strip():
                 new_lines.extend("  " + b for b in text.split("\n") if b.strip())
