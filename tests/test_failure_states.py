@@ -129,6 +129,34 @@ class ChecklistDiffTests(Gate):
         self.assertEqual([i["title"] for i in cl.items(cl.parse(self.text()))], ["First", "Has line"])
 
 
+class CurrentFormTests(unittest.TestCase):
+    NEW = "Failure states: a stage fails -> caught by the overseer tick, goes to the pipeline owner by the next tick"
+    OLD = "Failure states: stage blocked -> the overseer parks it and files a fix task by the next tick"
+    NONE = "Failure states: none (a documentation edit with no runtime path)"
+
+    def test_new_example_line_has_no_problems_and_no_hint(self):
+        self.assertEqual(fs.problems(self.NEW), [])
+        self.assertEqual(fs.parse(self.NEW)["hint"], "")
+
+    def test_grill_question_names_caught_by_and_goes_to(self):
+        q = fs.question("Sweep filer", "no line here")
+        self.assertIn("caught by", q)
+        self.assertIn("goes to", q)
+
+    def test_an_old_valid_line_still_parses_and_gets_a_hint_not_a_problem(self):
+        got = fs.parse(self.OLD)
+        self.assertEqual(got["problems"], [])
+        self.assertEqual(len(got["states"]), 1)
+        self.assertIn("caught by", got["hint"])
+        self.assertEqual(fs.lint(self.OLD), [])
+
+    def test_none_with_a_reason_still_passes(self):
+        got = fs.parse(self.NONE)
+        self.assertEqual(got["problems"], [])
+        self.assertTrue(got["none"])
+        self.assertEqual(got["hint"], "")
+
+
 class ProtocolTests(unittest.TestCase):
     def test_the_seed_and_the_protocol_tell_the_grill_to_ask_for_failure_states(self):
         self.assertIn("failure states", grill.FAILURE_STATES_RULE)

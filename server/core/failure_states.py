@@ -18,7 +18,7 @@ LINE_RE = re.compile(r"^\s*failure states:\s*(.*?)\s*$", re.I)
 NONE_RE = re.compile(r"^none\s*\(\s*(\S.*?)\s*\)", re.I)
 ENTRY_RE = re.compile(r"^(?P<state>.+?)\s*->\s*(?P<responder>.+?)\s+by\s+(?P<deadline>\S.*)$", re.I)
 
-FORMAT = ("Failure states: <state> -> <what responds and what it does> by <deadline>; <next state> -> ... "
+FORMAT = ("Failure states: <state> -> caught by <event>, goes to <role> by <deadline>; <next state> -> ... "
           "or Failure states: none (<reason>)")
 
 
@@ -34,7 +34,7 @@ def parse(body) -> dict:
     Returns {'present': bool, 'none': bool, 'reason': str, 'states': [{'state','responder','deadline'}], 'problems': [str]}.
     'problems' is empty exactly when the line is present and follows the format. The first such line is the one read.
     """
-    out = {"present": False, "none": False, "reason": "", "states": [], "problems": []}
+    out = {"present": False, "none": False, "reason": "", "states": [], "problems": [], "hint": ""}
     for line in _lines(body):
         m = LINE_RE.match(line)
         if not m:
@@ -61,6 +61,13 @@ def parse(body) -> dict:
                 out["states"].append({k: e.group(k).strip() for k in ("state", "responder", "deadline")})
         if not out["states"] and not out["problems"]:
             out["problems"].append("the Failure states line names no state")
+        if out["states"] and not out["problems"]:
+            # An older line is still valid; the hint only shows the current form and never adds a problem.
+            # Checked on the whole line: ENTRY_RE's responder stops at the first ' by ', so it cannot show 'goes to'.
+            low = text.lower()
+            if "caught by" not in low or "goes to" not in low:
+                out["hint"] = ("write each entry as '<state> -> caught by <event>, goes to <role> by <deadline>' "
+                               "(the current form); this line is still accepted")
         return out
     return out
 
