@@ -8,6 +8,14 @@ const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const src = html.slice(html.indexOf('let pinnedSlugs'), html.indexOf('function renderList(){'));
 
+test('index.html has exactly one pinsStatus element, and it has role="status"', () => {
+  const count = html.split('id="pinsStatus"').length - 1;
+  assert.equal(count, 1);
+  const at = html.indexOf('id="pinsStatus"');
+  const tag = html.slice(html.lastIndexOf('<', at), html.indexOf('>', at) + 1);
+  assert.ok(tag.includes('role="status"'), tag);
+});
+
 function el(o) {
   return Object.assign({
     id: '', value: '', textContent: '', hidden: true, dataset: {}, parent: null, children: [],
