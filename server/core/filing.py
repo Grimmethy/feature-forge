@@ -561,6 +561,54 @@ def waits_line(holds: list[dict]) -> str:
     return "; ".join(f"waits for {h['item']} in {h['repo']}: {h['state']}" for h in holds)
 
 
+_REFUSED_REPO_RE = re.compile(r"refused:\s*(.*?)\s+is not a registered Agent Manager project")
+_ITEM_KEY_RE = re.compile(r"(?<![\w/-])FF-\d+(?![\w/-])")
+_OWNER_NOTE_MARK = "OWNER: not filed automatically"
+
+
+def reevaluate_refusals(checklist_text: str, notes_text: str, new_repo: str, old_repo: str | None = None):
+    """Clear the refusals that a repo change has made stale. Pure: no file I/O.
+
+    A checklist line is cleared only when it reads 'refused: <repo> is not a registered Agent Manager project' and <repo> equals
+    new_repo (or old_repo when given). Every other line, including a refusal for another repo or one whose name only contains
+    new_repo, is kept byte-for-byte. For each cleared item, its 'OWNER: not filed automatically' note (same item key as a whole
+    token) is removed from the notes. Each cleared checklist line and each removed owner line is kept in the notes as
+    'ARCHIVED <iso>: <original line>'. Returns (new_checklist, new_notes, cleared_count), where cleared_count counts cleared
+    checklist lines only.
+    """
+    from datetime import datetime, timezone
+
+    targets = {new_repo} | ({old_repo} if old_repo else set())
+    kept_checklist: list[str] = []
+    cleared: list[str] = []
+    cleared_keys: list[str] = []
+    for line in checklist_text.splitlines(keepends=True):
+        m = _REFUSED_REPO_RE.search(line)
+        key = _ITEM_KEY_RE.search(line)
+        if m and key and m.group(1) in targets:
+            cleared.append(line)
+            cleared_keys.append(key.group(0))
+        else:
+            kept_checklist.append(line)
+    if not cleared:
+        return checklist_text, notes_text, 0
+
+    ts = datetime.now(timezone.utc).isoformat()
+    key_patterns = [re.compile(r"(?<![\w/-])" + re.escape(k) + r"(?![\w/-])") for k in cleared_keys]
+    kept_notes: list[str] = []
+    owner_lines: list[str] = []
+    for note in notes_text.splitlines(keepends=True):
+        if _OWNER_NOTE_MARK in note and any(p.search(note) for p in key_patterns):
+            owner_lines.append(note)
+        else:
+            kept_notes.append(note)
+    base = "".join(kept_notes)
+    if base and not base.endswith("\n"):
+        base += "\n"
+    archived = [f"ARCHIVED {ts}: {line.rstrip(chr(13) + chr(10))}\n" for line in cleared + owner_lines]
+    return "".join(kept_checklist), base + "".join(archived), len(cleared)
+
+
 _FILE_LOCKS: dict = {}
 _FILE_LOCKS_GUARD = threading.Lock()
 
