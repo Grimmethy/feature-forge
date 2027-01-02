@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 PAGE = (Path(__file__).resolve().parents[1] / "web" / "index.html").read_text(encoding="utf-8")
-SCRIPT = PAGE.split("<script>")[-1].split("</script>")[0]
+SCRIPT = [b for b in PAGE.split("<script>")[1:] if "async function api" in b][0].split("</script>")[0]
 
 
 class SidebarLoadingTests(unittest.TestCase):

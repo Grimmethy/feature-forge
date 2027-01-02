@@ -873,4 +873,18 @@ async function applyProp(){
 $('grev').onclick=async()=>{if(!G)return;
   try{PROP=await post(`/api/grill/${G.slug}/${G.sid}/proposal`,{});showProp()}catch(e){PROP={error:e.message};showProp()}};
 loadLibrary().catch(e=>toast(e.message));
+</script>
+<script>
+// Page-load timing: logs navigation and script/API resource timings once, on the window load event.
+window.addEventListener('load',function(){
+  try{
+    if(typeof performance==='undefined'||!performance.getEntriesByType)return;
+    const nav=performance.getEntriesByType('navigation')[0];
+    if(!nav)return;
+    const resources=performance.getEntriesByType('resource')
+      .filter(r=>r.name.indexOf('.js')>=0||r.name.indexOf('/api/')>=0)
+      .map(r=>({name:r.name,duration:Math.round(r.duration)}));
+    console.info('[feature-forge-page-load]',{responseEnd:nav.responseEnd,domContentLoadedEventEnd:nav.domContentLoadedEventEnd,loadEventEnd:nav.loadEventEnd,resources:resources});
+  }catch(e){console.info('[feature-forge-page-load] error:',e&&e.message||String(e))}
+});
 </script></body></html>
